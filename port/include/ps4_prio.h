@@ -18,9 +18,20 @@
 #define PS4_PRIO_PROGRAM  700  /* a program's threads (the system's default) */
 #define PS4_PRIO_WEB      760  /* a launcher's web helper (Steam's): below the games */
 
+/* the starvation guard (ps4-kit's, in the desktop: it looks after every program process's threads too):
+ * a thread ready with no core for a second is raised to this for a quarter of a second. Above the
+ * system's own threads that hold the core the app shares with it (GoW Ascension's v00.19: threads at
+ * 500 got that core, at 700 never) */
+#define PS4_PRIO_GUARD_BOOST 480
+
 /* (ps4-kit) */
 void ps4_kit_set_new_thread_priority( int priority );
 void ps4_kit_set_thread_priority( int priority );
 int ps4_kit_thread_priority( void );
+void ps4_kit_set_new_thread_policy( int policy );
+int ps4_kit_set_thread_policy( int policy );
+void ps4_kit_start_starvation_guard( int period_ms, int starve_ms, int boost_priority, int log_fd );
+void ps4_guard_watch( int (*watch_pid)( int pid ) );
+void ps4_guard_report( char *out, unsigned long size, int top );
 
 #endif /* PS4_PRIO_H */

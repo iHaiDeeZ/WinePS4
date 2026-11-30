@@ -828,3 +828,54 @@ v00.71:
   line says how the kernel report thread's own priority (300) reads there.
 - To check: the priorities line; Iron Snout's RADV starting ("+++ num clients 2" in the klog); no freeze
   when a game starts or closes; Steam's window instead of Big Picture.
+
+## The GitHub issues: controllers and the mouse in games, memory, threads (v00.72, 2026-11-30)
+
+The public repository's issues (#1-#21, 2026-11-13 to 11-28) asked mostly for the controller in games (#13, #16,
+#17, #19), the mouse in games (#2, #21), the pointer's size and speed (#5, #6, #19), the screen's area (#20), an fps
+counter (#3) and a way to remove the data folder (#10, #11); Steam froze while installing (#1, #10, #15), Fightcade 2
+could not make its temporary folder (#9), LEGO Batman 2 stood at a black window (#12).
+
+v00.72:
+- **Controllers for programs** (Wine: dlls/winebus.sys/bus_ps4.c, in SDL's place in the unix call table): the desktop
+  serves each signed-in user's DualShock 4 (up to four, port/include/ps4_pad.h) at /data/WinePS4/.pad; winebus's PS4
+  bus makes each an Xbox 360 HID gamepad (045e:028e, is_gamepad, hid_device_add_gamepad + haptics, SDL's button
+  numbers), which xinput, dinput, Windows.Gaming.Input and raw HID read; rumble comes back (scePadSetVibration).
+  winebus's root device gets its Service value back and runs in MountMgr's winedevice.exe (Group "System Bus
+  Extender": no process of its own; trim_windows_startup's startup_line_edits, tested on the prefix's system.reg).
+- **Game mode** (shell/desktop.cpp update_game_mode, as OrbisWeb gives a page that reads gamepads the controller):
+  a program that opened a controller (ntdll NtCreateFile of \??\HID# or \??\WINEXINPUT#, STATS_CONTROLLER in its
+  stats message) gets the controllers while its window is in front; launchers (Steam, ...) and the desktop's windows,
+  menus and Start keep the pointer. L1+L2+R1+R2 held 0.5 s gives the program in front the controller or the pointer
+  (remembered in desktop.ini, Settings > Bluetooth & devices > Forget); a program given it that opened none gets it as
+  keys and the mouse (game_keys: #13's layout). Settings > Bluetooth & devices > Controller: Automatic, Pointer,
+  Programs. Outside game mode the controllers stay connected with nothing pressed.
+- **The mouse in games** (#2, #21): the wineserver's cursor (position, ClipCursor's rect, SetCursorPos count) is read
+  by the desktop (ps4_server_cursor, server/queue.c); a program in front that clipped the cursor, or hid it over its
+  window, gets the mouse as a PC's (PS4_INPUT_MOUSE_BY: relative, so raw input gets the movement at the screen's edge,
+  the clipping keeps the cursor in) and the pointer is where Windows has it; elsewhere a program's SetCursorPos moves
+  the pointer. Programs' cursors (wineps4.drv cursor.c, PS4_DISPLAY_CURSOR): hidden, one of Windows' (the desktop's
+  shape: arrow, I-beam, resize arrows) or the program's picture (sent once per cursor).
+- Settings: left stick and touch pad speed, pointer size (4), the screen's area (the PS4's Display Area setting by
+  default, sceSystemServiceGetDisplaySafeAreaInfo, or 100-85%: the scene scaled into it at present, bilinear),
+  Remove WinePS4's files (Settings > System: every program ended, /data/WinePS4 deleted without following links,
+  the app closes; FTP clients follow dosdevices/z:), the frame counter (DXVK_HUD=fps, a "live" variable every new
+  process gets from the desktop: ps4_spawn_desk.c live_env). env_set also sets the desktop's own environment, so
+  switches reach programs started afterwards without a restart.
+- **wineps4-lite.bin** (app/CMakeLists.txt wineps4lite): the app without RADV/Vulkan, 21.8 MB in memory against the
+  whole one's 44.2 MB (Mesa's whole archives: NIR's algebraic table 4.7 MB, u_format_tests 3 MB, ...). Every process
+  maps its image whole into the memory the app's processes share (53 MiB each in v00.66's census); Windows'
+  background programs, explorer, wineboot, Steam and web helpers start it (program_image_file; WINEPS4_LITE=0: off).
+  FW 5.05 (#10) had 168 MiB left after two processes and 253 MiB outside the 7. Two static copy buffers (5 MiB of
+  every process) are now malloc'd by the desktop.
+- **Threads** (ps4-kit: ps4_kit_set_new_thread_policy / ps4_kit_set_thread_policy, ps4_guard_watch): programs'
+  threads round robin (SCE_KERNEL_SCHED_RR, as the RPCS3 port's SPU threads: Windows' time slices; Settings >
+  Diagnostics > Threads take turns); the kit's starvation guard in the desktop over every Wine process's threads
+  (250 ms, 1 s ready with no core -> priority 480 for a pass: GoW Ascension's threads at 500 got the core the system
+  shares, at 700 never; Settings > Diagnostics > Starvation guard). The kit's ps4_kstate_report collided with
+  port/ps4_kstate.c's: ours is ps4_wine_kstate_report.
+- TEMP and TMP are %USERPROFILE%\AppData\Local\Temp at every start (the packaged prefix, made on the PC as "shiro",
+  pointed them at C:\users\shiro\..., which the console lacks: Fightcade 2's launcher, #9).
+- Not changed, needs a log: LEGO Batman 2 (#12): its main thread spins in LEGOBatman2.exe+0x3E5293 while a thread
+  made suspended around xaudio2's start (wait_suspend) never ran; the critical section messages are its idle job
+  pool. Needs a run with WINEDEBUG=+seh,+loaddll,+server.

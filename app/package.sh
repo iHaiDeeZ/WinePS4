@@ -33,6 +33,11 @@ mkdir -p "$STAGE/sce_sys" "$STAGE/wine/lib/wine/x86_64-windows" "$STAGE/wine/lib
 cp "$PSB/build/wineps4-launcher/wineps4_launcher_eboot/eboot.bin" "$STAGE/eboot.bin"
 cp "$B/wineps4_eboot/eboot.bin" "$STAGE/wineps4.bin"
 python3 "$ROOT/scripts/set-exec-type.py" "$STAGE/wineps4.bin"
+# wineps4-lite.bin: the app without the GPU's driver, for Windows' background programs and launchers
+# (port/ps4_spawn_desk.c, program_image_file); at the same address
+[ -f "$B/wineps4lite_eboot/eboot.bin" ] || { echo "build first: app/build.sh all (wineps4lite)" >&2; exit 1; }
+cp "$B/wineps4lite_eboot/eboot.bin" "$STAGE/wineps4-lite.bin"
+python3 "$ROOT/scripts/set-exec-type.py" "$STAGE/wineps4-lite.bin"
 cp "$ROOT/app/sce_sys/icon0.png" "$STAGE/sce_sys/"
 rsync -a --exclude '*.a' "$HOSTWINE/lib/wine/x86_64-windows/" "$STAGE/wine/lib/wine/x86_64-windows/"
 rsync -a --exclude '*.a' "$HOSTWINE/lib/wine/i386-windows/" "$STAGE/wine/lib/wine/i386-windows/"

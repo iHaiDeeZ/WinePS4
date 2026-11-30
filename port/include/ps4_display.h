@@ -30,7 +30,16 @@ enum ps4_display_msg
     PS4_DISPLAY_RAISE,      /* the window was activated: on top */
     PS4_DISPLAY_TEXT,       /* what takes text in the window now (flags = PS4_TEXT_*): the desktop opens
                                the PS4's keyboard for a text field clicked */
+    PS4_DISPLAY_CURSOR,     /* the program's mouse cursor (flags = PS4_CURSOR_*), drawn by the desktop over
+                               its windows: hwnd = the cursor's handle; left, top = its hot spot; width,
+                               height = its size; IMAGE: width * height Windows ARGB pixels follow */
 };
+
+/* CURSOR: none (SetCursor(NULL), ShowCursor(FALSE): games hide it), one of Windows' own (right = its
+ * OCR_* number: the desktop draws its own of that shape), or a picture of the program's */
+#define PS4_CURSOR_HIDDEN 0x001
+#define PS4_CURSOR_SYSTEM 0x002
+#define PS4_CURSOR_IMAGE  0x004
 
 #define PS4_WINDOW_VISIBLE      0x001
 #define PS4_WINDOW_TOPMOST      0x002
@@ -77,7 +86,29 @@ enum ps4_input_type
     PS4_INPUT_KEY,        /* vkey + scan, flags = KEYEVENTF_* (KEYEVENTF_UNICODE: scan is the character) */
     PS4_INPUT_END_PROGRAMS, /* the desktop is ending: every program process is killed (ps4_end_programs) */
     PS4_INPUT_SYSCOMMAND, /* x = the window, data = SC_* (WM_SYSCOMMAND): its title bar's buttons, the taskbar */
+    PS4_INPUT_MOUSE_BY,   /* x, y = how far the mouse moved (a PC mouse's counts), flags = MOUSEEVENTF_* without
+                             ABSOLUTE, data = wheel: Windows moves the cursor (within ClipCursor's rect) and
+                             games reading raw input get the movement even at the screen's edge */
 };
+
+/* --- wineserver -> desktop -----------------------------------------------------------------------
+ * The cursor as Windows has it, written by the wineserver (server/queue.c) and read by the desktop:
+ * the same process (the server is a thread of the desktop's), so no messages. A game that clips the
+ * cursor to its window (ClipCursor) or puts it back in the middle each frame (SetCursorPos) moves it
+ * itself: the desktop's pointer follows. */
+struct ps4_server_cursor_state
+{
+    volatile int x, y;                   /* where the cursor is */
+    volatile int clip_left, clip_top, clip_right, clip_bottom;  /* where it may go (the screen when not clipped) */
+    volatile int clipped;                /* a program clipped it to less than the screen */
+    volatile unsigned int warps;         /* how many times a program put it somewhere (SetCursorPos) */
+    volatile unsigned int clips;         /* how many times the clipping changed */
+};
+#ifdef __cplusplus
+extern "C" struct ps4_server_cursor_state ps4_server_cursor;
+#else
+extern struct ps4_server_cursor_state ps4_server_cursor;
+#endif
 
 /* a WM_SYSCOMMAND of WinePS4's own: the window comes to the front (restored if minimized), as Windows'
  * taskbar does it (wineps4.drv's SysCommand) */

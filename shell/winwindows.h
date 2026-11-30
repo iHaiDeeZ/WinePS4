@@ -91,8 +91,25 @@ int winwin_pid(uint64_t hwnd);
 // The title of a shown window of the process (its active one's if it has it)
 std::string winwin_title(int pid);
 
+// The active program window (the top one with a taskbar button), 0 if none shows
+uint64_t winwin_active();
+// The rect of a program's window on the screen (false: no such window)
+bool winwin_rect(uint64_t hwnd, WinRect *rect);
+
+// The mouse cursor a program last set (its display driver's SetCursor: for the window under the cursor)
+struct WinCursor {
+    enum Kind { Default, Hidden, System, Picture } kind = Default;
+    uint32_t shape = 0;              // System: Windows' OCR_* number
+    int hot_x = 0, hot_y = 0;        // Picture: its hot spot
+    const ps4ui::Image *image = nullptr;  // Picture: its pixels (valid until the next winwin_cursor call)
+};
+WinCursor winwin_cursor(int pid);
+
 // Input for the wineserver: the pointer (screen pixels), buttons (MOUSEEVENTF_* flags), text, keys
 void winwin_mouse(float x, float y, uint32_t flags, int wheel = 0);
+// The mouse's movement (a PC mouse's: Windows moves the cursor itself, within a game's clipping, and raw
+// input gets the movement at the screen's edge too), buttons and wheel
+void winwin_mouse_by(int dx, int dy, uint32_t flags, int wheel = 0);
 void winwin_text(const std::string &utf8);
 void winwin_key(uint16_t vkey, bool down, uint16_t scan = 0, bool extended = false);
 

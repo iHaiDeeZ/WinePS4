@@ -72,7 +72,7 @@ add_custom_command(
     COMMAND llvm-objcopy-$ENV{CLANG_VER} --keep-global-symbol=ps4_wineserver_main --keep-global-symbol=ps4_server_input --keep-global-symbol=ps4_ended_pids --keep-global-symbol=ps4_ended_count --keep-global-symbol=ps4_end_done
         --keep-global-symbol=ps4_park_stats --keep-global-symbol=ps4_request_seq
         --keep-global-symbol=ps4_server_where --keep-global-symbol=ps4_server_req --keep-global-symbol=ps4_server_req_pid
-        --keep-global-symbol=ps4_request_name
+        --keep-global-symbol=ps4_request_name --keep-global-symbol=ps4_server_cursor
         ${SERVER_ONE}.tmp ${SERVER_ONE}
     DEPENDS $<TARGET_OBJECTS:wine_server>
     COMMAND_EXPAND_LISTS
@@ -103,12 +103,16 @@ target_compile_options(wine_ps4drv_unix PRIVATE ${WINE_UNIX_OPTS})
 
 function(wine_unixlib_one name target)
     set(out ${CMAKE_CURRENT_BINARY_DIR}/${name}-one.o)
+    set(prefix ${name})  # (a third argument: its tables named as another's: the lite image's driver)
+    if (ARGC GREATER 2)
+        set(prefix ${ARGV2})
+    endif ()
     add_custom_command(
         OUTPUT ${out}
         COMMAND ld.lld-$ENV{CLANG_VER} -r -o ${out}.tmp $<TARGET_OBJECTS:${target}>
         COMMAND llvm-objcopy-$ENV{CLANG_VER} --localize-hidden
-            --redefine-sym __wine_unix_call_funcs=${name}_unix_call_funcs
-            --redefine-sym __wine_unix_call_wow64_funcs=${name}_unix_call_wow64_funcs ${out}.tmp ${out}
+            --redefine-sym __wine_unix_call_funcs=${prefix}_unix_call_funcs
+            --redefine-sym __wine_unix_call_wow64_funcs=${prefix}_unix_call_wow64_funcs ${out}.tmp ${out}
         DEPENDS $<TARGET_OBJECTS:${target}>
         COMMAND_EXPAND_LISTS
         VERBATIM)
@@ -117,6 +121,12 @@ function(wine_unixlib_one name target)
 endfunction()
 wine_unixlib_one(win32u wine_win32u_unix)
 wine_unixlib_one(wineps4drv wine_ps4drv_unix)
+# (the driver without Vulkan, for wineps4-lite.bin below)
+add_library(wine_ps4drv_unix_lite OBJECT ${PS4DRV_UNIX})
+target_include_directories(wine_ps4drv_unix_lite BEFORE PRIVATE ${PORT}/include ${WINE_SRC}/dlls/wineps4.drv ${WINE_SRC}/include ${WINE_GEN_INCLUDE})
+target_compile_definitions(wine_ps4drv_unix_lite PRIVATE ${WINE_UNIX_DEFS} WINEPS4_LITE)
+target_compile_options(wine_ps4drv_unix_lite PRIVATE ${WINE_UNIX_OPTS})
+wine_unixlib_one(wineps4drvlite wine_ps4drv_unix_lite wineps4drv)
 
 # the other modules' Unix halves: name, the module's folder, its #pragma makedep unix files, then
 # DEFS and the module's EXTRADEFS
@@ -153,19 +163,27 @@ wine_module_unixlib(dwrite dwrite SOURCES freetype.c INCLUDES ${WINEPS4_FREETYPE
 # (winevulkan: programs' Vulkan, and DXVK's Direct3D, on the PS4's GPU: win32u's vulkan.c loads
 # libvulkan.so.1 from the built-in table, RADV and ps4-kit's window system, linked in below)
 wine_module_unixlib(winevulkan winevulkan SOURCES vulkan.c vulkan_thunks.c)
-set(MODULE_UNIXLIBS ws2_32 nsiproxy dnsapi bcrypt mountmgr crypt32 opengl32 dwrite winevulkan)
+# (winebus: the PS4's controllers as Xbox 360 controllers for XInput, DirectInput and raw HID, from the
+# desktop over a socket: dlls/winebus.sys/bus_ps4.c in SDL's place; udev and IOHID build as stubs)
+wine_module_unixlib(winebus winebus.sys SOURCES bus_ps4.c bus_sdl.c bus_udev.c bus_iohid.c hid.c unixlib.c
+    INCLUDES ${PORT}/include)
+set(MODULE_UNIXLIBS ws2_32 nsiproxy dnsapi bcrypt mountmgr crypt32 opengl32 dwrite winevulkan winebus)
 set(MODULE_UNIXLIB_OBJECTS)
 set(MODULE_UNIXLIB_TARGETS)
+set(MODULE_UNIXLIB_OBJECTS_LITE)  # (all but winevulkan)
 foreach(m ${MODULE_UNIXLIBS})
     list(APPEND MODULE_UNIXLIB_OBJECTS ${${m}_ONE})
     list(APPEND MODULE_UNIXLIB_TARGETS ${m}_one)
+    if (NOT m STREQUAL winevulkan)
+        list(APPEND MODULE_UNIXLIB_OBJECTS_LITE ${${m}_ONE})
+    endif ()
 endforeach()
 
 # --- The desktop ---------------------------------------------------------------------------------
 # A Windows 11-style desktop on the CPU (shell/), with HENkaku's canvas (ps4_canvas.cpp).
 set(SHELL_DIR ${CMAKE_CURRENT_LIST_DIR}/../shell)
 add_library(wine_shell OBJECT ${SHELL_DIR}/desktop.cpp ${SHELL_DIR}/screen.cpp ${SHELL_DIR}/input.cpp ${SHELL_DIR}/keyboard.cpp ${SHELL_DIR}/fileops.cpp ${SHELL_DIR}/picture.cpp ${SHELL_DIR}/winwindows.cpp
-    ${SHELL_DIR}/exeicon.cpp ${SHELL_DIR}/hwkeyboard.cpp ${SHELL_DIR}/ps4_canvas.cpp ${SHELL_DIR}/stb_impl.c)
+    ${SHELL_DIR}/exeicon.cpp ${SHELL_DIR}/hwkeyboard.cpp ${SHELL_DIR}/gamepad.cpp ${SHELL_DIR}/ps4_canvas.cpp ${SHELL_DIR}/stb_impl.c)
 # FFmpeg for the pictures stb can't read (WebP, HEIC, TIFF, ...): WinePS4's own build, image
 # decoders only (see NOTES.md)
 set(WINEPS4_FFMPEG $ENV{HOME}/wineps4-build/ffmpeg-img)
@@ -189,3 +207,21 @@ ps4_kit_app(wineps4)
 # RADV (Mesa's Vulkan driver on GNM) and ps4-kit's window system, in its window mode for programs'
 # windows (wineps4.drv's vulkan.c)
 ps4_kit_link_mesa(wineps4)
+
+# --- The app without the GPU's driver ------------------------------------------------------------
+# wineps4-lite.bin: the same app without RADV (Mesa) and Vulkan, for the processes that draw no 3D:
+# Windows' background programs, explorer, wineboot, launchers and their web helpers
+# (port/ps4_spawn_desk.c, program_image_file). Every process maps its image whole into the memory the
+# app's processes share: Mesa is about half of the whole one's 50 MB (v00.72).
+add_executable(wineps4lite ${PORT}/ps4_main.c ${PORT}/ps4_wine_port.c ${PORT}/ps4_wine_vm.c ${PORT}/ps4_wine_dirs.c ${PORT}/unused_reals.c ${PORT}/ps4_spawn_desk.c
+    ${PORT}/ps4_unixlibs.c ${PORT}/ps4_net.c ${PORT}/ps4_ifaddrs.c ${PORT}/ps4_audio_desk.c ${PORT}/ps4_kstate.c
+    $<TARGET_OBJECTS:wine_ntdll_unix> ${SERVER_ONE} ${win32u_ONE} ${wineps4drvlite_ONE} ${MODULE_UNIXLIB_OBJECTS_LITE} $<TARGET_OBJECTS:wine_shell>)
+add_dependencies(wineps4lite wine_server_one win32u_one wineps4drvlite_one ${MODULE_UNIXLIB_TARGETS})
+target_include_directories(wineps4lite BEFORE PRIVATE ${PORT}/include ${WINE_SRC}/include ${WINEPS4_FREETYPE}/include)
+target_link_libraries(wineps4lite PRIVATE ${WINEPS4_FREETYPE}/lib/libfreetype.a ${PS4_SYSROOT}/lib/libz.a ${PS4_SYSROOT}/lib/libcrypto.a)
+target_compile_definitions(wineps4lite PRIVATE WINEPS4_VERSION="${WINEPS4_VERSION}" WINE_APP_DIR="${WINE_APP_DIR}" WINEPS4_LITE)
+target_compile_options(wineps4lite PRIVATE -U__FreeBSD__)
+target_link_libraries(wineps4lite PRIVATE SceVideoOut ScePad SceUserService SceMouse SceKeyboard SceIme SceImeDialog SceCommonDialog SceNetCtl SceAudioOut SceSystemService)
+target_link_libraries(wineps4lite PRIVATE ${WINEPS4_FFMPEG}/lib/libavformat.a ${WINEPS4_FFMPEG}/lib/libavcodec.a
+    ${WINEPS4_FFMPEG}/lib/libswscale.a ${WINEPS4_FFMPEG}/lib/libavutil.a)
+ps4_kit_app(wineps4lite)

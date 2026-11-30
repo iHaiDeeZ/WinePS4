@@ -85,6 +85,27 @@ bool light_theme = false;
 // on a PC)
 int pointer_speed = 10;
 bool auto_keyboard = true;
+// (v00.72) the left stick's pointer speed (1-20), the pointer's size (0 small .. 3 extra large), and who
+// gets the controllers: Automatic (a program that opened a controller, while its window is in front),
+// Pointer (never: the desktop's), Programs (whichever program is in front)
+int stick_speed = 10;
+int pointer_size = 1;
+enum class PadMode { Automatic, Pointer, Programs };
+PadMode pad_mode = PadMode::Automatic;
+// programs (file names, lower case) the player gave back to the pointer with L1+L2+R1+R2, and those
+// given the controllers although they opened none (they get them as keys and the mouse)
+std::set<std::string> pad_declined, pad_given;
+// game mode now (update_game_mode)
+struct GameMode {
+    bool on = false;    // the controllers are the program's
+    bool keys = false;  // as keys and the mouse (it opened no controller)
+    int pid = 0;
+    std::string name;   // its file name, lower case
+} game;
+// the screen's area (Settings > System > Display): the part of the TV the desktop uses, in percent of
+// each side (100: all of it; the PS4's own Display Area setting when display_area_auto)
+bool display_area_auto = true;
+int display_area = 100;
 
 void apply_theme(bool light) {
     light_theme = light;
@@ -351,6 +372,18 @@ void save_desktop() {
         std::fprintf(f, "background=%s\n", background_spec(background).c_str());
         std::fprintf(f, "pointer=%d\n", pointer_speed);
         std::fprintf(f, "keyboard_by_itself=%d\n", auto_keyboard ? 1 : 0);
+        std::fprintf(f, "stick=%d\n", stick_speed);
+        std::fprintf(f, "pointer_size=%d\n", pointer_size);
+        std::fprintf(f, "controller=%s\n", pad_mode == PadMode::Pointer ? "pointer" : pad_mode == PadMode::Programs ? "programs" : "automatic");
+        const auto join = [](const std::set<std::string> &names) {
+            std::string s;
+            for (const std::string &n : names)
+                s += (s.empty() ? "" : "|") + n;
+            return s;
+        };
+        std::fprintf(f, "controller_declined=%s\n", join(pad_declined).c_str());
+        std::fprintf(f, "controller_given=%s\n", join(pad_given).c_str());
+        std::fprintf(f, "display_area=%s\n", display_area_auto ? "auto" : std::to_string(display_area).c_str());
         std::fclose(f);
     }
 }
@@ -406,10 +439,34 @@ void load_desktop() {
                 pointer_speed = std::clamp(std::atoi(l.c_str() + 8), 1, 20);
             else if (l == "keyboard_by_itself=0")
                 auto_keyboard = false;
+            else if (l.rfind("stick=", 0) == 0)
+                stick_speed = std::clamp(std::atoi(l.c_str() + 6), 1, 20);
+            else if (l.rfind("pointer_size=", 0) == 0)
+                pointer_size = std::clamp(std::atoi(l.c_str() + 13), 0, 3);
+            else if (l == "controller=pointer")
+                pad_mode = PadMode::Pointer;
+            else if (l == "controller=programs")
+                pad_mode = PadMode::Programs;
+            else if (l.rfind("controller_declined=", 0) == 0 || l.rfind("controller_given=", 0) == 0) {
+                std::set<std::string> &names = l[11] == 'd' ? pad_declined : pad_given;
+                std::string rest = l.substr(l.find('=') + 1);
+                for (size_t at = 0; at < rest.size();) {
+                    const size_t bar = rest.find('|', at);
+                    const std::string name = rest.substr(at, bar == std::string::npos ? std::string::npos : bar - at);
+                    if (!name.empty())
+                        names.insert(name);
+                    at = bar == std::string::npos ? rest.size() : bar + 1;
+                }
+            } else if (l.rfind("display_area=", 0) == 0) {
+                display_area_auto = l == "display_area=auto";
+                if (!display_area_auto)
+                    display_area = std::clamp(std::atoi(l.c_str() + 13), 80, 100);
+            }
         }
         std::fclose(f);
     }
     input_set_pointer_speed(pointer_speed);
+    input_set_stick_speed(stick_speed);
     apply_theme(light);
     if (!set_background(b))
         set_background(Background{});  // (a photo since removed: the default)
@@ -494,13 +551,14 @@ const Image &shadow_for(int w, int h, bool focused) {
 }
 
 // The arrow: white with a dark outline, its tip at (0, 0)
-Image make_pointer() {
+// (size: Settings' pointer size, 1 the usual)
+Image make_pointer(float size = 1.f) {
     static const float pts[][2] = {{0, 0}, {0, 26}, {6.5f, 20.5f}, {10.5f, 29.5f}, {14.5f, 27.8f}, {10.5f, 19}, {18.5f, 19}};
     constexpr int N = sizeof(pts) / sizeof(pts[0]);
-    const float scale = 1.25f;
+    const float scale = 1.25f * size;
     Image img;
-    img.width = 28;
-    img.height = 42;
+    img.width = static_cast<int>(28 * size + 0.99f);
+    img.height = static_cast<int>(42 * size + 0.99f);
     img.pixels.assign(static_cast<size_t>(img.width) * img.height, 0);
     const auto inside = [&](float x, float y) {
         bool in = false;
@@ -1105,6 +1163,12 @@ void env_set(const char *key, const std::string &value) {
     if (!value.empty())
         out.push_back(prefix + value);
     write_lines(ENV_FILE, out);
+    // (and in the desktop's own environment: programs it starts from now on have it, not only after a
+    // restart of WinePS4; port/ps4_spawn_desk.c gives the live ones to programs other programs start)
+    if (value.empty())
+        unsetenv(key);
+    else
+        setenv(key, value.c_str(), 1);
 }
 
 struct Toggle {
@@ -1129,6 +1193,8 @@ const Toggle TOGGLES[] = {
     {"Memory guard", "When the memory programs share is nearly gone, restarts a launcher's web window (Steam's) instead of the app standing still", "WINEPS4_MEMORY_GUARD", "", "0"},
     {"Crash trace", "A program that crashes ends at once with where (its module and calls) in wine.log; off: Wine's debugger comes up, two more of the PS4's 7 processes", "WINEPS4_CRASH_TRACE", "", "0"},
     {"Direct shared memory", "Tries programs' shared memory in the PS4's direct memory, not the 1 GiB all programs share (the PS4 refused it in v00.69); applies when WinePS4 starts again", "WINEPS4_SECTIONS_DIRECT", "1", ""},
+    {"Threads take turns", "Programs' threads get Windows-like time slices (round robin): games' busy waits don't hold a core", "WINEPS4_THREADS_RR", "", "0"},
+    {"Starvation guard", "A thread left without a core for a second is raised for a moment; applies when WinePS4 starts again", "WINEPS4_GUARD", "", "0"},
 };
 
 // Settings > Diagnostics > Keyboard log: where the USB keyboard's presses went, a line a second
@@ -1260,7 +1326,7 @@ std::vector<WinTask> program_tasks;  // Windows programs' windows with a taskbar
 enum class Popup { None, Start, Power };
 Popup popup = Popup::None;
 
-enum class DialogKind { Message, Delete, EmptyBin, Wallpaper, Unsaved };
+enum class DialogKind { Message, Delete, EmptyBin, Wallpaper, Unsaved, RemoveAll };
 
 struct Dialog {
     bool open = false;
@@ -1631,6 +1697,7 @@ struct ProcessView {
     unsigned long long flexible = 0, shared = 0;  // its flexible and shared mappings (port/ps4_kstate.c)
     bool windows_own = false;  // C:\windows: Windows' own (services, explorer, ...)
     bool outside = false;      // started outside the PS4's 7 (port/ps4_spawn_desk.c)
+    bool controller = false;   // it opened a game controller (game mode)
 };
 std::vector<ProcessView> process_views;
 std::map<int, double> last_cpu;  // pid: CPU seconds at the last look
@@ -1671,6 +1738,7 @@ void refresh_processes(bool force = false) {
             v.cpu_percent = std::clamp(static_cast<float>((v.cpu - it->second) / elapsed * 100.0 / APP_CORES), 0.f, 100.f);
         v.windows_own = lower(v.image).rfind("c:\\windows\\", 0) == 0;
         v.outside = list[i].outside != 0;
+        v.controller = list[i].controller != 0;
         cpu_now[v.pid] = v.cpu;
         total += v.cpu_percent;
         views.push_back(v);
@@ -3367,7 +3435,7 @@ Rect swatch_rect(const Window &w, int i) {
 }
 Rect custom_color_rect(const Window &w) { const Rect a = settings_area(w); return Rect{a.x, a.y + 244 + 2 * (SWATCH + 16) + 10, 240, 40}; }
 // Diagnostics' switches in two columns (one under the other, the 12th was under the taskbar)
-constexpr int TOGGLE_ROWS = (static_cast<int>(std::size(TOGGLES)) + 1) / 2, TOGGLE_PITCH = 112;
+constexpr int TOGGLE_ROWS = (static_cast<int>(std::size(TOGGLES)) + 1) / 2, TOGGLE_PITCH = 100;
 Rect toggle_rect(const Window &w, int i) {
     const Rect a = settings_area(w);
     const int cw = (a.w - 16) / 2;
@@ -3375,14 +3443,36 @@ Rect toggle_rect(const Window &w, int i) {
 }
 // a page's cards, one under the other (System, Bluetooth & devices)
 Rect card_at(const Window &w, int top, int h) { const Rect a = settings_area(w); return Rect{a.x, a.y + top, a.w, h}; }
-Rect mouse_card(const Window &w) { return card_at(w, 56, 92); }
-Rect keyboard_card(const Window &w) { return card_at(w, 160, 120); }
-Rect autokb_card(const Window &w) { return card_at(w, 292, 80); }
-Rect controller_card(const Window &w) { return card_at(w, 384, 120); }
-Rect speed_button(const Window &w, int i) {  // 0 slower, 1 faster: the bar between them
-    const Rect c = mouse_card(w);
-    return Rect{i ? c.x + c.w - 60 : c.x + c.w - 380, c.y + 28, 40, 36};
+// the programs given the controllers (true) or the pointer (false) with L1+L2+R1+R2, by name
+std::vector<std::pair<std::string, bool>> pad_programs() {
+    std::vector<std::pair<std::string, bool>> list;
+    for (const std::string &n : pad_given)
+        list.emplace_back(n, true);
+    for (const std::string &n : pad_declined)
+        list.emplace_back(n, false);
+    if (list.size() > 3)
+        list.resize(3);  // (the card's room: the oldest names first)
+    return list;
 }
+void apply_display_area();  // (with the screen, below)
+Rect mouse_card(const Window &w) { return card_at(w, 56, 84); }
+Rect stick_card(const Window &w) { return card_at(w, 148, 84); }
+Rect size_card(const Window &w) { return card_at(w, 240, 76); }
+Rect keyboard_card(const Window &w) { return card_at(w, 324, 96); }
+Rect autokb_card(const Window &w) { return card_at(w, 428, 72); }
+Rect controller_card(const Window &w) { return card_at(w, 508, 380); }
+Rect slider_button(const Rect &c, int i) {  // 0 slower, 1 faster: the bar between them
+    return Rect{i ? c.x + c.w - 60 : c.x + c.w - 380, c.y + 24, 40, 36};
+}
+Rect speed_button(const Window &w, int i) { return slider_button(mouse_card(w), i); }
+Rect stick_button(const Window &w, int i) { return slider_button(stick_card(w), i); }
+// (the controller card's programs chosen with L1+L2+R1+R2: a row each, with Forget)
+Rect pad_program_row(const Window &w, int i) { const Rect c = controller_card(w); return Rect{c.x + 22, c.y + 250 + i * 40, c.w - 44, 36}; }
+Rect pad_program_forget(const Window &w, int i) { const Rect r = pad_program_row(w, i); return Rect{r.x + r.w - 110, r.y + 2, 106, 32}; }
+// System: the screen's area, removing WinePS4's files
+Rect display_card(const Window &w) { return card_at(w, 376, 84); }
+Rect remove_card(const Window &w) { return card_at(w, 470, 84); }
+Rect remove_button(const Window &w) { const Rect r = remove_card(w); return Rect{r.x + r.w - 200, r.y + 24, 180, 36}; }
 // Apps: a row for each program installed, with its Uninstall button
 // (under the cards for Chromium programs in one process, for helpers left out and for processes
 // outside the PS4's 7: the PS4 runs 7 processes for the app)
@@ -3390,7 +3480,8 @@ Rect chromium_card(const Window &w) { return card_at(w, 56, 84); }
 Rect rules_card(const Window &w) { return card_at(w, 150, 84); }
 Rect outside_card(const Window &w) { return card_at(w, 244, 84); }
 Rect dxvk_card(const Window &w) { return card_at(w, 338, 84); }
-Rect app_row(const Window &w, int i) { return card_at(w, 478 + i * 70, 62); }
+Rect fps_card(const Window &w) { return card_at(w, 432, 84); }
+Rect app_row(const Window &w, int i) { return card_at(w, 572 + i * 70, 62); }
 Rect app_uninstall(const Window &w, int i) { const Rect r = app_row(w, i); return Rect{r.x + r.w - 140, r.y + 13, 120, 36}; }
 
 // --- typing on a USB keyboard: characters, edit boxes ---------------------------------------------
@@ -4982,10 +5073,30 @@ std::string settings_hit(const Window &w, float px, float py) {
         for (int i = 0; i < 2; i++) {
             if (speed_button(w, i).contains(px, py))
                 return "speed" + std::to_string(i);
+            if (stick_button(w, i).contains(px, py))
+                return "stick" + std::to_string(i);
         }
+        for (int i = 0; i < 4; i++)
+            if (segment(size_card(w), i, 4, 120).contains(px, py))
+                return "psize" + std::to_string(i);
+        for (int i = 0; i < 3; i++)
+            if (segment(controller_card(w), i, 3, 130).contains(px, py))
+                return "padmode" + std::to_string(i);
+        const auto programs = pad_programs();
+        for (int i = 0; i < static_cast<int>(programs.size()); i++)
+            if (pad_program_forget(w, i).contains(px, py))
+                return "padforget" + std::to_string(i);
         if (autokb_card(w).contains(px, py))
             return "autokb";
+    } else if (w.page == PAGE_SYSTEM) {
+        for (int i = 0; i < 5; i++)
+            if (segment(display_card(w), i, 5, 96).contains(px, py))
+                return "area" + std::to_string(i);
+        if (remove_button(w).contains(px, py))
+            return "removeall";
     } else if (w.page == PAGE_APPS) {
+        if (fps_card(w).contains(px, py))
+            return "fps";
         if (chromium_card(w).contains(px, py))
             return "chromium";
         if (rules_card(w).contains(px, py))
@@ -5213,6 +5324,47 @@ void settings_click(Window &w, const std::string &part) {
         pointer_speed = std::clamp(pointer_speed + (number_after(part, "speed") ? 1 : -1), 1, 20);
         input_set_pointer_speed(pointer_speed);
         save_desktop();
+    } else if (part.rfind("stick", 0) == 0) {
+        stick_speed = std::clamp(stick_speed + (number_after(part, "stick") ? 1 : -1), 1, 20);
+        input_set_stick_speed(stick_speed);
+        save_desktop();
+    } else if (part.rfind("psize", 0) == 0) {
+        pointer_size = std::clamp(number_after(part, "psize"), 0, 3);
+        save_desktop();
+    } else if (part.rfind("padmode", 0) == 0) {
+        const int m = number_after(part, "padmode");
+        pad_mode = m == 1 ? PadMode::Pointer : m == 2 ? PadMode::Programs : PadMode::Automatic;
+        save_desktop();
+    } else if (part.rfind("padforget", 0) == 0) {
+        const auto programs = pad_programs();
+        const int i = number_after(part, "padforget");
+        if (i >= 0 && i < static_cast<int>(programs.size())) {
+            pad_given.erase(programs[i].first);
+            pad_declined.erase(programs[i].first);
+            save_desktop();
+        }
+    } else if (part.rfind("area", 0) == 0) {
+        static const int AREAS[] = {0, 100, 95, 90, 85};
+        const int i = std::clamp(number_after(part, "area"), 0, 4);
+        display_area_auto = i == 0;
+        if (i)
+            display_area = AREAS[i];
+        save_desktop();
+        apply_display_area();
+    } else if (part == "removeall") {
+        dialog = Dialog{};
+        dialog.open = true;
+        dialog.kind = DialogKind::RemoveAll;
+        dialog.title = "Remove WinePS4's files?";
+        dialog.text = "All of /data/WinePS4 is deleted for good: the C: drive,\n"
+                      "installed programs and games, Steam, settings and logs.\n"
+                      "WinePS4 closes; its next start sets Windows up again.\n"
+                      "(Not over FTP: the Z: drive in it links to the whole PS4.)";
+    } else if (part == "fps") {
+        const bool on = env_get("DXVK_HUD").empty();
+        env_set("DXVK_HUD", on ? "fps" : "");
+        toast = Toast{on ? "Games through DXVK show their frames per second: from the next game started"
+                         : "No frame counter from the next game started", now_seconds() + 3};
     } else if (part == "autokb") {
         auto_keyboard = !auto_keyboard;
         save_desktop();
@@ -5305,6 +5457,42 @@ void taskmgr_click(Window &w, const std::string &part) {
     }
 }
 
+// Settings > System > Remove WinePS4's files (#10, #11): every program ended, then /data/WinePS4 deleted
+// without following its links (prefix/dosdevices/z: is the PS4's root: an FTP client that follows it
+// deletes elsewhere, or never ends), then the app closes. (The wineserver's open files go with it.)
+int remove_tree(const std::string &path) {
+    struct stat st;
+    if (lstat(path.c_str(), &st) != 0)
+        return 0;
+    int failed = 0;
+    if (S_ISDIR(st.st_mode)) {
+        if (DIR *d = opendir(path.c_str())) {
+            std::vector<std::string> names;
+            while (dirent *e = readdir(d))
+                if (std::strcmp(e->d_name, ".") && std::strcmp(e->d_name, ".."))
+                    names.push_back(e->d_name);
+            closedir(d);
+            for (const std::string &n : names)
+                failed += remove_tree(path + "/" + n);
+        }
+        if (rmdir(path.c_str()) != 0)
+            failed++;
+    } else {
+        if (!(st.st_mode & S_IWUSR))
+            chmod(path.c_str(), st.st_mode | S_IWUSR);  // (copies of the package's read-only files)
+        if (unlink(path.c_str()) != 0)
+            failed++;
+    }
+    return failed;
+}
+
+void remove_all_and_exit() {
+    ps4_boot_trace("shell: removing /data/WinePS4, then exit");
+    ps4_end_programs();
+    remove_tree("/data/WinePS4");  // (nothing written there after this: a log would make the folder again)
+    exit(0);
+}
+
 void click(const std::string &key, bool twice, float px, float py) {
     if (key.rfind("dialog:", 0) == 0) {
         const int i = number_after(key, "dialog:");
@@ -5314,6 +5502,8 @@ void click(const std::string &key, bool twice, float px, float py) {
             show_message("Delete", "Wait for the copy that is running to finish.");
         else if (i == 0 && d.kind == DialogKind::EmptyBin)
             empty_bin();
+        else if (i == 0 && d.kind == DialogKind::RemoveAll)
+            remove_all_and_exit();
         else if (d.kind == DialogKind::Unsaved && i < 2) {  // Save, Don't save (Cancel keeps it open)
             if (Window *ed = find_window(d.window)) {
                 if (i == 0 && ed->text) {
@@ -6128,11 +6318,26 @@ void draw_system_page(Canvas &c, const Window &w) {
         c.text(r.x + r.w - 22 - c.text_width(figures, 14), r.y + 32, figures, 14, TEXT2);
         usage_bar(c, r.x + 22, r.y + 54, r.w - 44, meters[i].used, meters[i].total);
     }
-    r = card_at(w, 376, 70);
+    // the screen's area: for a TV that cuts the picture's edges (#20)
+    const std::string id = "win:" + std::to_string(w.id) + ":";
+    r = display_card(w);
     panel(c, r.x, r.y, r.w, r.h, 6, CARD, CARD_BORDER);
-    c.text(r.x + 22, r.y + 30, "Display", 16, TEXT);
-    c.text(r.x + 22, r.y + 52, "1920 x 1080, 60 Hz (programs' full screen is the same)", 14, TEXT3);
-    int y = a.y + 486;
+    c.text(r.x + 22, r.y + 32, "Screen area", 16, TEXT);
+    c.text(r.x + 22, r.y + 56, "1920 x 1080, 60 Hz, made smaller when the TV cuts its edges (PS4's: Settings > Sound and Screen)", 14,
+           TEXT3, Weight::Regular, r.w - 540);
+    const char *const areas[] = {"PS4's", "100%", "95%", "90%", "85%"};
+    const int area_choice = display_area_auto ? 0 : display_area >= 100 ? 1 : display_area >= 95 ? 2 : display_area >= 90 ? 3 : 4;
+    draw_segments(c, r, areas, 5, 96, area_choice, id + "area");
+    // removing WinePS4's files (#10, #11)
+    r = remove_card(w);
+    panel(c, r.x, r.y, r.w, r.h, 6, CARD, CARD_BORDER);
+    c.text(r.x + 22, r.y + 32, "Remove WinePS4's files", 16, TEXT);
+    c.text(r.x + 22, r.y + 56, "Deletes /data/WinePS4 (the C: drive, programs, settings) before you delete the app", 14, TEXT3,
+           Weight::Regular, r.w - 240);
+    const Rect rb = remove_button(w);
+    panel(c, rb.x, rb.y, rb.w, rb.h, 5, hover == id + "removeall" ? rgb(0xe0453a) : CLOSE_RED, rgb(0xa32317));
+    c.text_centered(rb.x + rb.w / 2, rb.y + 24, "Remove...", 15, rgb(0xffffff));
+    int y = a.y + 584;
     const char *const lines[] = {
         "WinePS4 " WINEPS4_VERSION ": Windows programs on the PS4. Wine 11.0 (64-bit and 32-bit), wineserver in the app,",
         "each program a process of its own, Windows' memory in the PS4's direct memory.",
@@ -6149,51 +6354,100 @@ void draw_system_page(Canvas &c, const Window &w) {
 void draw_devices_page(Canvas &c, const Window &w) {
     const std::string id = "win:" + std::to_string(w.id) + ":";
     const Input &in = last_input;
+    // a slider of 1-20 between its - and + buttons
+    const auto slider = [&](const Rect &r, const std::string &key, int value) {
+        for (int i = 0; i < 2; i++) {
+            const Rect b = slider_button(r, i);
+            panel(c, b.x, b.y, b.w, b.h, 5, hover == id + key + std::to_string(i) ? BUTTON_HOT : BUTTON, BUTTON_BORDER);
+            c.line(b.x + 13, b.y + b.h / 2.f, b.x + 27, b.y + b.h / 2.f, 2.f, TEXT);
+            if (i)
+                c.line(b.x + 20, b.y + 11, b.x + 20, b.y + 25, 2.f, TEXT);
+        }
+        const Rect lo = slider_button(r, 0), hi = slider_button(r, 1);
+        const int bx = lo.x + lo.w + 16, bw = hi.x - 16 - bx;
+        c.fill_round_rect(bx, lo.y + 15, bw, 6, 3, TRACK);
+        c.fill_round_rect(bx, lo.y + 15, bw * value / 20, 6, 3, ACCENT);
+        c.fill_circle(bx + bw * value / 20.f, lo.y + 18, 9, ACCENT);
+        c.text_centered(bx + bw / 2, lo.y - 4, std::to_string(value), 13, TEXT2);
+    };
     Rect r = mouse_card(w);
     panel(c, r.x, r.y, r.w, r.h, 6, CARD, CARD_BORDER);
     draw_icon(c, Icon::Mouse, r.x + 34, r.y + r.h / 2.f, 30);
-    c.text(r.x + 64, r.y + 38, "Mouse pointer speed", 16, TEXT);
-    c.text(r.x + 64, r.y + 62, in.mouse ? "A mouse is connected" : "No mouse connected (the touch pad and left stick move the pointer)", 14,
-           TEXT3, Weight::Regular, r.w - 470);
-    for (int i = 0; i < 2; i++) {
-        const Rect b = speed_button(w, i);
-        panel(c, b.x, b.y, b.w, b.h, 5, hover == id + "speed" + std::to_string(i) ? BUTTON_HOT : BUTTON, BUTTON_BORDER);
-        c.line(b.x + 13, b.y + b.h / 2.f, b.x + 27, b.y + b.h / 2.f, 2.f, TEXT);
-        if (i)
-            c.line(b.x + 20, b.y + 11, b.x + 20, b.y + 25, 2.f, TEXT);
-    }
-    const Rect lo = speed_button(w, 0), hi = speed_button(w, 1);
-    const int bx = lo.x + lo.w + 16, bw = hi.x - 16 - bx;
-    c.fill_round_rect(bx, lo.y + 15, bw, 6, 3, TRACK);
-    c.fill_round_rect(bx, lo.y + 15, bw * pointer_speed / 20, 6, 3, ACCENT);
-    c.fill_circle(bx + bw * pointer_speed / 20.f, lo.y + 18, 9, ACCENT);
-    c.text_centered(bx + bw / 2, lo.y - 6, std::to_string(pointer_speed), 13, TEXT2);
+    c.text(r.x + 64, r.y + 34, "Mouse speed", 16, TEXT);
+    c.text(r.x + 64, r.y + 58, in.mouse ? "A mouse is connected (also games' mouse look)" : "No mouse connected", 14, TEXT3,
+           Weight::Regular, r.w - 470);
+    slider(r, "speed", pointer_speed);
+
+    r = stick_card(w);
+    panel(c, r.x, r.y, r.w, r.h, 6, CARD, CARD_BORDER);
+    draw_icon(c, Icon::Pad, r.x + 34, r.y + r.h / 2.f, 30);
+    c.text(r.x + 64, r.y + 34, "Left stick and touch pad speed", 16, TEXT);
+    c.text(r.x + 64, r.y + 58, "How fast the controller moves the pointer", 14, TEXT3, Weight::Regular, r.w - 470);
+    slider(r, "stick", stick_speed);
+
+    r = size_card(w);
+    panel(c, r.x, r.y, r.w, r.h, 6, CARD, CARD_BORDER);
+    c.text(r.x + 22, r.y + 32, "Pointer size", 16, TEXT);
+    c.text(r.x + 22, r.y + 54, "The desktop's pointer (programs' own cursors keep theirs)", 14, TEXT3, Weight::Regular, r.w - 520);
+    const char *const sizes[] = {"Small", "Medium", "Large", "Extra large"};
+    draw_segments(c, r, sizes, 4, 120, pointer_size, id + "psize");
 
     r = keyboard_card(w);
     panel(c, r.x, r.y, r.w, r.h, 6, CARD, CARD_BORDER);
-    draw_icon(c, Icon::Keyboard, r.x + 34, r.y + 40, 30);
-    c.text(r.x + 64, r.y + 38, hwkeyboard_connected() ? "A keyboard is connected" : "Keyboard", 16, TEXT);
-    c.text_wrapped(r.x + 64, r.y + 70,
+    draw_icon(c, Icon::Keyboard, r.x + 34, r.y + 38, 30);
+    c.text(r.x + 64, r.y + 34, hwkeyboard_connected() ? "A keyboard is connected" : "Keyboard", 16, TEXT);
+    c.text_wrapped(r.x + 64, r.y + 62,
                    "A USB keyboard plugged into the PS4 types straight into the program in front, as on a PC (ENG on the "
                    "taskbar); Alt+Tab switches programs. Without one, Triangle over a program opens the PS4's keyboard.",
                    14, TEXT3, r.w - 88, 20);
 
     r = autokb_card(w);
     panel(c, r.x, r.y, r.w, r.h, 6, hover == id + "autokb" ? CARD_HOT : CARD, CARD_BORDER);
-    c.text(r.x + 22, r.y + 33, "Open the PS4's keyboard for a text field clicked", 16, TEXT);
-    c.text(r.x + 22, r.y + 58,
+    c.text(r.x + 22, r.y + 30, "Open the PS4's keyboard for a text field clicked", 16, TEXT);
+    c.text(r.x + 22, r.y + 54,
            "In programs (Steam's sign-in, Windows' text boxes) and Notepad; not while a USB keyboard is connected.",
            14, TEXT3, Weight::Regular, r.w - 140);
     draw_switch(c, r, auto_keyboard);
 
+    // the controllers: the pointer's, or games' (game mode)
     r = controller_card(w);
     panel(c, r.x, r.y, r.w, r.h, 6, CARD, CARD_BORDER);
     draw_icon(c, Icon::Pad, r.x + 34, r.y + 40, 32);
-    c.text(r.x + 64, r.y + 38, in.pad ? "Controller connected" : "No controller connected", 16, TEXT);
-    c.text_wrapped(r.x + 64, r.y + 64,
-                   "Left stick or touch pad: pointer. Cross: click, Square: right-click, Triangle: keyboard, "
-                   "OPTIONS: Start, L1/R1: windows, Circle: back, right stick: scroll.",
-                   14, TEXT3, r.w - 88, 20);
+    int pads = 0;
+    for (const PadState &p : in.pads)
+        pads += p.connected ? 1 : 0;
+    const std::string who = pads == 0 ? "No controller connected"
+                          : pads == 1 ? "Controller connected"
+                                      : std::to_string(pads) + " controllers connected (one for each signed-in user)";
+    c.text(r.x + 64, r.y + 34, who, 16, TEXT, Weight::Regular, r.w - 520);
+    c.text(r.x + 64, r.y + 58, game.on ? (game.keys ? "Now a program's, as keys and the mouse" : "Now a program's, as an Xbox controller")
+                                       : "Now the pointer's",
+           14, TEXT3, Weight::Regular, r.w - 520);
+    const char *const modes[] = {"Automatic", "Pointer", "Programs"};
+    draw_segments(c, r, modes, 3, 130, pad_mode == PadMode::Pointer ? 1 : pad_mode == PadMode::Programs ? 2 : 0, id + "padmode");
+    const char *const lines[] = {
+        "Automatic: a game that reads controllers (XInput, DirectInput) gets them as Xbox controllers while it is in",
+        "front; the desktop's windows, Start and Steam keep the pointer. Programs: whichever program is in front.",
+        "Hold L1+L2+R1+R2 to give the controller to the program in front, or back to the pointer (remembered).",
+        "A game without controller support gets it as keys: left stick WASD, right stick mouse, R2/L2 clicks,",
+        "R1/L1 wheel, Cross Space, Square E, Circle Ctrl, Triangle R, OPTIONS Esc, touch pad Tab, L3 Shift, D-pad 1-4.",
+        "Pointer: left stick or touch pad moves it, Cross clicks, Square right-clicks, Triangle keyboard, OPTIONS Start.",
+    };
+    int y = r.y + 100;
+    for (const char *line : lines) {
+        c.text(r.x + 22, y, line, 13, TEXT3, Weight::Regular, r.w - 44);
+        y += 22;
+    }
+    const auto programs = pad_programs();
+    for (int i = 0; i < static_cast<int>(programs.size()); i++) {
+        const Rect row = pad_program_row(w, i);
+        c.fill_round_rect(row.x, row.y, row.w, row.h, 4, TRACK);
+        c.text(row.x + 12, row.y + 24, programs[i].first + (programs[i].second ? ": gets the controller" : ": keeps the pointer"), 14,
+               TEXT, Weight::Regular, row.w - 140);
+        const Rect b = pad_program_forget(w, i);
+        panel(c, b.x, b.y, b.w, b.h, 5, hover == id + "padforget" + std::to_string(i) ? BUTTON_HOT : BUTTON, BUTTON_BORDER);
+        c.text_centered(b.x + b.w / 2, b.y + 22, "Forget", 14, TEXT);
+    }
 }
 
 // Apps: the Windows programs installed, each with its Uninstall
@@ -6233,7 +6487,15 @@ void draw_apps_page(Canvas &c, const Window &w) {
     c.text(dr.x + 66, dr.y + 58, "Direct3D 8 to 11 through DXVK and Vulkan; off: Wine's own Direct3D, which has no GPU here", 13,
            TEXT3, Weight::Regular, dr.w - 180);
     draw_switch(c, dr, env_get("WINEPS4_DXVK") != "0");
-    c.text(a.x, a.y + 454, apps.empty() ? "No Windows programs are installed yet: run an installer (.exe or .msi) from Files."
+    // frames per second in games (DXVK's own counter: #3)
+    const Rect fr = fps_card(w);
+    panel(c, fr.x, fr.y, fr.w, fr.h, 6, hover == id + "fps" ? CARD_HOT : CARD, CARD_BORDER);
+    draw_icon(c, Icon::Gauge, fr.x + 34, fr.y + fr.h / 2.f, 26);
+    c.text(fr.x + 66, fr.y + 34, "Frame counter in games", 16, TEXT);
+    c.text(fr.x + 66, fr.y + 58, "Frames per second in the corner of Direct3D 8-11 games (DXVK's); from the next game started", 13,
+           TEXT3, Weight::Regular, fr.w - 180);
+    draw_switch(c, fr, !env_get("DXVK_HUD").empty());
+    c.text(a.x, a.y + 548, apps.empty() ? "No Windows programs are installed yet: run an installer (.exe or .msi) from Files."
                                         : "Installed apps (" + std::to_string(apps.size()) + ")",
            15, TEXT2);
     for (int i = 0; i < static_cast<int>(apps.size()); i++) {
@@ -6554,7 +6816,8 @@ void draw_dialog(Canvas &c) {
         const Rect b = dialog_button(i);
         const bool primary = i == 0;
         const bool hot = hover == "dialog:" + std::to_string(i);
-        const bool danger = primary && (dialog.kind == DialogKind::Delete || dialog.kind == DialogKind::EmptyBin);
+        const bool danger = primary && (dialog.kind == DialogKind::Delete || dialog.kind == DialogKind::EmptyBin ||
+                                        dialog.kind == DialogKind::RemoveAll);
         const Color fill = danger ? (hot ? rgb(0xe0453a) : CLOSE_RED) : primary ? (hot ? ACCENT_HOT : ACCENT)
                                                                      : (hot ? BUTTON_HOT : BUTTON);
         panel(c, b.x, b.y, b.w, b.h, 5, fill, danger ? rgb(0xa32317) : primary ? ACCENT_BORDER : BUTTON_BORDER);
@@ -6562,6 +6825,7 @@ void draw_dialog(Canvas &c) {
                             : dialog.kind == DialogKind::Unsaved   ? (primary ? "Save" : "Don't save")
                             : dialog.kind == DialogKind::Delete    ? "Delete"
                             : dialog.kind == DialogKind::EmptyBin  ? "Empty"
+                            : dialog.kind == DialogKind::RemoveAll ? "Remove and close"
                             : dialog.kind == DialogKind::Wallpaper ? "Set as background"
                                                                    : "OK";
         c.text_centered(b.x + b.w / 2, b.y + 28, label, 15, danger ? rgb(0xffffff) : primary ? ACCENT_TEXT : TEXT);
@@ -6666,38 +6930,137 @@ void draw_scene(Canvas &c) {
 }
 
 // The resize pointers: a double arrow along (dx, dy), white with a dark outline, centred
-Image make_resize_pointer(float dx, float dy) {
-    const float len = std::sqrt(dx * dx + dy * dy);
-    dx /= len, dy /= len;
-    const float nx = -dy, ny = dx;  // across it
-    constexpr int S = 34;
-    const float c = S / 2.f;
-    struct Seg { float ax, ay, bx, by; };
-    const Seg segs[] = {
-        {c - dx * 12, c - dy * 12, c + dx * 12, c + dy * 12},
-        {c + dx * 12, c + dy * 12, c + dx * 6 + nx * 6, c + dy * 6 + ny * 6},
-        {c + dx * 12, c + dy * 12, c + dx * 6 - nx * 6, c + dy * 6 - ny * 6},
-        {c - dx * 12, c - dy * 12, c - dx * 6 + nx * 6, c - dy * 6 + ny * 6},
-        {c - dx * 12, c - dy * 12, c - dx * 6 - nx * 6, c - dy * 6 - ny * 6},
-    };
+// A pointer drawn as white strokes with a dark outline (segments ax, ay, bx, by)
+template <typename Seg>
+Image stroke_pointer(int w, int h, const Seg *segs, size_t count, float size) {
     Image img;
-    img.width = img.height = S;
-    img.pixels.assign(S * S, 0);
-    for (int y = 0; y < S; y++)
-        for (int x = 0; x < S; x++) {
+    img.width = w, img.height = h;
+    img.pixels.assign(static_cast<size_t>(w) * h, 0);
+    const float white_w = 1.6f * std::max(1.f, size * 0.9f), all_w = white_w + 1.6f;
+    for (int y = 0; y < h; y++)
+        for (int x = 0; x < w; x++) {
             float best = 1e9f;
-            for (const Seg &s : segs) {
+            for (size_t i = 0; i < count; i++) {
+                const Seg &s = segs[i];
                 const float vx = s.bx - s.ax, vy = s.by - s.ay;
-                const float t = std::clamp(((x + 0.5f - s.ax) * vx + (y + 0.5f - s.ay) * vy) / (vx * vx + vy * vy), 0.f, 1.f);
+                const float t = std::clamp(((x + 0.5f - s.ax) * vx + (y + 0.5f - s.ay) * vy) / std::max(1e-6f, vx * vx + vy * vy), 0.f, 1.f);
                 const float ex = x + 0.5f - (s.ax + vx * t), ey = y + 0.5f - (s.ay + vy * t);
                 best = std::min(best, std::sqrt(ex * ex + ey * ey));
             }
-            const float white = std::clamp(1.6f - best, 0.f, 1.f);
-            const float all = std::clamp(3.2f - best, 0.f, 1.f);
+            const float white = std::clamp(white_w - best, 0.f, 1.f);
+            const float all = std::clamp(all_w - best, 0.f, 1.f);
             const uint32_t v = static_cast<uint32_t>(255.f * white);
-            img.pixels[y * S + x] = v | (v << 8) | (v << 16) | (static_cast<uint32_t>(all * 255.f) << 24);
+            img.pixels[static_cast<size_t>(y) * w + x] = v | (v << 8) | (v << 16) | (static_cast<uint32_t>(all * 255.f) << 24);
         }
     return img;
+}
+
+// (size: Settings' pointer size, 1 the usual)
+Image make_resize_pointer(float dx, float dy, float size = 1.f) {
+    const float len = std::sqrt(dx * dx + dy * dy);
+    dx /= len, dy /= len;
+    const float nx = -dy, ny = dx;  // across it
+    const int S = static_cast<int>(34 * size + 0.5f);
+    const float c = S / 2.f, l = 12 * size, h = 6 * size;
+    struct Seg { float ax, ay, bx, by; };
+    const Seg segs[] = {
+        {c - dx * l, c - dy * l, c + dx * l, c + dy * l},
+        {c + dx * l, c + dy * l, c + dx * h + nx * h, c + dy * h + ny * h},
+        {c + dx * l, c + dy * l, c + dx * h - nx * h, c + dy * h - ny * h},
+        {c - dx * l, c - dy * l, c - dx * h + nx * h, c - dy * h + ny * h},
+        {c - dx * l, c - dy * l, c - dx * h - nx * h, c - dy * h - ny * h},
+    };
+    return stroke_pointer(S, S, segs, std::size(segs), size);
+}
+
+// The text pointer (Windows' I-beam), over programs' text fields, centred
+Image make_ibeam_pointer(float size = 1.f) {
+    const int S = static_cast<int>(34 * size + 0.5f);
+    const float c = S / 2.f, l = 11 * size, w = 4 * size;
+    struct Seg { float ax, ay, bx, by; };
+    const Seg segs[] = {
+        {c, c - l, c, c + l},
+        {c - w, c - l, c + w, c - l},
+        {c - w, c + l, c + w, c + l},
+    };
+    return stroke_pointer(S, S, segs, std::size(segs), size);
+}
+
+// --- the screen's area (v00.72): the scene smaller in the middle of the screen, for TVs that cut its edges
+
+// (libSceSystemService: the PS4's Settings > Sound and Screen > Display Area Settings, 0.9 to 1.0)
+struct SafeAreaInfo {
+    float ratio;
+    uint8_t reserved[128];
+};
+extern "C" int32_t ps4_display_safe_area(SafeAreaInfo *info) __asm__("sceSystemServiceGetDisplaySafeAreaInfo");
+
+int area_x = 0, area_y = 0, area_w = W, area_h = H;  // where the scene goes on the screen
+std::vector<int> area_sx;  // for each screen column in the area: the scene's column (16.16 fixed point)
+
+float display_area_ratio() {
+    if (!display_area_auto)
+        return display_area / 100.f;
+    SafeAreaInfo info{};
+    if (ps4_display_safe_area(&info) == 0 && info.ratio >= 0.8f && info.ratio <= 1.f)
+        return info.ratio;
+    return 1.f;
+}
+
+void scene_changed();
+
+void apply_display_area() {
+    const float ratio = display_area_ratio();
+    area_w = std::clamp(static_cast<int>(W * ratio + 0.5f) & ~1, W * 8 / 10, W);
+    area_h = std::clamp(static_cast<int>(H * ratio + 0.5f) & ~1, H * 8 / 10, H);
+    area_x = (W - area_w) / 2, area_y = (H - area_h) / 2;
+    area_sx.resize(area_w);
+    for (int x = 0; x < area_w; x++)
+        area_sx[x] = std::clamp(static_cast<int>(((x + 0.5f) * W / area_w - 0.5f) * 65536.f), 0, (W - 1) << 16);
+    scene_changed();
+}
+
+// a blend of two RGBA pixels, w of 256 of b
+inline uint32_t mix(uint32_t a, uint32_t b, uint32_t w) {
+    const uint32_t rb = ((a & 0x00ff00ff) * (256 - w) + (b & 0x00ff00ff) * w) >> 8;
+    const uint32_t ag = (((a >> 8) & 0x00ff00ff) * (256 - w) + ((b >> 8) & 0x00ff00ff) * w) >> 8;
+    return (rb & 0x00ff00ff) | ((ag & 0x00ff00ff) << 8);
+}
+
+// the screen's pixels in [x0, x1) x [y0, y1) from the scene, scaled into the area (bilinear)
+void resample_rect(uint32_t *dst, const uint32_t *src, int x0, int y0, int x1, int y1) {
+    x0 = std::max(x0, area_x), y0 = std::max(y0, area_y);
+    x1 = std::min(x1, area_x + area_w), y1 = std::min(y1, area_y + area_h);
+    if (x0 >= x1 || y0 >= y1)
+        return;
+    const auto rows = [&](int a, int b) {
+        for (int y = a; y < b; y++) {
+            const int sy = std::clamp(static_cast<int>(((y - area_y + 0.5f) * H / area_h - 0.5f) * 65536.f), 0, (H - 1) << 16);
+            const int r0 = sy >> 16, r1 = std::min(r0 + 1, H - 1);
+            const uint32_t wy = (sy >> 8) & 0xff;
+            const uint32_t *row0 = src + static_cast<size_t>(r0) * W, *row1 = src + static_cast<size_t>(r1) * W;
+            uint32_t *out = dst + static_cast<size_t>(y) * W;
+            for (int x = x0; x < x1; x++) {
+                const int sx = area_sx[x - area_x];
+                const int c0 = sx >> 16, c1 = std::min(c0 + 1, W - 1);
+                const uint32_t wx = (sx >> 8) & 0xff;
+                out[x] = mix(mix(row0[c0], row0[c1], wx), mix(row1[c0], row1[c1], wx), wy) | 0xff000000u;
+            }
+        }
+    };
+    const size_t pixels = static_cast<size_t>(x1 - x0) * (y1 - y0);
+    if (pixels > 64 * 1024)
+        parallel_rows(y0, y1, pixels, rows);
+    else
+        rows(y0, y1);
+}
+
+// a scene rect's place on the screen (a pixel more around it: the blend reaches its neighbours)
+WinRect area_of(const WinRect &r) {
+    const float sx = static_cast<float>(area_w) / W, sy = static_cast<float>(area_h) / H;
+    const int x0 = area_x + static_cast<int>(std::floor(r.x * sx)) - 1, y0 = area_y + static_cast<int>(std::floor(r.y * sy)) - 1;
+    const int x1 = area_x + static_cast<int>(std::ceil((r.x + r.w) * sx)) + 1, y1 = area_y + static_cast<int>(std::ceil((r.y + r.h) * sy)) + 1;
+    return WinRect{x0, y0, x1 - x0, y1 - y0};
 }
 
 // The frame on the screen: the scene, then the pointer on top (the pointer moves without the
@@ -6745,20 +7108,56 @@ void present(const Canvas &scene, const Image &pointer, float px, float py, int 
     BufferState &state = buffer_state[screen_back_index()];
     uint32_t *const dst = screen_back_buffer();
     const uint32_t *const src = scene.data();
+    // (the screen's area smaller than the screen: the scene scaled into it, black around it)
+    const bool scaled = area_w != W || area_h != H;
     if (state.all) {
-        parallel_rows(0, H, static_cast<size_t>(W) * H, [&](int a, int b) {
-            std::memcpy(dst + static_cast<size_t>(a) * W, src + static_cast<size_t>(a) * W, static_cast<size_t>(b - a) * W * 4);
-            __builtin_ia32_sfence();
-        });
+        if (!scaled) {
+            parallel_rows(0, H, static_cast<size_t>(W) * H, [&](int a, int b) {
+                std::memcpy(dst + static_cast<size_t>(a) * W, src + static_cast<size_t>(a) * W, static_cast<size_t>(b - a) * W * 4);
+                __builtin_ia32_sfence();
+            });
+        } else {
+            for (int y = 0; y < H; y++) {
+                uint32_t *row = dst + static_cast<size_t>(y) * W;
+                if (y < area_y || y >= area_y + area_h) {
+                    std::fill(row, row + W, 0xff000000u);
+                } else {
+                    std::fill(row, row + area_x, 0xff000000u);
+                    std::fill(row + area_x + area_w, row + W, 0xff000000u);
+                }
+            }
+            resample_rect(dst, src, area_x, area_y, area_x + area_w, area_y + area_h);
+        }
     } else {
-        for (const WinRect &r : state.rects)
-            copy_rect(dst, src, r);
-        copy_rect(dst, src, state.pointer);  // (the pointer drawn in it last time: gone)
+        for (const WinRect &r : state.rects) {
+            if (!scaled) {
+                copy_rect(dst, src, r);
+            } else {
+                const WinRect s = area_of(r);
+                resample_rect(dst, src, s.x, s.y, s.x + s.w, s.y + s.h);
+            }
+        }
+        // (the pointer drawn in it last time: gone)
+        if (!scaled) {
+            copy_rect(dst, src, state.pointer);
+        } else {
+            const WinRect &p = state.pointer;  // (its part over the black border: black again)
+            for (int y = std::max(0, p.y); y < std::min(H, p.y + p.h); y++)
+                for (int x = std::max(0, p.x); x < std::min(W, p.x + p.w); x++)
+                    if (x < area_x || x >= area_x + area_w || y < area_y || y >= area_y + area_h)
+                        dst[static_cast<size_t>(y) * W + x] = 0xff000000u;
+            resample_rect(dst, src, p.x, p.y, p.x + p.w, p.y + p.h);
+        }
     }
     state.all = false;
     state.rects.clear();
+    if (scaled) {
+        px = area_x + px * area_w / W;
+        py = area_y + py * area_h / H;
+    }
     const int ox = static_cast<int>(px) - hx, oy = static_cast<int>(py) - hy;
     state.pointer = WinRect{ox, oy, pointer.width, pointer.height};
+    const uint32_t *const under = scaled ? dst : src;  // (what the pointer goes over: the screen's own when scaled)
     for (int y = 0; y < pointer.height; y++) {
         const int sy = oy + y;
         if (sy < 0 || sy >= H)
@@ -6769,10 +7168,155 @@ void present(const Canvas &scene, const Image &pointer, float px, float py, int 
                 continue;
             const uint32_t p = pointer.pixels[static_cast<size_t>(y) * pointer.width + x];
             if (p >> 24)
-                dst[static_cast<size_t>(sy) * W + sx] = over(src[static_cast<size_t>(sy) * W + sx], p);
+                dst[static_cast<size_t>(sy) * W + sx] = over(under[static_cast<size_t>(sy) * W + sx], p);
         }
     }
     screen_flip();
+}
+
+// --- game mode: the controllers for the program in front (v00.72) ----------------------------------
+// As OrbisWeb gives a page that reads gamepads the controller: a program that opened a game controller
+// (XInput, DirectInput, raw HID: its Wine process says so every second) gets the PS4's controllers as
+// Xbox 360 controllers while its window is in front, and the pointer comes back with the desktop's own
+// windows. L1+L2+R1+R2 held half a second gives the controller to the program in front, or back to the
+// pointer, and remembers that for the program. A program given it that opened none gets it as keys and
+// the mouse (KEY_MAP), for games without controller support.
+
+// launchers that read controllers for themselves (Steam Input): the pointer stays theirs unless given
+const char *const PAD_LAUNCHERS[] = {"steam.exe", "steamwebhelper.exe", "epicgameslauncher.exe", "galaxyclient.exe",
+                                     "eadesktop.exe", "upc.exe", "battle.net.exe", "explorer.exe", "ubisoftconnect.exe"};
+
+const ProcessView *process_view(int pid) {
+    for (const ProcessView &p : process_views)
+        if (p.pid == pid)
+            return &p;
+    return nullptr;
+}
+
+bool update_game_mode(const Input &in, double t) {
+    const uint64_t active = desktop_on_top || keyboard_active() ? 0 : winwin_active();
+    const int pid = active ? winwin_pid(active) : 0;
+    const ProcessView *p = pid ? process_view(pid) : nullptr;
+    const std::string name = p ? lower(p->name) : std::string();
+    const bool opened = p && p->controller;
+    const bool launcher = std::any_of(std::begin(PAD_LAUNCHERS), std::end(PAD_LAUNCHERS), [&](const char *l) { return name == l; });
+    std::string told;
+    if (in.pad_chord) {
+        if (!pid || name.empty()) {
+            told = "No program in front to give the controller to";
+        } else if (game.on && game.pid == pid) {
+            pad_declined.insert(name), pad_given.erase(name);
+        } else {
+            pad_given.insert(name), pad_declined.erase(name);
+        }
+        save_desktop();
+    }
+    bool on = false;
+    if (pid && !name.empty() && pad_mode != PadMode::Pointer) {
+        if (pad_given.count(name))
+            on = true;
+        else if (!pad_declined.count(name))
+            on = pad_mode == PadMode::Programs || (opened && !launcher);
+    }
+    if (menu.open || dialog.open || popup != Popup::None)
+        on = false;  // (the desktop's menus and dialogs: the pointer's)
+    const bool keys = on && !opened;
+    if (on != game.on || keys != game.keys || (on && pid != game.pid)) {
+        const std::string title = pid ? winwin_title(pid) : std::string();
+        const std::string who = !title.empty() ? title : p ? p->name : std::string("The program");
+        if (on && keys)
+            told = "Controller: " + who + " as keys and mouse (hold L1+L2+R1+R2 for the pointer)";
+        else if (on)
+            told = "Controller: " + who + " (hold L1+L2+R1+R2 for the pointer)";
+        else if (game.on)
+            told = "Controller: the pointer" + std::string(pid ? " (hold L1+L2+R1+R2 to give it to " + who + ")" : "");
+    }
+    const bool shown = !told.empty() && in.pad;
+    if (shown)
+        toast = Toast{told, t + 4};
+    game.on = on, game.keys = keys, game.pid = pid, game.name = name;
+    input_set_game_mode(on);
+    // the programs' controllers: as they are while one has them (not as keys), else nothing pressed
+    for (int i = 0; i < PAD_COUNT; i++) {
+        PadState s = in.pads[i];
+        if (!on || keys) {
+            const bool connected = s.connected;
+            s = PadState{};
+            s.connected = connected;
+        }
+        gamepad_set(i, s);
+    }
+    return shown;
+}
+
+// Keys and the mouse from the first controller, for a game without controller support (#13's layout):
+// left stick WASD, right stick the mouse, R2/L2 the mouse's buttons, R1/L1 its wheel, Cross Space,
+// Square E, Circle Ctrl, Triangle R, OPTIONS Esc, touch pad Tab, L3 Shift, R3 V, the D-pad 1-4
+struct KeyMap {
+    uint16_t pad;  // PS4_PAD_*
+    uint16_t vk, scan;
+};
+const KeyMap KEY_MAP[] = {
+    {0x1000 /* A */, 0x20, 0x39},         {0x4000 /* X */, 'E', 0x12},       {0x2000 /* B */, 0x11, 0x1d},
+    {0x8000 /* Y */, 'R', 0x13},          {0x0010 /* START */, 0x1b, 0x01}, {0x0020 /* BACK */, 0x09, 0x0f},
+    {0x0040 /* L3 */, 0x10, 0x2a},        {0x0080 /* R3 */, 'V', 0x2f},      {0x0001 /* up */, '1', 0x02},
+    {0x0008 /* right */, '2', 0x03},      {0x0002 /* down */, '3', 0x04},    {0x0004 /* left */, '4', 0x05},
+};
+struct StickKey {
+    uint16_t vk, scan;
+};
+const StickKey STICK_KEYS[4] = {{'W', 0x11}, {'S', 0x1f}, {'A', 0x1e}, {'D', 0x20}};  // up, down, left, right
+
+void game_keys(const Input &in, float dt) {
+    static PadState last;
+    static uint8_t sticks = 0;  // STICK_KEYS held
+    static float rem_x = 0, rem_y = 0, wheel_wait = 0;
+    static uint32_t buttons = 0;  // the mouse's buttons held (1 left, 2 right)
+    const PadState s = game.on && game.keys ? in.pads[0] : PadState{};
+    for (const KeyMap &k : KEY_MAP)
+        if ((s.buttons & k.pad) != (last.buttons & k.pad))
+            winwin_key(k.vk, (s.buttons & k.pad) != 0, k.scan);
+    uint8_t now = 0;
+    if (s.ly > 13000) now |= 1;
+    if (s.ly < -13000) now |= 2;
+    if (s.lx < -13000) now |= 4;
+    if (s.lx > 13000) now |= 8;
+    for (int i = 0; i < 4; i++)
+        if ((now ^ sticks) & (1 << i))
+            winwin_key(STICK_KEYS[i].vk, (now >> i) & 1, STICK_KEYS[i].scan);
+    sticks = now;
+    // the right stick: the mouse, faster the further it is pushed (about 1200 px/s at the stick speed 10)
+    const auto stick = [](int16_t v) {
+        const float f = v / 32767.f;
+        return std::fabs(f) < 0.15f ? 0.f : (f - std::copysign(0.15f, f)) / 0.85f;
+    };
+    const float fx = stick(s.rx), fy = -stick(s.ry);
+    rem_x += fx * std::fabs(fx) * 120.f * stick_speed * dt;
+    rem_y += fy * std::fabs(fy) * 120.f * stick_speed * dt;
+    const int dx = static_cast<int>(rem_x), dy = static_cast<int>(rem_y);
+    rem_x -= dx, rem_y -= dy;
+    uint32_t flags = (dx || dy) ? 0x0001 /* MOVE */ : 0;
+    const uint32_t held = (s.right_trigger > 100 ? 1u : 0u) | (s.left_trigger > 100 ? 2u : 0u);
+    if ((held & 1) && !(buttons & 1)) flags |= 0x0002;  // LEFTDOWN
+    if (!(held & 1) && (buttons & 1)) flags |= 0x0004;  // LEFTUP
+    if ((held & 2) && !(buttons & 2)) flags |= 0x0008;  // RIGHTDOWN
+    if (!(held & 2) && (buttons & 2)) flags |= 0x0010;  // RIGHTUP
+    buttons = held;
+    int wheel = 0;
+    const bool up = s.buttons & 0x0200 /* RB */, down = s.buttons & 0x0100 /* LB */;
+    if (up || down) {
+        if ((wheel_wait -= dt) <= 0) {
+            wheel = up ? 120 : -120;
+            wheel_wait = 0.15f;
+        }
+    } else {
+        wheel_wait = 0;
+    }
+    if (wheel)
+        flags |= 0x0800;  // WHEEL
+    if (flags)
+        winwin_mouse_by(dx, dy, flags, wheel);
+    last = s;
 }
 
 void block_wine_signals() {
@@ -6857,12 +7401,16 @@ extern "C" void ps4_shell_run(const char *) {
     }
     input_open();
     winwin_start();
+    gamepad_start();  // (programs' controllers: winebus connects)
     load_desktop();
+    apply_display_area();
     desktop_started = now_seconds();
     hwkeyboard_open();  // (a USB keyboard: the desktop's windows and programs take its keys)
-    const Image pointer = make_pointer();
-    const Image resize_ew = make_resize_pointer(1, 0), resize_ns = make_resize_pointer(0, 1);
-    const Image resize_nwse = make_resize_pointer(1, 1), resize_nesw = make_resize_pointer(1, -1);
+    // the pointers, at Settings' size (made again when it changes)
+    static const float POINTER_SIZES[] = {0.75f, 1.f, 1.4f, 1.9f};
+    int pointers_size = -1;
+    Image pointer, ibeam, resize_ew, resize_ns, resize_nwse, resize_nesw;
+    const Image no_pointer;  // (a program hid its cursor)
     Canvas scene(W, H);
     metrics = &scene;
     bool dirty = true, programs_dirty = false;
@@ -6870,7 +7418,18 @@ extern "C" void ps4_shell_run(const char *) {
     double last = now_seconds(), last_job_frame = 0;
     float last_px = -1, last_py = -1;
     const Image *last_cursor = nullptr;
+    size_t last_cursor_sig = 0;
+    unsigned int seen_warps = ps4_server_cursor.warps;
+    float capture_rem_x = 0, capture_rem_y = 0;
     for (;;) {
+        if (pointers_size != pointer_size) {
+            pointers_size = pointer_size;
+            const float s = POINTER_SIZES[std::clamp(pointer_size, 0, 3)];
+            pointer = make_pointer(s), ibeam = make_ibeam_pointer(s);
+            resize_ew = make_resize_pointer(1, 0, s), resize_ns = make_resize_pointer(0, 1, s);
+            resize_nwse = make_resize_pointer(1, 1, s), resize_nesw = make_resize_pointer(1, -1, s);
+            last_cursor = nullptr;
+        }
         ps4_desktop_beat();  // (the freeze report: port/ps4_main.c)
         const double t = now_seconds();
         const float dt = static_cast<float>(std::min(0.1, t - last));
@@ -6959,6 +7518,11 @@ extern "C" void ps4_shell_run(const char *) {
         if (processes_when != figures_before &&
             std::any_of(windows.begin(), windows.end(), [](const Window &w) { return w.kind == Kind::TaskManager && !w.minimized; }))
             dirty = true;
+        // the controllers: the program's in front (game mode), else the pointer's
+        ps4_desktop_phase("giving the controllers");
+        if (update_game_mode(in, t))
+            dirty = true;
+        game_keys(in, dt);
 
         // a USB keyboard, as on a PC: the desktop's own window in front (Files, Notepad, ...), its menus
         // and dialogs take its keys, else the program with the focus does (also when the desktop's window
@@ -7046,6 +7610,64 @@ extern "C" void ps4_shell_run(const char *) {
             log_key_routes(t);
         }
 
+        // a game that has the mouse (v00.72): the active program clipped the cursor (ClipCursor) or hid it
+        // over its window. The movement goes to Windows as a PC mouse's (by how far: Windows moves the
+        // cursor within the clipping, and raw input gets the movement at the screen's edge too), the
+        // pointer is where Windows has it (also when the game puts it back in the middle), and the
+        // desktop's taskbar and windows don't take it (OPTIONS, the Windows key or Alt+Tab do: Start).
+        // Before, a game's camera stopped turning once the pointer reached the screen's edge (#2, #21).
+        const ps4_server_cursor_state &sc = ps4_server_cursor;
+        const uint64_t active_win = winwin_active();
+        const int active_pid = active_win ? winwin_pid(active_win) : 0;
+        bool captured = false;
+        if (live && active_pid && !desktop_on_top && !menu.open && !dialog.open && popup == Popup::None && !keyboard_active()) {
+            if (sc.clipped) {
+                captured = true;
+            } else {
+                const uint64_t under = winwin_at(in.x, in.y);
+                captured = under && winwin_pid(under) == active_pid && winwin_cursor(active_pid).kind == WinCursor::Hidden;
+            }
+        }
+        if (captured) {
+            constexpr uint32_t MOVE = 0x0001, LEFTDOWN = 0x0002, LEFTUP = 0x0004, RIGHTDOWN = 0x0008, RIGHTUP = 0x0010,
+                               MIDDLEDOWN = 0x0020, MIDDLEUP = 0x0040, WHEEL = 0x0800;
+            capture_rem_x += in.pointer_dx, capture_rem_y += in.pointer_dy;
+            const int dx = static_cast<int>(capture_rem_x), dy = static_cast<int>(capture_rem_y);
+            capture_rem_x -= dx, capture_rem_y -= dy;
+            uint32_t flags = (dx || dy) ? MOVE : 0;
+            const std::pair<uint32_t, std::pair<uint32_t, uint32_t>> buttons[] = {
+                {BTN_CLICK, {LEFTDOWN, LEFTUP}}, {BTN_MENU, {RIGHTDOWN, RIGHTUP}}, {BTN_MIDDLE, {MIDDLEDOWN, MIDDLEUP}}};
+            for (const auto &[bit, down_up] : buttons) {
+                if (in.pressed & bit)
+                    flags |= down_up.first, wine_buttons |= bit;
+                if ((in.released & bit) && (wine_buttons & bit))
+                    flags |= down_up.second, wine_buttons &= ~bit;
+            }
+            const int wheel = in.wheel ? in.wheel : static_cast<int>(-in.scroll * 120);
+            if (wheel)
+                flags |= WHEEL;
+            if (flags)
+                winwin_mouse_by(dx, dy, flags, wheel);
+            // the pointer where Windows has it (its clipping, the game's SetCursorPos)
+            input_warp(static_cast<float>(sc.x), static_cast<float>(sc.y));
+            in.x = static_cast<float>(sc.x), in.y = static_cast<float>(sc.y);
+            seen_warps = sc.warps;
+            in.pressed &= ~(BTN_CLICK | BTN_MENU | BTN_MIDDLE | BTN_SWITCH);
+            in.released &= ~(BTN_CLICK | BTN_MENU | BTN_MIDDLE);
+            in.scroll = 0;
+        } else {
+            capture_rem_x = capture_rem_y = 0;
+            if (sc.warps != seen_warps) {
+                // a program put the cursor somewhere (SetCursorPos): the pointer goes there while a program's
+                // window is in front (else the next move took it back where the pointer was)
+                seen_warps = sc.warps;
+                if (active_pid && !desktop_on_top) {
+                    input_warp(static_cast<float>(sc.x), static_cast<float>(sc.y));
+                    in.x = static_cast<float>(sc.x), in.y = static_cast<float>(sc.y);
+                }
+            }
+        }
+
         // a program window's title bar buttons (the desktop's, over Windows' own): pressed here, done
         // when let go over the same one
         // (a desktop window over the programs' takes the pointer where it is)
@@ -7054,7 +7676,7 @@ extern "C" void ps4_shell_run(const char *) {
                                   over_desktop_window;
         uint64_t button_hwnd = 0;
         bool button_maximized = false;
-        const int button = desktop_busy || wine_buttons ? -1 : winwin_button_at(in.x, in.y, &button_hwnd, &button_maximized);
+        const int button = desktop_busy || wine_buttons || captured ? -1 : winwin_button_at(in.x, in.y, &button_hwnd, &button_maximized);
         if (button != hovered_wbutton || button_hwnd != hovered_wbutton_hwnd) {
             hovered_wbutton = button, hovered_wbutton_hwnd = button_hwnd;
             dirty = true;
@@ -7072,14 +7694,14 @@ extern "C" void ps4_shell_run(const char *) {
             dirty = true;
         }
         bool full_screen = false;
-        uint64_t over_wine = desktop_busy ? 0 : winwin_at(in.x, in.y, &full_screen);
+        uint64_t over_wine = desktop_busy || captured ? 0 : winwin_at(in.x, in.y, &full_screen);
         if (over_wine && !full_screen && in.y >= H - TASKBAR_H)
             over_wine = 0;  // (the taskbar is over it)
         if (button >= 0 || pressed_wbutton >= 0)
             over_wine = 0;
         if (live && (over_wine || button >= 0) && (in.pressed & (BTN_CLICK | BTN_MENU)))
             desktop_on_top = false;  // (a program's window clicked: its windows over the desktop's again)
-        if (live && (over_wine || wine_buttons)) {
+        if (live && !captured && (over_wine || wine_buttons)) {
             constexpr uint32_t MOVE = 0x0001, LEFTDOWN = 0x0002, LEFTUP = 0x0004, RIGHTDOWN = 0x0008,
                                RIGHTUP = 0x0010, WHEEL = 0x0800;
             uint32_t flags = in.moved ? MOVE : 0;
@@ -7107,7 +7729,7 @@ extern "C" void ps4_shell_run(const char *) {
             in.released &= ~(BTN_CLICK | BTN_MENU);
             in.scroll = 0;
         }
-        const std::string now_hover = over_wine || button >= 0 || pressed_wbutton >= 0 ? std::string() : hit(in.x, in.y);
+        const std::string now_hover = captured || over_wine || button >= 0 || pressed_wbutton >= 0 ? std::string() : hit(in.x, in.y);
         if (now_hover != hover) {
             hover = now_hover;
             dirty = true;
@@ -7358,7 +7980,32 @@ extern "C" void ps4_shell_run(const char *) {
                    : up_down && !across ? &resize_ns
                    : ((edges & 1) && (edges & 4)) || ((edges & 2) && (edges & 8)) ? &resize_nwse : &resize_nesw;
             hx = hy = cursor->width / 2;
+        } else if (captured || over_wine) {
+            // over a program's window: the cursor it set (v00.72): none (a game hid it), the desktop's of
+            // the shape it asked for, or its own picture
+            const WinCursor pc = winwin_cursor(captured ? active_pid : winwin_pid(over_wine));
+            constexpr uint32_t OCR_IBEAM = 32513, OCR_SIZENWSE = 32642, OCR_SIZENESW = 32643, OCR_SIZEWE = 32644, OCR_SIZENS = 32645;
+            if (pc.kind == WinCursor::Hidden) {
+                cursor = &no_pointer;
+            } else if (pc.kind == WinCursor::Picture && pc.image) {
+                cursor = pc.image;
+                hx = pc.hot_x, hy = pc.hot_y;
+            } else if (pc.kind == WinCursor::System) {
+                const Image *shape = pc.shape == OCR_IBEAM     ? &ibeam
+                                   : pc.shape == OCR_SIZEWE    ? &resize_ew
+                                   : pc.shape == OCR_SIZENS    ? &resize_ns
+                                   : pc.shape == OCR_SIZENWSE  ? &resize_nwse
+                                   : pc.shape == OCR_SIZENESW  ? &resize_nesw
+                                                               : nullptr;
+                if (shape) {
+                    cursor = shape;
+                    hx = hy = shape->width / 2;
+                }
+            }
         }
+        // (a program's picture changes behind one pointer: told apart by what it is)
+        const size_t cursor_sig = reinterpret_cast<size_t>(cursor) ^ (cursor->pixels.empty() ? 0 : cursor->pixels.size() * 31 + cursor->pixels[cursor->pixels.size() / 2]) ^
+                                  (static_cast<size_t>(hx) << 20) ^ (static_cast<size_t>(hy) << 40);
 
         ps4_desktop_phase("the performance log");
         perf_tick(t);
@@ -7380,11 +8027,11 @@ extern "C" void ps4_shell_run(const char *) {
             ps4_desktop_phase("presenting");
             present(scene, *cursor, in.x, in.y, hx, hy);
             perf_frame(now_seconds() - drawn_from, quick);
-            last_px = in.x, last_py = in.y, last_cursor = cursor;
-        } else if (in.x != last_px || in.y != last_py || cursor != last_cursor) {
+            last_px = in.x, last_py = in.y, last_cursor = cursor, last_cursor_sig = cursor_sig;
+        } else if (in.x != last_px || in.y != last_py || cursor != last_cursor || cursor_sig != last_cursor_sig) {
             ps4_desktop_phase("presenting the pointer");
             present(scene, *cursor, in.x, in.y, hx, hy);
-            last_px = in.x, last_py = in.y, last_cursor = cursor;
+            last_px = in.x, last_py = in.y, last_cursor = cursor, last_cursor_sig = cursor_sig;
         } else {
             ps4_desktop_phase("idle");
             const timespec pause = {0, 8000000};

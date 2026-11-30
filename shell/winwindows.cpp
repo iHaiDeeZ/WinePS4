@@ -61,9 +61,19 @@ struct WinWindow {
     int dx0 = 0, dy0 = 0, dx1 = 0, dy1 = 0;  // the pixels changed since the scene had them (none: dx1 <= dx0)
 };
 
+// A program's cursor, as its display driver last set it (PS4_DISPLAY_CURSOR)
+struct ProgramCursor {
+    WinCursor::Kind kind = WinCursor::Default;
+    uint32_t shape = 0;
+    uint64_t handle = 0;  // (Picture: the picture's in pictures)
+    int hot_x = 0, hot_y = 0;
+};
+
 WindowsLock lock;
 std::map<uint64_t, WinWindow> windows;
 std::set<int> connected;  // the processes whose display driver is connected
+std::map<int, ProgramCursor> cursors;                             // by process
+std::map<std::pair<int, uint64_t>, ps4ui::Image> pictures;        // programs' cursor pictures (process, handle)
 uint64_t next_order = 1;
 std::atomic<bool> changed{false};
 bool layout_changed = true;  // (lock) a window came, went, moved, changed, was raised: winwin_patch can't
@@ -166,6 +176,37 @@ void handle(const ps4_display_header &m, std::vector<uint8_t> &data) {
             text_events.erase(text_events.begin());  // (a desktop that wasn't asking: the newest count)
         text_events.push_back(WinTextEvent{m.hwnd, m.pid, m.flags, m.left, m.top, m.right, m.bottom});
         return;  // (nothing to draw)
+    case PS4_DISPLAY_CURSOR: {
+        ProgramCursor &c = cursors[m.pid];
+        c.handle = m.hwnd;
+        if (m.flags & PS4_CURSOR_HIDDEN) {
+            c.kind = WinCursor::Hidden;
+        } else if (m.flags & PS4_CURSOR_SYSTEM) {
+            c.kind = WinCursor::System;
+            c.shape = static_cast<uint32_t>(m.right);
+        } else if (m.flags & PS4_CURSOR_IMAGE) {
+            c.kind = WinCursor::Picture;
+            c.hot_x = m.left, c.hot_y = m.top;
+            const size_t n = static_cast<size_t>(std::max(0, m.width)) * std::max(0, m.height);
+            if (n && n <= 256 * 256 && data.size() >= n * 4) {
+                // Windows' ARGB (straight alpha) as the canvas's premultiplied RGBA
+                if (pictures.size() > 256)
+                    pictures.clear();  // (a program that makes a cursor a frame)
+                ps4ui::Image &img = pictures[{m.pid, m.hwnd}];
+                img.width = m.width, img.height = m.height;
+                img.pixels.resize(n);
+                const uint32_t *src = reinterpret_cast<const uint32_t *>(data.data());
+                for (size_t i = 0; i < n; i++) {
+                    const uint32_t p = src[i], a = p >> 24;
+                    const uint32_t r = ((p >> 16) & 0xff) * a / 255, g = ((p >> 8) & 0xff) * a / 255, b = (p & 0xff) * a / 255;
+                    img.pixels[i] = r | (g << 8) | (b << 16) | (a << 24);
+                }
+            }
+            if (!pictures.count({m.pid, m.hwnd}))
+                c.kind = WinCursor::Default;  // (a picture it never had)
+        }
+        return;  // (drawn with the pointer)
+    }
     }
     changed = true;
 }
@@ -199,6 +240,9 @@ void *client_thread(void *arg) {
     std::lock_guard guard(lock);
     layout_changed = true;
     connected.erase(pid);
+    cursors.erase(pid);
+    for (auto it = pictures.begin(); it != pictures.end();)
+        it = it->first.first == pid ? pictures.erase(it) : std::next(it);
     for (auto it = windows.begin(); it != windows.end();)
         it = it->second.pid == pid ? windows.erase(it) : std::next(it);
     changed = true;
@@ -534,6 +578,56 @@ void winwin_mouse(float x, float y, uint32_t flags, int wheel) {
     r.flags = flags;
     r.data = wheel;
     send(r);
+}
+
+void winwin_mouse_by(int dx, int dy, uint32_t flags, int wheel) {
+    ps4_input_record r{};
+    r.type = PS4_INPUT_MOUSE_BY;
+    r.x = dx, r.y = dy;
+    r.flags = flags;
+    r.data = wheel;
+    send(r);
+}
+
+uint64_t winwin_active() {
+    std::lock_guard guard(lock);
+    return active_window(stacked());
+}
+
+bool winwin_rect(uint64_t hwnd, WinRect *rect) {
+    std::lock_guard guard(lock);
+    const auto it = windows.find(hwnd);
+    if (it == windows.end())
+        return false;
+    *rect = WinRect{it->second.x, it->second.y, it->second.w, it->second.h};
+    return true;
+}
+
+WinCursor winwin_cursor(int pid) {
+    static ps4ui::Image image;  // (the desktop's copy: the programs' threads change theirs)
+    static std::pair<int, uint64_t> image_of{0, 0};
+    std::lock_guard guard(lock);
+    WinCursor out;
+    const auto it = cursors.find(pid);
+    if (it == cursors.end())
+        return out;
+    const ProgramCursor &c = it->second;
+    out.kind = c.kind;
+    out.shape = c.shape;
+    if (c.kind == WinCursor::Picture) {
+        const auto p = pictures.find({pid, c.handle});
+        if (p == pictures.end()) {
+            out.kind = WinCursor::Default;
+            return out;
+        }
+        if (image_of != p->first || image.pixels.size() != p->second.pixels.size()) {
+            image = p->second;
+            image_of = p->first;
+        }
+        out.image = &image;
+        out.hot_x = c.hot_x, out.hot_y = c.hot_y;
+    }
+    return out;
 }
 
 void winwin_key(uint16_t vkey, bool down, uint16_t scan, bool extended) {

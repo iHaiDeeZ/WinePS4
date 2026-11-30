@@ -579,7 +579,7 @@ void ps4_kstate_prepare( void )
 }
 
 /* the desktop's freeze report (its own thread) */
-void ps4_kstate_report( const char *reason )
+void ps4_wine_kstate_report( const char *reason )
 {
     struct ps4_line l;
 

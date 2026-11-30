@@ -96,6 +96,15 @@ static void ps4_input_queue( const struct ps4_input_record *record )
         input.mouse.flags = record->flags | MOUSEEVENTF_ABSOLUTE;
         queue_mouse_message( desktop, 0, &input, IMO_HARDWARE, NULL );
         break;
+    case PS4_INPUT_MOUSE_BY:
+        /* a mouse's movement, as a PC's: the cursor moves within its clipping, raw input gets it all */
+        input.type        = INPUT_MOUSE;
+        input.mouse.x     = record->x;
+        input.mouse.y     = record->y;
+        input.mouse.data  = record->data;
+        input.mouse.flags = record->flags & ~MOUSEEVENTF_ABSOLUTE;
+        queue_mouse_message( desktop, 0, &input, IMO_HARDWARE, NULL );
+        break;
     case PS4_INPUT_KEY:
         input.type       = INPUT_KEYBOARD;
         input.kbd.vkey   = record->vkey;

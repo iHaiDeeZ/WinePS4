@@ -1,8 +1,14 @@
 // WinePS4's input for the desktop: the controller (pad, touch pad) and a USB mouse, as one pointer
 // and a few buttons. Keyboard text comes from the system keyboard for now.
+//
+// Game mode (v00.72): the controllers go to Windows programs as Xbox 360 controllers (gamepad.h)
+// instead of driving the pointer; the desktop turns it on and off (input_set_game_mode) and reads
+// each controller's state from pads[].
 #pragma once
 
 #include <cstdint>
+
+#include "gamepad.h"
 
 namespace shell {
 
@@ -18,7 +24,10 @@ enum Button : uint32_t {
     BTN_DOWN = 1 << 8,
     BTN_LEFT = 1 << 9,
     BTN_RIGHT = 1 << 10,
+    BTN_MIDDLE = 1 << 11,  // mouse middle (game mode's keys)
 };
+
+constexpr int PAD_COUNT = 4;
 
 struct Input {
     float x = 960, y = 540;     // the pointer, in screen pixels
@@ -30,6 +39,16 @@ struct Input {
     float scroll = 0;           // lines (positive: down), from the right stick and the wheel
     bool mouse = false;         // a mouse is connected (the pointer follows it)
     bool pad = false;           // a controller is connected
+    // the USB mouse's own movement this poll (its counts times the speed setting), for programs that
+    // take the mouse (mouse_dx/dy also move x, y)
+    float mouse_dx = 0, mouse_dy = 0;
+    // all of this poll's pointer movement (mouse, stick, touch pad), before the screen's edge stops it
+    float pointer_dx = 0, pointer_dy = 0;
+    int wheel = 0;              // the mouse's wheel, in Windows' units (120 a notch; positive: up)
+    // each controller as XInput has it (the first is the first signed-in user's), in game mode and out
+    PadState pads[PAD_COUNT];
+    // L1+L2+R1+R2 held together for half a second on a controller (once per hold): game mode on or off
+    bool pad_chord = false;
 };
 
 void input_open();
@@ -37,6 +56,10 @@ void input_open();
 const Input &input_poll(float dt);
 // The mouse's speed, 1-20 (Settings > Bluetooth & devices; 10 by default)
 void input_set_pointer_speed(int speed);
+// The left stick's pointer speed, 1-20 (10: about 1500 pixels a second pushed all the way)
+void input_set_stick_speed(int speed);
+// Game mode: the controllers don't move the pointer nor press the desktop's buttons (programs get them)
+void input_set_game_mode(bool on);
 // Puts the pointer at (x, y): the D-pad steps it through a menu's items
 void input_warp(float x, float y);
 

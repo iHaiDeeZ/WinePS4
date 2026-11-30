@@ -1,7 +1,7 @@
 From b317c792bf7d22f3c20fada9876a07c027672815 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sat, 31 Oct 2026 17:24:27 +0300
-Subject: [PATCH 01/46] WinePS4: first PS4 edits (signal context, GS, 16 KiB
+Subject: [PATCH 01/49] WinePS4: first PS4 edits (signal context, GS, 16 KiB
  pages, paths, in-process wineserver)
 
 ---
@@ -242,7 +242,7 @@ index 432a591..122208b 100644
 From 6ba7e01f45ee9ec4e8997385c566144ab1550e53 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sat, 31 Oct 2026 17:35:43 +0300
-Subject: [PATCH 02/46] WinePS4: wineserver main fixes
+Subject: [PATCH 02/49] WinePS4: wineserver main fixes
 
 ---
  server/main.c | 7 +++----
@@ -286,7 +286,7 @@ index 33b127b..4b4c083 100644
 From 9f77cbb583f218c0e08a86119fe26e074386bcd0 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sat, 31 Oct 2026 20:29:13 +0300
-Subject: [PATCH 03/46] ntdll: set up the prefix (dosdevices) before starting
+Subject: [PATCH 03/49] ntdll: set up the prefix (dosdevices) before starting
  the in-process server
 
 ---
@@ -314,7 +314,7 @@ index 3507172..e9660ef 100644
 From dab06a9774f2a58d35ca99ab826feaeaa02c0141 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sat, 31 Oct 2026 21:00:06 +0300
-Subject: [PATCH 04/46] server: send the first thread its request pipe in the
+Subject: [PATCH 04/49] server: send the first thread its request pipe in the
  in-process start
 
 ---
@@ -355,7 +355,7 @@ index 4b4c083..da7531c 100644
 From d72d17ca4a8575b39569846b4aec9335a6bbb195 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sat, 31 Oct 2026 21:33:31 +0300
-Subject: [PATCH 05/46] ntdll: take the host address space limit from the PS4
+Subject: [PATCH 05/49] ntdll: take the host address space limit from the PS4
  memory layer
 
 ---
@@ -383,7 +383,7 @@ index 296db73..c5621ae 100644
 From cee3501f63b42ab1574817e9cd1bf7f0975b38fd Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sat, 31 Oct 2026 22:06:18 +0300
-Subject: [PATCH 06/46] ntdll, server: keep the syscall dispatcher pointer at
+Subject: [PATCH 06/49] ntdll, server: keep the syscall dispatcher pointer at
  7ffe1000 with 16 KiB host pages (one host page for the USD)
 
 ---
@@ -466,7 +466,7 @@ index 905d528..0f787a1 100644
 From 6b25b0966fbee097654e862ad4b51998b6313e52 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sat, 31 Oct 2026 23:43:18 +0300
-Subject: [PATCH 07/46] WinePS4: 32-bit programs (WoW64): cs 0x33, fs 0x13 with
+Subject: [PATCH 07/49] WinePS4: 32-bit programs (WoW64): cs 0x33, fs 0x13 with
  its base switched by sysarch at the Unix side boundaries; wow64cpu skips
  reloading an unchanged fs
 
@@ -677,7 +677,7 @@ index 4a49989..f4fb64c 100644
 From 92ac010d735ddb5e01e2f400909ffcbc95c8feee Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sun, 1 Nov 2026 01:05:56 +0300
-Subject: [PATCH 08/46] WinePS4: signal handlers installed with the kernel
+Subject: [PATCH 08/49] WinePS4: signal handlers installed with the kernel
  sigaction (libthr wrapper needs the C library FS, which 32-bit code does not
  have)
 
@@ -721,7 +721,7 @@ index dd223f7..d9600d2 100644
 From 937f9d44650ce53f4a239bbefe13be64e8b111bd Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sun, 1 Nov 2026 01:19:07 +0300
-Subject: [PATCH 09/46] WinePS4: signals of threads that are not Wine's go to
+Subject: [PATCH 09/49] WinePS4: signals of threads that are not Wine's go to
  the handler before Wine's
 
 ---
@@ -859,7 +859,7 @@ index d9600d2..515989c 100644
 From 389a695ad345828b757c71dcc95e87743c4a6220 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sun, 1 Nov 2026 01:29:00 +0300
-Subject: [PATCH 10/46] WinePS4: wineserver does not kill the app when a
+Subject: [PATCH 10/49] WinePS4: wineserver does not kill the app when a
  program ends
 
 ---
@@ -893,7 +893,7 @@ index a06aa83..81e8555 100644
 From ce49d9cec3f007b70014ba6aace28d86b7b759d6 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sun, 1 Nov 2026 02:21:33 +0300
-Subject: [PATCH 11/46] WinePS4: a process per program: wineserver listens
+Subject: [PATCH 11/49] WinePS4: a process per program: wineserver listens
  (absolute socket path), ntdll connects, new processes exec /app0/wineps4.bin,
  thr_kill2 across processes
 
@@ -1048,7 +1048,7 @@ index 122208b..44fcfa7 100644
 From cc36d27af8fac614b7694b55514cd924bbb9c85f Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sun, 1 Nov 2026 02:51:49 +0300
-Subject: [PATCH 12/46] WinePS4: the app wineserver never closes its socket
+Subject: [PATCH 12/49] WinePS4: the app wineserver never closes its socket
  (callers logged); no wineboot at program start
 
 ---
@@ -1094,7 +1094,7 @@ index 44fcfa7..e66524f 100644
 From 2651912be3a1aad91a90a2833e1312a0ec3eb967 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sun, 1 Nov 2026 03:11:50 +0300
-Subject: [PATCH 13/46] programs fill the shared data page themselves (wineboot
+Subject: [PATCH 13/49] programs fill the shared data page themselves (wineboot
  is skipped)
 
 ---
@@ -1124,7 +1124,7 @@ index f40d41f..41f5884 100644
 From 90e29674410e9ad3ffc58dffb83a893ff33a1a5f Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sun, 1 Nov 2026 04:24:13 +0300
-Subject: [PATCH 14/46] wineps4.drv display driver + the desktop input pipe in
+Subject: [PATCH 14/49] wineps4.drv display driver + the desktop input pipe in
  the server
 
 ---
@@ -2056,7 +2056,7 @@ index 3e8ab2e..3048ccf 100644
 From 6b5c634711a7fbcdc1e41eb6abd45444b9921f57 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sun, 1 Nov 2026 04:34:30 +0300
-Subject: [PATCH 15/46] wineps4.drv: work area above the 60 px taskbar
+Subject: [PATCH 15/49] wineps4.drv: work area above the 60 px taskbar
 
 ---
  dlls/wineps4.drv/display.c | 2 +-
@@ -2082,7 +2082,7 @@ index 93fdcfb..e947d31 100755
 From af0965aa6bc9f2a34ff5586844a0660da1f53b2a Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sun, 1 Nov 2026 05:12:22 +0300
-Subject: [PATCH 16/46] programs start programs with one fork (an orphan cannot
+Subject: [PATCH 16/49] programs start programs with one fork (an orphan cannot
  exec on the PS4); exec failures logged
 
 ---
@@ -2152,7 +2152,7 @@ index 4c2e7eb..67836bb 100644
 From e522bb1370611936c26405c3b984e0e2e9009f29 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sun, 1 Nov 2026 05:37:29 +0300
-Subject: [PATCH 17/46] spawn steps and failed children logged
+Subject: [PATCH 17/49] spawn steps and failed children logged
 
 ---
  dlls/ntdll/unix/process.c | 26 ++++++++++++++++++++++++++
@@ -2230,7 +2230,7 @@ index 67836bb..3007370 100644
 From ea3cbbf972e23f2ee73cabc6cfe3f2795c620466 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sun, 1 Nov 2026 05:45:16 +0300
-Subject: [PATCH 18/46] programs start processes from an app thread with an
+Subject: [PATCH 18/49] programs start processes from an app thread with an
  ordinary stack (ps4_spawn)
 
 ---
@@ -2326,7 +2326,7 @@ index 3007370..1bd8aee 100644
 From 491ce5e30e62e7650c69a8ab3ee8d50cb070cc3a Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sun, 1 Nov 2026 06:06:53 +0300
-Subject: [PATCH 19/46] the new process environment strings in malloc memory
+Subject: [PATCH 19/49] the new process environment strings in malloc memory
 
 ---
  dlls/ntdll/unix/process.c | 11 +++++++----
@@ -2368,7 +2368,7 @@ index 1bd8aee..88d28c6 100644
 From 892873489067b68defd34126bf97af98365560ab Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sun, 1 Nov 2026 09:28:47 +0300
-Subject: [PATCH 20/46] WinePS4: wineboot runs once per app start (the desktop
+Subject: [PATCH 20/49] WinePS4: wineboot runs once per app start (the desktop
  starts it with WINEPS4_BOOT); programs wait for its event
 
 ---
@@ -2415,7 +2415,7 @@ index 88d28c6..9b07ec0 100644
 From b13ad1ef3a4578b1ff346c0643100095216d0473 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sun, 1 Nov 2026 17:13:44 +0300
-Subject: [PATCH 21/46] PS4: programs never run wineboot (the desktop does,
+Subject: [PATCH 21/49] PS4: programs never run wineboot (the desktop does,
  once); spawned processes logged
 
 ---
@@ -2449,7 +2449,7 @@ index e0d4c6d..9a22128 100644
 From 947f88752bee92f5fc6d1713481c88db741cf0d8 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sun, 1 Nov 2026 17:14:01 +0300
-Subject: [PATCH 22/46] PS4: processes started from programs are logged
+Subject: [PATCH 22/49] PS4: processes started from programs are logged
 
 ---
  dlls/ntdll/unix/process.c | 1 +
@@ -2474,7 +2474,7 @@ index 9b07ec0..8460cd3 100644
 From 8d9d4ac998d9294c83655eed440a04ae1893e3df Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sun, 1 Nov 2026 17:36:46 +0300
-Subject: [PATCH 23/46] PS4: the desktop can have the server kill every program
+Subject: [PATCH 23/49] PS4: the desktop can have the server kill every program
  process; unwinding skips addresses outside the app
 
 ---
@@ -2600,7 +2600,7 @@ index 9408763..ccca2bd 100755
 From 4fca7680a58381e89d92907a71ea7cdcc408d85d Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sun, 1 Nov 2026 19:45:19 +0300
-Subject: [PATCH 24/46] PS4: a new process keeps the shared syscall dispatcher
+Subject: [PATCH 24/49] PS4: a new process keeps the shared syscall dispatcher
  pointer instead of writing back its own 0
 
 ---
@@ -2655,7 +2655,7 @@ index 6d01de4..ccb9716 100644
 From b1111f49eb0fc917c258af3125209a48761e7cc8 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sun, 1 Nov 2026 20:00:09 +0300
-Subject: [PATCH 25/46] PS4: CreateProcess has the desktop start the process
+Subject: [PATCH 25/49] PS4: CreateProcess has the desktop start the process
  (it collects every one)
 
 ---
@@ -2692,7 +2692,7 @@ index 8460cd3..84b5a3a 100644
 From fde1c22fc589c56b5b2ece770adb9a36904c353c Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Wed, 4 Nov 2026 00:22:33 +0300
-Subject: [PATCH 26/46] PS4: the desktop stays when its last program ends
+Subject: [PATCH 26/49] PS4: the desktop stays when its last program ends
  (explorer.exe runs with the app)
 
 ---
@@ -2732,7 +2732,7 @@ index a36253e..6fb58db 100644
 From a078eaa8946d422fc5fc5238759cdcb6d527358b Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Wed, 4 Nov 2026 01:20:23 +0300
-Subject: [PATCH 27/46] PS4: crypt32 reads its root certificates from WinePS4
+Subject: [PATCH 27/49] PS4: crypt32 reads its root certificates from WinePS4
  (the package, or the data folder)
 
 ---
@@ -2763,7 +2763,7 @@ index 345051c..22113be 100644
 From a4ee9e980578a46ec12489bd0386904b790637db Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Wed, 4 Nov 2026 02:29:46 +0300
-Subject: [PATCH 28/46] PS4: windows report their title bar, client area and
+Subject: [PATCH 28/49] PS4: windows report their title bar, client area and
  state; the desktop sends window commands (title bar buttons, taskbar)
 
 ---
@@ -2975,7 +2975,7 @@ index ccca2bd..cf8302b 100755
 From 76fa2947684d2ed3e8d51497e4f13173da3eae96 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Wed, 4 Nov 2026 02:32:19 +0300
-Subject: [PATCH 29/46] PS4: a process the desktop starts is named by its image
+Subject: [PATCH 29/49] PS4: a process the desktop starts is named by its image
  path, not the command line's first word
 
 ---
@@ -3027,7 +3027,7 @@ index 84b5a3a..fa78872 100644
 From b22b25456d9d9d9c046f487ce3dff35f86248b7b Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Wed, 4 Nov 2026 03:15:35 +0300
-Subject: [PATCH 30/46] PS4: a window gets a taskbar button by Windows' rule
+Subject: [PATCH 30/49] PS4: a window gets a taskbar button by Windows' rule
  (not owned, not a tool window, or WS_EX_APPWINDOW)
 
 ---
@@ -3057,7 +3057,7 @@ index 5413f34..6da5fbe 100755
 From 5c3b61688fcf27b7b59bbc1fc07529fad2b4d4ec Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Wed, 4 Nov 2026 04:45:01 +0300
-Subject: [PATCH 31/46] PS4: a Chromium browser's first process gets the
+Subject: [PATCH 31/49] PS4: a Chromium browser's first process gets the
  switches that keep it in one process (the PS4 runs 7 for the app)
 
 ---
@@ -3157,7 +3157,7 @@ index fa78872..6827f0e 100644
 From 97928f88d49902c3e15ff5a818ce77d1f423a329 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Wed, 4 Nov 2026 05:46:17 +0300
-Subject: [PATCH 32/46] PS4: wineserver parks idle files for the app's budget
+Subject: [PATCH 32/49] PS4: wineserver parks idle files for the app's budget
  of open files (about 250 for all its processes): closed, opened again by name
  at the same file pointer when next used; files lent to programs are not kept
  in their fd cache
@@ -3665,7 +3665,7 @@ index 77ea355..87e214b 100644
 From 74314df563b182f74f63b1fe82406aaa58cd2b59 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Wed, 4 Nov 2026 05:46:17 +0300
-Subject: [PATCH 33/46] PS4: helper programs that would only take one of the 7
+Subject: [PATCH 33/49] PS4: helper programs that would only take one of the 7
  processes are refused (Steam's start-up probes, install scripts and overlay)
 
 ---
@@ -3728,7 +3728,7 @@ index 6827f0e..ad54f06 100644
 From aa7b20b57a6d6b0a7fec11d53688eb88d58e9c46 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Wed, 4 Nov 2026 22:24:50 +0300
-Subject: [PATCH 34/46] PS4: nsiproxy's interfaces from the PS4's kernel: the
+Subject: [PATCH 34/49] PS4: nsiproxy's interfaces from the PS4's kernel: the
  hardware address from SIOCGIFCONF's link level entries, FreeBSD's ioctl
  numbers for the flags and the MTU (port/ps4_ifaddrs.c)
 
@@ -3811,7 +3811,7 @@ index c7d1f73..4b8e608 100644
 From 0428e4678e314586f41027b377c0b331e57ce9fb Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Wed, 4 Nov 2026 22:51:13 +0300
-Subject: [PATCH 35/46] PS4: dnsapi's Unix half (the DNS servers from the PS4's
+Subject: [PATCH 35/49] PS4: dnsapi's Unix half (the DNS servers from the PS4's
  network settings, addresses through its resolver) and nsiproxy's IPv4 route
  table (FreeBSD's routing sysctl, else the interfaces' networks), so
  GetAdaptersAddresses succeeds
@@ -4154,7 +4154,7 @@ index 002d2b4..8623de1 100644
 From e83d22beb82d7f74c3b2a9031d4fcc1cbd44653b Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Thu, 5 Nov 2026 00:02:53 +0300
-Subject: [PATCH 36/46] PS4: bcrypt's Unix half on OpenSSL's libcrypto (RSA and
+Subject: [PATCH 36/49] PS4: bcrypt's Unix half on OpenSSL's libcrypto (RSA and
  ECC public keys, signature checks, AES CBC/ECB/CFB8/GCM): crypt32 verifies
  ECDSA certificate chains through it
 
@@ -5097,7 +5097,7 @@ index 0000000..7792869
 From f4a85ec1d83c56b3295f0b8687f970cc289715e5 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Thu, 5 Nov 2026 02:18:26 +0300
-Subject: [PATCH 37/46] PS4: the PS4's keyboard for a text field clicked: msctf
+Subject: [PATCH 37/49] PS4: the PS4's keyboard for a text field clicked: msctf
  tells the display driver which field Chromium's text services focus (a text
  store, a password context); the driver sends that and the carets win32u shows
  to the desktop
@@ -5330,7 +5330,7 @@ index 6da5fbe..43df3fd 100755
 From 97f01243e4f923fdbad56ae169fa4f957b84e7c3 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Thu, 5 Nov 2026 02:25:56 +0300
-Subject: [PATCH 38/46] PS4: GlobalMemoryStatusEx's RAM and free memory from
+Subject: [PATCH 38/49] PS4: GlobalMemoryStatusEx's RAM and free memory from
  the app's direct and flexible memory (port/ps4_wine_vm.c): neither the Linux
  nor the BSD branch is built, so programs saw none free
 
@@ -5364,7 +5364,7 @@ index 350bcea..8c4300c 100644
 From deef81707f7cd9f45a5ca2e5cbe4091d2973afd3 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Thu, 5 Nov 2026 03:17:55 +0300
-Subject: [PATCH 39/46] PS4: sections in anonymous shared memory (not files of
+Subject: [PATCH 39/49] PS4: sections in anonymous shared memory (not files of
  the app's budget), IPv4 options on IPv6 sockets as FreeBSD takes them (IP_TOS
  as IPV6_TCLASS), a log of refused socket options, Chromium's GPU shader
  caches off the disk
@@ -5496,7 +5496,7 @@ index 85ea73a..44a8965 100644
 From 7a1686bc4a9bca19787e7a38a81a3b9e12f85fe5 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Thu, 5 Nov 2026 03:37:49 +0300
-Subject: [PATCH 40/46] PS4: Vulkan in wineps4.drv: headless surfaces from
+Subject: [PATCH 40/49] PS4: Vulkan in wineps4.drv: headless surfaces from
  ps4-kit's window system, each presented frame sent to the desktop as the
  window's pixels (R8G8B8A8 flagged); D3DKMT gets no Vulkan instance (it would
  open the GPU in every process that asks)
@@ -5823,7 +5823,7 @@ index 0000000..cb6ef6f
 From 8f81fe8f900ec5afd5ca0f5a7c4013318c353c29 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Thu, 5 Nov 2026 23:20:58 +0300
-Subject: [PATCH 41/46] PS4: Steam's error reporter and hardware updater left
+Subject: [PATCH 41/49] PS4: Steam's error reporter and hardware updater left
  out, Chromium as on a low-end device; the desktop's input to the server never
  blocks (a server that stopped reading froze the whole app): dropped and
  reported
@@ -5940,7 +5940,7 @@ index cf8302b..bb5b2aa 100755
 From 35e7b97d1bdf7568ae2094eb31a5ca587d60c696 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Fri, 6 Nov 2026 00:24:23 +0300
-Subject: [PATCH 42/46] PS4: shared sections of an image copied into shared
+Subject: [PATCH 42/49] PS4: shared sections of an image copied into shared
  memory through a mapping (the kernel takes no pwrite on it, Iron Snout failed
  as for another platform), a private copy where one shares a 16 KiB page;
  wineps4.drv is also the audio driver (mmdevapi streams to the desktop mixer);
@@ -7968,7 +7968,7 @@ index 44a8965..a0f678f 100644
 From ef060f4bb66a4f8960e0bffc308e1ecb61771fcd Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Fri, 6 Nov 2026 02:31:17 +0300
-Subject: [PATCH 43/46] PS4: a 32-bit process's placed memory map reserves its
+Subject: [PATCH 43/49] PS4: a 32-bit process's placed memory map reserves its
  address range instead of committing it (committed pages are backed with
  direct memory at once, which the driver's mapping then covers)
 
@@ -8004,7 +8004,7 @@ index 3c9bc02..c1da066 100644
 From f30fc4a7037c3f69dc2010e2c3f588be37e99a67 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Fri, 6 Nov 2026 04:06:56 +0300
-Subject: [PATCH 44/46] PS4: 32-bit programs large address aware by default, as
+Subject: [PATCH 44/49] PS4: 32-bit programs large address aware by default, as
  Proton has them (WINEPS4_LARGE_ADDRESS_AWARE=0: the 2 GiB their header asks
  for); wineserver says where its thread is (waiting for its programs, a
  request and the process that made it, a file's event, its timers) for the
@@ -8137,7 +8137,7 @@ index 8f0f622..e82a9f2 100644
 From cff9836c6c4376d73c439f1c9d771d417626f12f Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Fri, 6 Nov 2026 08:04:14 +0300
-Subject: [PATCH 45/46] PS4: a crash's trace in wine.log (the module and offset
+Subject: [PATCH 45/49] PS4: a crash's trace in wine.log (the module and offset
  of the fault, the registers, the calls by unwind data on x64 and frame
  pointers on x86) and the program ends at once, instead of Wine's debugger,
  whose winedbg.exe and console took two of the PS4's 7 processes and much of
@@ -8315,7 +8315,7 @@ index d3f2243..b2c75c4 100644
 From 8c96b8673b1862759b87d72d2a47897f7a928c8b Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Fri, 6 Nov 2026 10:50:14 +0300
-Subject: [PATCH 46/46] PS4: an unnamed section of a program among the 7 in the
+Subject: [PATCH 46/49] PS4: an unnamed section of a program among the 7 in the
  desktop's direct memory, out of the flexible memory the app's processes
  share: wineserver allocates and zeroes it and gives it back 2 s after its fd
  ends, get_mapping_info says where (protocol 931), ntdll maps a view from
@@ -8673,6 +8673,1157 @@ index ec36688..50660f2 100644
      dump_varargs_pe_image_info( ", image=", cur_size );
      dump_varargs_unicode_str( ", name=", min( cur_size, req->name_len ));
      dump_varargs_string( ", exp_name=", cur_size );
+-- 
+2.53.0
+
+
+From 8185fa622cf31df270c6d38dbce604299bca130d Mon Sep 17 00:00:00 2001
+From: iHaiDeeZ <ihaideezi@gmail.com>
+Date: Mon, 30 Nov 2026 22:49:44 +0300
+Subject: [PATCH 47/49] PS4: the PS4's controllers as Xbox 360 controllers for
+ programs: winebus's PS4 bus (bus_ps4.c, in SDL's place in the unix call
+ table) gets each controller's state from the WinePS4 desktop over
+ /data/WinePS4/.pad and makes it an XInput-compatible HID gamepad (045e:028e,
+ hid_device_add_gamepad with haptics, the SDL bus's button numbers); rumble
+ goes back to the desktop
+
+---
+ dlls/winebus.sys/Makefile.in    |   1 +
+ dlls/winebus.sys/bus_ps4.c      | 393 ++++++++++++++++++++++++++++++++
+ dlls/winebus.sys/ps4_pad.h      |  58 +++++
+ dlls/winebus.sys/unix_private.h |   4 +
+ dlls/winebus.sys/unixlib.c      |   7 +
+ 5 files changed, 463 insertions(+)
+ create mode 100644 dlls/winebus.sys/bus_ps4.c
+ create mode 100755 dlls/winebus.sys/ps4_pad.h
+
+diff --git a/dlls/winebus.sys/Makefile.in b/dlls/winebus.sys/Makefile.in
+index db32fae..b2fc09d 100644
+--- a/dlls/winebus.sys/Makefile.in
++++ b/dlls/winebus.sys/Makefile.in
+@@ -8,6 +8,7 @@ EXTRADLLFLAGS = -Wl,--subsystem,native
+ 
+ SOURCES = \
+ 	bus_iohid.c \
++	bus_ps4.c \
+ 	bus_sdl.c \
+ 	bus_udev.c \
+ 	hid.c \
+diff --git a/dlls/winebus.sys/bus_ps4.c b/dlls/winebus.sys/bus_ps4.c
+new file mode 100644
+index 0000000..89e99ec
+--- /dev/null
++++ b/dlls/winebus.sys/bus_ps4.c
+@@ -0,0 +1,393 @@
++/*
++ * WinePS4: the PS4's controllers as Xbox 360 controllers (HID gamepads)
++ *
++ * The WinePS4 desktop reads the controllers (scePad) and sends each one's state over a Unix socket
++ * (ps4_pad.h); this bus shows them to Windows as XInput-compatible HID gamepads, built as the SDL
++ * bus builds a game controller's (hid_device_add_gamepad), so xinput, dinput, Windows.Gaming.Input
++ * and raw HID see them. Rumble goes back to the desktop. It takes the SDL bus's place in the unix
++ * call table (unixlib.c): the PE side starts it as it would SDL's.
++ *
++ * This library is free software; you can redistribute it and/or
++ * modify it under the terms of the GNU Lesser General Public
++ * License as published by the Free Software Foundation; either
++ * version 2.1 of the License, or (at your option) any later version.
++ */
++
++#if 0
++#pragma makedep unix
++#endif
++
++#include "config.h"
++
++#ifdef __PS4_WINE__
++
++#include <errno.h>
++#include <poll.h>
++#include <pthread.h>
++#include <stdarg.h>
++#include <stdlib.h>
++#include <string.h>
++#include <time.h>
++#include <unistd.h>
++#include <sys/socket.h>
++#include <sys/un.h>
++
++#include "ntstatus.h"
++#define WIN32_NO_STATUS
++#include "windef.h"
++#include "winbase.h"
++#include "winternl.h"
++#include "ddk/hidtypes.h"
++#include "hidusage.h"
++
++#include "wine/debug.h"
++#include "wine/unixlib.h"
++
++#include "unix_private.h"
++#include "ps4_pad.h"
++
++WINE_DEFAULT_DEBUG_CHANNEL(hid);
++
++struct ps4_pad
++{
++    struct unix_device unix_device;
++    UINT index;
++    BOOL started;
++};
++
++static inline struct ps4_pad *impl_from_unix_device( struct unix_device *iface )
++{
++    return CONTAINING_RECORD( iface, struct ps4_pad, unix_device );
++}
++
++static struct list event_queue = LIST_INIT( event_queue );
++static pthread_mutex_t pad_cs = PTHREAD_MUTEX_INITIALIZER;  /* pads[], the socket's writes */
++static struct ps4_pad *pads[PS4_PAD_COUNT];
++static int pad_fd = -1;
++static volatile LONG quitting;
++static char received[sizeof(struct ps4_pad_message)];
++static size_t received_size;
++
++static BOOL send_message( const struct ps4_pad_message *msg )
++{
++    const char *ptr = (const char *)msg;
++    size_t size = sizeof(*msg);
++
++    while (size)
++    {
++        ssize_t ret = write( pad_fd, ptr, size );  /* (Wine ignores SIGPIPE) */
++        if (ret < 0 && errno == EINTR) continue;
++        if (ret <= 0) return FALSE;
++        ptr += ret;
++        size -= ret;
++    }
++    return TRUE;
++}
++
++static void ps4_pad_destroy( struct unix_device *iface )
++{
++}
++
++static NTSTATUS ps4_pad_start( struct unix_device *iface )
++{
++    struct ps4_pad *impl = impl_from_unix_device( iface );
++
++    pthread_mutex_lock( &pad_cs );
++    impl->started = TRUE;
++    pthread_mutex_unlock( &pad_cs );
++    return STATUS_SUCCESS;
++}
++
++static void ps4_pad_stop( struct unix_device *iface )
++{
++    struct ps4_pad *impl = impl_from_unix_device( iface );
++
++    pthread_mutex_lock( &pad_cs );
++    impl->started = FALSE;
++    if (impl->index < PS4_PAD_COUNT && pads[impl->index] == impl) pads[impl->index] = NULL;
++    pthread_mutex_unlock( &pad_cs );
++}
++
++static NTSTATUS send_rumble( struct ps4_pad *impl, USHORT large, USHORT small, UINT duration_ms )
++{
++    struct ps4_pad_message msg = { .type = PS4_PAD_RUMBLE, .index = impl->index,
++                                   .large = large, .small = small, .duration_ms = duration_ms };
++
++    pthread_mutex_lock( &pad_cs );
++    if (pad_fd != -1) send_message( &msg );
++    pthread_mutex_unlock( &pad_cs );
++    return STATUS_SUCCESS;
++}
++
++static NTSTATUS ps4_pad_haptics_start( struct unix_device *iface, UINT duration_ms,
++                                       USHORT rumble_intensity, USHORT buzz_intensity,
++                                       USHORT left_intensity, USHORT right_intensity )
++{
++    TRACE( "iface %p, duration_ms %u, rumble %u, buzz %u\n", iface, duration_ms, rumble_intensity, buzz_intensity );
++    return send_rumble( impl_from_unix_device( iface ), rumble_intensity, buzz_intensity,
++                        duration_ms == 0xffff ? 0 : duration_ms );
++}
++
++static NTSTATUS ps4_pad_haptics_stop( struct unix_device *iface )
++{
++    return send_rumble( impl_from_unix_device( iface ), 0, 0, 0 );
++}
++
++static NTSTATUS ps4_pad_physical_device_control( struct unix_device *iface, USAGE control )
++{
++    return STATUS_NOT_SUPPORTED;
++}
++
++static NTSTATUS ps4_pad_physical_device_set_gain( struct unix_device *iface, BYTE percent )
++{
++    return STATUS_NOT_SUPPORTED;
++}
++
++static NTSTATUS ps4_pad_physical_effect_control( struct unix_device *iface, BYTE index, USAGE control, BYTE iterations )
++{
++    return STATUS_NOT_SUPPORTED;
++}
++
++static NTSTATUS ps4_pad_physical_effect_update( struct unix_device *iface, BYTE index, struct effect_params *params )
++{
++    return STATUS_NOT_SUPPORTED;
++}
++
++static const struct hid_device_vtbl ps4_pad_vtbl =
++{
++    ps4_pad_destroy,
++    ps4_pad_start,
++    ps4_pad_stop,
++    ps4_pad_haptics_start,
++    ps4_pad_haptics_stop,
++    ps4_pad_physical_device_control,
++    ps4_pad_physical_device_set_gain,
++    ps4_pad_physical_effect_control,
++    ps4_pad_physical_effect_update,
++};
++
++/* the controller's buttons as the SDL bus numbers a game controller's (xinput reads buttons 1-10,
++ * the hat for the D-pad, any vendor button as Guide) */
++static void set_state( struct unix_device *iface, const struct ps4_pad_message *msg )
++{
++    static const struct { USHORT bit; ULONG button; } buttons[] =
++    {
++        { PS4_PAD_A, 0 }, { PS4_PAD_B, 1 }, { PS4_PAD_X, 2 }, { PS4_PAD_Y, 3 },
++        { PS4_PAD_LEFT_SHOULDER, 4 }, { PS4_PAD_RIGHT_SHOULDER, 5 }, { PS4_PAD_BACK, 6 }, { PS4_PAD_START, 7 },
++        { PS4_PAD_LEFT_THUMB, 8 }, { PS4_PAD_RIGHT_THUMB, 9 }, { PS4_PAD_DPAD_UP, 10 }, { PS4_PAD_DPAD_RIGHT, 11 },
++        { PS4_PAD_DPAD_DOWN, 12 }, { PS4_PAD_DPAD_LEFT, 13 }, { PS4_PAD_GUIDE, 16 },
++    };
++    LONG hat_x = 0, hat_y = 0;
++    UINT i;
++
++    hid_device_set_abs_axis( iface, 0, msg->lx );
++    hid_device_set_abs_axis( iface, 1, msg->ly );
++    hid_device_set_abs_axis( iface, 2, msg->rx );
++    hid_device_set_abs_axis( iface, 3, msg->ry );
++    hid_device_set_abs_axis( iface, 4, msg->left_trigger * 32767 / 255 );
++    hid_device_set_abs_axis( iface, 5, msg->right_trigger * 32767 / 255 );
++    for (i = 0; i < ARRAY_SIZE(buttons); i++)
++        hid_device_set_button( iface, buttons[i].button, (msg->buttons & buttons[i].bit) != 0 );
++    if (msg->buttons & PS4_PAD_DPAD_LEFT) hat_x = -1;
++    if (msg->buttons & PS4_PAD_DPAD_RIGHT) hat_x = +1;
++    if (msg->buttons & PS4_PAD_DPAD_UP) hat_y = -1;
++    if (msg->buttons & PS4_PAD_DPAD_DOWN) hat_y = +1;
++    hid_device_set_hatswitch_x( iface, 0, hat_x );
++    hid_device_set_hatswitch_y( iface, 0, hat_y );
++}
++
++/* (bus thread) a controller connected: an Xbox 360 controller to Windows */
++static void add_pad( const struct ps4_pad_message *msg )
++{
++    const USAGE_AND_PAGE device_usage = { .UsagePage = HID_USAGE_PAGE_GENERIC, .Usage = HID_USAGE_GENERIC_GAMEPAD };
++    struct device_desc desc =
++    {
++        .vid = 0x045e,  /* Xbox 360 Controller: is_xbox_gamepad, games' own button prompts */
++        .pid = 0x028e,
++        .version = 0x0114,
++        .input = -1,
++        .uid = msg->index,
++        .bus_type = BUS_TYPE_USB,
++        .is_gamepad = TRUE,
++    };
++    struct ps4_pad *impl;
++    static const char product[] = "Controller (XBOX 360 For Windows)";
++    char serial[16];
++
++    ntdll_umbstowcs( "Microsoft", sizeof("Microsoft"), desc.manufacturer, ARRAY_SIZE(desc.manufacturer) );
++    ntdll_umbstowcs( product, sizeof(product), desc.product, ARRAY_SIZE(desc.product) );
++    snprintf( serial, sizeof(serial), "PS4%u", msg->index );
++    ntdll_umbstowcs( serial, strlen( serial ) + 1, desc.serialnumber, ARRAY_SIZE(desc.serialnumber) );
++
++    if (!(impl = hid_device_create( &ps4_pad_vtbl, sizeof(struct ps4_pad) ))) return;
++    impl->index = msg->index;
++    if (!hid_device_begin_report_descriptor( &impl->unix_device, &device_usage ) ||
++        !hid_device_add_gamepad( &impl->unix_device ) ||
++        !hid_device_add_haptics( &impl->unix_device ) ||
++        !hid_device_end_report_descriptor( &impl->unix_device ))
++    {
++        ERR( "controller %u: no report descriptor\n", msg->index );
++        impl->unix_device.vtbl->destroy( &impl->unix_device );
++        return;
++    }
++    set_state( &impl->unix_device, msg );
++    pthread_mutex_lock( &pad_cs );
++    pads[msg->index] = impl;
++    pthread_mutex_unlock( &pad_cs );
++    TRACE( "controller %u: %s\n", msg->index, debugstr_device_desc( &desc ) );
++    bus_event_queue_device_created( &event_queue, &impl->unix_device, &desc );
++}
++
++static void remove_pad( UINT index )
++{
++    struct ps4_pad *impl;
++
++    pthread_mutex_lock( &pad_cs );
++    impl = pads[index];
++    pads[index] = NULL;
++    pthread_mutex_unlock( &pad_cs );
++    if (impl) bus_event_queue_device_removed( &event_queue, &impl->unix_device );
++}
++
++/* (bus thread) */
++static void handle_message( const struct ps4_pad_message *msg )
++{
++    struct ps4_pad *impl;
++    BOOL started;
++
++    if (msg->type != PS4_PAD_STATE || msg->index >= PS4_PAD_COUNT) return;
++    pthread_mutex_lock( &pad_cs );
++    impl = pads[msg->index];
++    started = impl && impl->started;
++    pthread_mutex_unlock( &pad_cs );
++
++    if (!msg->value)
++    {
++        remove_pad( msg->index );
++        return;
++    }
++    if (!impl)
++    {
++        add_pad( msg );
++        return;
++    }
++    if (!started) return;  /* (not yet: the PE side starts it) */
++    set_state( &impl->unix_device, msg );
++    if (hid_device_sync_report( &impl->unix_device ))
++        bus_event_queue_input_report( &event_queue, &impl->unix_device, impl->unix_device.hid_device_state.report_buf,
++                                      impl->unix_device.hid_device_state.report_len );
++}
++
++static void lost_desktop(void)
++{
++    UINT i;
++
++    pthread_mutex_lock( &pad_cs );
++    if (pad_fd != -1) close( pad_fd );
++    pad_fd = -1;
++    received_size = 0;
++    pthread_mutex_unlock( &pad_cs );
++    for (i = 0; i < PS4_PAD_COUNT; i++) remove_pad( i );
++}
++
++/* (bus thread) the desktop's socket; tried again every second while it isn't there */
++static void connect_desktop(void)
++{
++    static time_t last_try;
++    struct sockaddr_un addr;
++    struct ps4_pad_message hello = { .type = PS4_PAD_HELLO };
++    time_t now = time( NULL );
++    int fd;
++
++    if (pad_fd != -1 || now == last_try) return;
++    last_try = now;
++    if ((fd = socket( AF_UNIX, SOCK_STREAM, 0 )) == -1) return;
++    memset( &addr, 0, sizeof(addr) );
++    addr.sun_family = AF_UNIX;
++    strcpy( addr.sun_path, PS4_PAD_SOCKET );
++#ifdef HAVE_STRUCT_SOCKADDR_UN_SUN_LEN
++    addr.sun_len = sizeof(addr);
++#endif
++    if (connect( fd, (struct sockaddr *)&addr, sizeof(addr) ) == -1)
++    {
++        close( fd );
++        return;
++    }
++    pthread_mutex_lock( &pad_cs );
++    pad_fd = fd;
++    hello.value = getpid();
++    if (!send_message( &hello ))
++    {
++        close( fd );
++        pad_fd = -1;
++    }
++    pthread_mutex_unlock( &pad_cs );
++    if (pad_fd != -1) TRACE( "connected to the desktop's controllers\n" );
++}
++
++NTSTATUS ps4_bus_init( void *args )
++{
++    TRACE( "args %p\n", args );
++    quitting = 0;
++    connect_desktop();
++    return STATUS_SUCCESS;
++}
++
++NTSTATUS ps4_bus_wait( void *args )
++{
++    struct bus_event *result = args;
++
++    /* cleanup previously returned event */
++    bus_event_cleanup( result );
++
++    while (!quitting)
++    {
++        struct pollfd pfd;
++        ssize_t got;
++
++        if (bus_event_queue_pop( &event_queue, result )) return STATUS_PENDING;
++        connect_desktop();
++        if (pad_fd == -1)
++        {
++            const struct timespec wait = { 0, 250000000 };
++            nanosleep( &wait, NULL );
++            continue;
++        }
++        pfd.fd = pad_fd;
++        pfd.events = POLLIN;
++        pfd.revents = 0;
++        if (poll( &pfd, 1, 100 ) <= 0) continue;
++        got = recv( pad_fd, received + received_size, sizeof(received) - received_size, 0 );
++        if (got < 0 && (errno == EINTR || errno == EAGAIN)) continue;
++        if (got <= 0)
++        {
++            WARN( "lost the desktop's controllers\n" );
++            lost_desktop();
++            continue;
++        }
++        received_size += got;
++        if (received_size == sizeof(received))
++        {
++            struct ps4_pad_message msg;
++            memcpy( &msg, received, sizeof(msg) );
++            received_size = 0;
++            handle_message( &msg );
++        }
++    }
++
++    TRACE( "PS4 bus exiting\n" );
++    pthread_mutex_lock( &pad_cs );
++    if (pad_fd != -1) close( pad_fd );
++    pad_fd = -1;
++    pthread_mutex_unlock( &pad_cs );
++    bus_event_queue_destroy( &event_queue );
++    return STATUS_SUCCESS;
++}
++
++NTSTATUS ps4_bus_stop( void *args )
++{
++    quitting = 1;
++    return STATUS_SUCCESS;
++}
++
++#endif /* __PS4_WINE__ */
+diff --git a/dlls/winebus.sys/ps4_pad.h b/dlls/winebus.sys/ps4_pad.h
+new file mode 100755
+index 0000000..fb8958f
+--- /dev/null
++++ b/dlls/winebus.sys/ps4_pad.h
+@@ -0,0 +1,58 @@
++/* WinePS4: the PS4's controllers for Windows programs.
++ *
++ * The desktop reads the controllers (scePad, one per signed-in user). While a program has one ("game
++ * mode": it opened a controller and its window is in front, or the player gave it the controller by
++ * holding L1+L2+R1+R2), the desktop sends each one's state over this socket to winebus.sys's PS4 bus
++ * (dlls/winebus.sys/bus_ps4.c in the Wine tree), which shows them to Windows as Xbox 360 controllers:
++ * XInput, DirectInput, Windows.Gaming.Input and raw HID all see them. Rumble comes back the other
++ * way. Outside game mode the controllers stay connected with nothing pressed.
++ *
++ * A copy of this file is in the Wine tree (dlls/winebus.sys/ps4_pad.h): keep them the same.
++ */
++#ifndef WINEPS4_PAD_H
++#define WINEPS4_PAD_H
++
++#include <stdint.h>
++
++#define PS4_PAD_SOCKET "/data/WinePS4/.pad"
++#define PS4_PAD_COUNT  4
++
++enum ps4_pad_msg
++{
++    PS4_PAD_HELLO = 1,  /* bus -> desktop: connected (value = its process id) */
++    PS4_PAD_STATE,      /* desktop -> bus: a controller's state (value = 1 connected, 0 gone) */
++    PS4_PAD_RUMBLE,     /* bus -> desktop: a controller's motors */
++};
++
++/* XInput's button bits (XINPUT_GAMEPAD_*) */
++#define PS4_PAD_DPAD_UP        0x0001
++#define PS4_PAD_DPAD_DOWN      0x0002
++#define PS4_PAD_DPAD_LEFT      0x0004
++#define PS4_PAD_DPAD_RIGHT     0x0008
++#define PS4_PAD_START          0x0010
++#define PS4_PAD_BACK           0x0020
++#define PS4_PAD_LEFT_THUMB     0x0040
++#define PS4_PAD_RIGHT_THUMB    0x0080
++#define PS4_PAD_LEFT_SHOULDER  0x0100
++#define PS4_PAD_RIGHT_SHOULDER 0x0200
++#define PS4_PAD_GUIDE          0x0400
++#define PS4_PAD_A              0x1000
++#define PS4_PAD_B              0x2000
++#define PS4_PAD_X              0x4000
++#define PS4_PAD_Y              0x8000
++
++/* one message, both ways: 32 bytes */
++struct ps4_pad_message
++{
++    uint32_t type;
++    uint32_t index;          /* the controller, 0 .. PS4_PAD_COUNT - 1 */
++    int32_t  value;          /* HELLO: the process id; STATE: connected */
++    uint16_t buttons;        /* STATE: PS4_PAD_* */
++    uint8_t  left_trigger;   /* STATE: 0-255 */
++    uint8_t  right_trigger;
++    int16_t  lx, ly, rx, ry; /* STATE: XInput's (-32768..32767, up is positive) */
++    uint16_t large, small;   /* RUMBLE: the motors, 0-65535 (the large one is the left, slow one) */
++    uint32_t duration_ms;    /* RUMBLE: 0 = until the next */
++};
++
++#endif
+diff --git a/dlls/winebus.sys/unix_private.h b/dlls/winebus.sys/unix_private.h
+index 11328ca..089ecab 100644
+--- a/dlls/winebus.sys/unix_private.h
++++ b/dlls/winebus.sys/unix_private.h
+@@ -226,6 +226,10 @@ extern NTSTATUS sdl_bus_init(void *);
+ extern NTSTATUS sdl_bus_wait(void *);
+ extern NTSTATUS sdl_bus_stop(void *);
+ 
++extern NTSTATUS ps4_bus_init(void *);
++extern NTSTATUS ps4_bus_wait(void *);
++extern NTSTATUS ps4_bus_stop(void *);
++
+ extern NTSTATUS udev_bus_init(void *);
+ extern NTSTATUS udev_bus_wait(void *);
+ extern NTSTATUS udev_bus_stop(void *);
+diff --git a/dlls/winebus.sys/unixlib.c b/dlls/winebus.sys/unixlib.c
+index bd4351f..785bf89 100644
+--- a/dlls/winebus.sys/unixlib.c
++++ b/dlls/winebus.sys/unixlib.c
+@@ -302,9 +302,16 @@ static NTSTATUS unix_device_set_feature_report(void *args)
+ 
+ const unixlib_entry_t __wine_unix_call_funcs[] =
+ {
++#ifdef __PS4_WINE__
++    /* WinePS4: the PS4's controllers (bus_ps4.c) where SDL's would be, started the same way */
++    ps4_bus_init,
++    ps4_bus_wait,
++    ps4_bus_stop,
++#else
+     sdl_bus_init,
+     sdl_bus_wait,
+     sdl_bus_stop,
++#endif
+     udev_bus_init,
+     udev_bus_wait,
+     udev_bus_stop,
+-- 
+2.53.0
+
+
+From c86547797d5db42b8a56201b01a18a2ce1876761 Mon Sep 17 00:00:00 2001
+From: iHaiDeeZ <ihaideezi@gmail.com>
+Date: Mon, 30 Nov 2026 22:49:44 +0300
+Subject: [PATCH 48/49] PS4: programs' cursors and the mouse in games:
+ wineps4.drv sends the cursor a program sets (hidden, one of Windows' own by
+ its OCR_ number, or its picture once per cursor: wineandroid's helpers); the
+ wineserver keeps the cursor's position, ClipCursor's rect and its
+ SetCursorPos count where the desktop reads them (ps4_server_cursor) and takes
+ the desktop's mouse movement by how far (PS4_INPUT_MOUSE_BY: raw input gets
+ it at the screen's edge); the driver reports no Vulkan in WinePS4's image
+ without the GPU's driver (WINEPS4_LITE)
+
+---
+ dlls/wineps4.drv/Makefile.in   |   1 +
+ dlls/wineps4.drv/cursor.c      | 253 +++++++++++++++++++++++++++++++++
+ dlls/wineps4.drv/ps4_display.h |  30 ++++
+ dlls/wineps4.drv/ps4drv.h      |   4 +
+ dlls/wineps4.drv/ps4drv_main.c |   2 +
+ dlls/wineps4.drv/vulkan.c      |   5 +
+ server/ps4_display.h           |  45 ++++++
+ server/ps4_input.inc           |   9 ++
+ server/queue.c                 |  23 +++
+ 9 files changed, 372 insertions(+)
+ mode change 100755 => 100644 dlls/wineps4.drv/Makefile.in
+ create mode 100644 dlls/wineps4.drv/cursor.c
+ mode change 100755 => 100644 dlls/wineps4.drv/ps4drv.h
+ mode change 100755 => 100644 dlls/wineps4.drv/ps4drv_main.c
+ mode change 100755 => 100644 dlls/wineps4.drv/vulkan.c
+
+diff --git a/dlls/wineps4.drv/Makefile.in b/dlls/wineps4.drv/Makefile.in
+old mode 100755
+new mode 100644
+index 163f9b4..c664bae
+--- a/dlls/wineps4.drv/Makefile.in
++++ b/dlls/wineps4.drv/Makefile.in
+@@ -5,6 +5,7 @@ IMPORTS   = win32u
+ 
+ SOURCES = \
+ 	audio.c \
++	cursor.c \
+ 	dllmain.c \
+ 	display.c \
+ 	ps4drv_main.c \
+diff --git a/dlls/wineps4.drv/cursor.c b/dlls/wineps4.drv/cursor.c
+new file mode 100644
+index 0000000..772f93a
+--- /dev/null
++++ b/dlls/wineps4.drv/cursor.c
+@@ -0,0 +1,253 @@
++/*
++ * wineps4.drv: programs' mouse cursors (WinePS4)
++ *
++ * The desktop draws the pointer. Over a program's windows it draws the cursor the program set:
++ * none when a game hides it, its own shape when the program sets one of Windows' cursors (the
++ * desktop's are drawn at the size the player chose), else the program's picture, sent once per
++ * cursor. Where the cursor is and its clipping are the wineserver's (port/include/ps4_display.h):
++ * the desktop reads them itself.
++ *
++ * The bitmap helpers are wineandroid.drv's.
++ *
++ * This library is free software; you can redistribute it and/or
++ * modify it under the terms of the GNU Lesser General Public
++ * License as published by the Free Software Foundation; either
++ * version 2.1 of the License, or (at your option) any later version.
++ */
++
++#if 0
++#pragma makedep unix
++#endif
++
++#include "config.h"
++
++#include <stdlib.h>
++#include <string.h>
++
++#include "ntstatus.h"
++#define WIN32_NO_STATUS
++#define OEMRESOURCE
++#include "ps4drv.h"
++#include "wine/debug.h"
++#include "wine/unixlib.h"
++
++WINE_DEFAULT_DEBUG_CHANNEL(ps4drv);
++
++static pthread_mutex_t cursor_mutex = PTHREAD_MUTEX_INITIALIZER;
++static HCURSOR sent[64];  /* cursors whose picture the desktop has */
++static UINT sent_next;
++
++static BOOL get_icon_info( HICON handle, ICONINFOEXW *ret )
++{
++    UNICODE_STRING module, res_name;
++    ICONINFO info;
++
++    module.Buffer = ret->szModName;
++    module.MaximumLength = sizeof(ret->szModName) - sizeof(WCHAR);
++    res_name.Buffer = ret->szResName;
++    res_name.MaximumLength = sizeof(ret->szResName) - sizeof(WCHAR);
++    if (!NtUserGetIconInfo( handle, &info, &module, &res_name, NULL, 0 )) return FALSE;
++    ret->fIcon    = info.fIcon;
++    ret->xHotspot = info.xHotspot;
++    ret->yHotspot = info.yHotspot;
++    ret->hbmColor = info.hbmColor;
++    ret->hbmMask  = info.hbmMask;
++    ret->wResID   = res_name.Length ? 0 : LOWORD(res_name.Buffer);
++    ret->szModName[module.Length] = 0;
++    ret->szResName[res_name.Length] = 0;
++    return TRUE;
++}
++
++/* Windows' own cursors (user32's, and comctl32's copies of them): their OCR_* number */
++struct system_cursor
++{
++    WORD id;   /* the resource */
++    UINT ocr;  /* the shape */
++};
++
++static UINT get_cursor_system_id( const ICONINFOEXW *info )
++{
++    static const struct system_cursor user32[] =
++    {
++        { OCR_NORMAL, OCR_NORMAL }, { OCR_IBEAM, OCR_IBEAM }, { OCR_WAIT, OCR_WAIT }, { OCR_CROSS, OCR_CROSS },
++        { OCR_UP, OCR_UP }, { OCR_SIZE, OCR_SIZEALL }, { OCR_SIZEALL, OCR_SIZEALL }, { OCR_SIZENWSE, OCR_SIZENWSE },
++        { OCR_SIZENESW, OCR_SIZENESW }, { OCR_SIZEWE, OCR_SIZEWE }, { OCR_SIZENS, OCR_SIZENS },
++        { OCR_NO, OCR_NO }, { OCR_HAND, OCR_HAND }, { OCR_APPSTARTING, OCR_APPSTARTING }, { OCR_HELP, OCR_HELP },
++        { 0 }
++    };
++    static const struct system_cursor comctl32[] =
++    {
++        { 105, OCR_NORMAL }, { 106, OCR_SIZEWE }, { 107, OCR_SIZEWE }, { 135, OCR_SIZENS }, { 0 }
++    };
++    const struct system_cursor *table;
++    const WCHAR *module;
++    UINT i;
++
++    if (info->szResName[0]) return 0;  /* (named resources: the program's own) */
++    if ((module = wcsrchr( info->szModName, '\\' ))) module++;
++    else module = info->szModName;
++    if (!wcsicmp( module, L"user32.dll" )) table = user32;
++    else if (!wcsicmp( module, L"comctl32.dll" )) table = comctl32;
++    else return 0;
++    for (i = 0; table[i].id; i++) if (table[i].id == info->wResID) return table[i].ocr;
++    return 0;
++}
++
++/* a monochrome cursor's AND and XOR masks as ARGB (wineandroid.drv's) */
++static unsigned int *get_mono_icon_argb( HDC hdc, HBITMAP bmp, unsigned int *width, unsigned int *height )
++{
++    BITMAP bm;
++    char *mask;
++    unsigned int i, j, stride, mask_size, bits_size, *bits = NULL, *ptr;
++
++    if (!NtGdiExtGetObjectW( bmp, sizeof(bm), &bm )) return NULL;
++    stride = ((bm.bmWidth + 15) >> 3) & ~1;
++    mask_size = stride * bm.bmHeight;
++    if (!(mask = malloc( mask_size ))) return NULL;
++    if (!NtGdiGetBitmapBits( bmp, mask_size, mask )) goto done;
++
++    bm.bmHeight /= 2;
++    bits_size = bm.bmWidth * bm.bmHeight * sizeof(*bits);
++    if (!(bits = malloc( bits_size ))) goto done;
++
++    ptr = bits;
++    for (i = 0; i < bm.bmHeight; i++)
++        for (j = 0; j < bm.bmWidth; j++, ptr++)
++        {
++            int and = ((mask[i * stride + j / 8] << (j % 8)) & 0x80);
++            int xor = ((mask[(i + bm.bmHeight) * stride + j / 8] << (j % 8)) & 0x80);
++            if (!xor && and)
++                *ptr = 0;
++            else if (xor && !and)
++                *ptr = 0xffffffff;
++            else
++                *ptr = 0xff000000;  /* ("invert" pixels drawn black) */
++        }
++
++    *width = bm.bmWidth;
++    *height = bm.bmHeight;
++
++done:
++    free( mask );
++    return bits;
++}
++
++/* a cursor's picture as ARGB, its alpha from the mask when the colours have none (wineandroid.drv's) */
++static unsigned int *get_bitmap_argb( HDC hdc, HBITMAP color, HBITMAP mask, unsigned int *width,
++                                      unsigned int *height )
++{
++    char buffer[FIELD_OFFSET( BITMAPINFO, bmiColors[256] )];
++    BITMAPINFO *info = (BITMAPINFO *)buffer;
++    BITMAP bm;
++    unsigned int *ptr, *bits = NULL;
++    unsigned char *mask_bits = NULL;
++    int i, j;
++    BOOL has_alpha = FALSE;
++
++    if (!color) return get_mono_icon_argb( hdc, mask, width, height );
++
++    if (!NtGdiExtGetObjectW( color, sizeof(bm), &bm )) return NULL;
++    memset( info, 0, sizeof(BITMAPINFOHEADER) );
++    info->bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
++    info->bmiHeader.biWidth = bm.bmWidth;
++    info->bmiHeader.biHeight = -bm.bmHeight;
++    info->bmiHeader.biPlanes = 1;
++    info->bmiHeader.biBitCount = 32;
++    info->bmiHeader.biCompression = BI_RGB;
++    info->bmiHeader.biSizeImage = bm.bmWidth * bm.bmHeight * 4;
++    if (!(bits = malloc( bm.bmWidth * bm.bmHeight * sizeof(unsigned int) ))) goto failed;
++    if (!NtGdiGetDIBitsInternal( hdc, color, 0, bm.bmHeight, bits, info, DIB_RGB_COLORS, 0, 0 )) goto failed;
++
++    *width = bm.bmWidth;
++    *height = bm.bmHeight;
++
++    for (i = 0; i < bm.bmWidth * bm.bmHeight; i++)
++        if ((has_alpha = (bits[i] & 0xff000000) != 0)) break;
++
++    if (!has_alpha)
++    {
++        unsigned int width_bytes = (bm.bmWidth + 31) / 32 * 4;
++        info->bmiHeader.biBitCount = 1;
++        info->bmiHeader.biSizeImage = width_bytes * bm.bmHeight;
++        if (!(mask_bits = malloc( info->bmiHeader.biSizeImage ))) goto failed;
++        if (!NtGdiGetDIBitsInternal( hdc, mask, 0, bm.bmHeight, mask_bits, info, DIB_RGB_COLORS, 0, 0 )) goto failed;
++        ptr = bits;
++        for (i = 0; i < bm.bmHeight; i++)
++            for (j = 0; j < bm.bmWidth; j++, ptr++)
++                if (!((mask_bits[i * width_bytes + j / 8] << (j % 8)) & 0x80)) *ptr |= 0xff000000;
++        free( mask_bits );
++    }
++    return bits;
++
++failed:
++    free( bits );
++    free( mask_bits );
++    *width = *height = 0;
++    return NULL;
++}
++
++/* (cursor_mutex) whether the desktop has this one's picture; else it will */
++static BOOL already_sent( HCURSOR handle )
++{
++    UINT i;
++
++    for (i = 0; i < ARRAY_SIZE(sent); i++) if (sent[i] == handle) return TRUE;
++    sent[sent_next++ % ARRAY_SIZE(sent)] = handle;
++    return FALSE;
++}
++
++void PS4DRV_SetCursor( HWND hwnd, HCURSOR handle )
++{
++    struct ps4_display_header msg = { .type = PS4_DISPLAY_CURSOR, .hwnd = (UINT_PTR)handle };
++    unsigned int width = 0, height = 0, *bits = NULL;
++    ICONINFOEXW info;
++    UINT id;
++
++    if (!handle)
++    {
++        msg.flags = PS4_CURSOR_HIDDEN;
++        ps4drv_send( &msg, NULL, 0 );
++        return;
++    }
++    if (!get_icon_info( handle, &info )) return;
++    if ((id = get_cursor_system_id( &info )))
++    {
++        msg.flags = PS4_CURSOR_SYSTEM;
++        msg.right = id;
++        ps4drv_send( &msg, NULL, 0 );
++    }
++    else
++    {
++        BOOL known;
++
++        pthread_mutex_lock( &cursor_mutex );
++        known = already_sent( handle );
++        pthread_mutex_unlock( &cursor_mutex );
++        if (!known)
++        {
++            HDC hdc = NtGdiCreateCompatibleDC( 0 );
++            bits = get_bitmap_argb( hdc, info.hbmColor, info.hbmMask, &width, &height );
++            NtGdiDeleteObjectApp( hdc );
++        }
++        if (info.xHotspot >= width && bits) info.xHotspot = width / 2;
++        if (info.yHotspot >= height && bits) info.yHotspot = height / 2;
++        msg.flags = PS4_CURSOR_IMAGE;
++        msg.left = info.xHotspot;
++        msg.top = info.yHotspot;
++        msg.width = bits ? width : 0;   /* (0: the picture it has) */
++        msg.height = bits ? height : 0;
++        ps4drv_send( &msg, bits, bits ? width * height * 4 : 0 );
++        free( bits );
++    }
++    NtGdiDeleteObjectApp( info.hbmColor );
++    NtGdiDeleteObjectApp( info.hbmMask );
++}
++
++void PS4DRV_DestroyCursorIcon( HCURSOR handle )
++{
++    UINT i;
++
++    pthread_mutex_lock( &cursor_mutex );
++    for (i = 0; i < ARRAY_SIZE(sent); i++) if (sent[i] == handle) sent[i] = 0;
++    pthread_mutex_unlock( &cursor_mutex );
++}
+diff --git a/dlls/wineps4.drv/ps4_display.h b/dlls/wineps4.drv/ps4_display.h
+index 11f81fa..ee80f31 100755
+--- a/dlls/wineps4.drv/ps4_display.h
++++ b/dlls/wineps4.drv/ps4_display.h
+@@ -30,8 +30,17 @@ enum ps4_display_msg
+     PS4_DISPLAY_RAISE,      /* the window was activated: on top */
+     PS4_DISPLAY_TEXT,       /* what takes text in the window now (flags = PS4_TEXT_*): the desktop opens
+                                the PS4's keyboard for a text field clicked */
++    PS4_DISPLAY_CURSOR,     /* the program's mouse cursor (flags = PS4_CURSOR_*), drawn by the desktop over
++                               its windows: hwnd = the cursor's handle; left, top = its hot spot; width,
++                               height = its size; IMAGE: width * height Windows ARGB pixels follow */
+ };
+ 
++/* CURSOR: none (SetCursor(NULL), ShowCursor(FALSE): games hide it), one of Windows' own (right = its
++ * OCR_* number: the desktop draws its own of that shape), or a picture of the program's */
++#define PS4_CURSOR_HIDDEN 0x001
++#define PS4_CURSOR_SYSTEM 0x002
++#define PS4_CURSOR_IMAGE  0x004
++
+ #define PS4_WINDOW_VISIBLE      0x001
+ #define PS4_WINDOW_TOPMOST      0x002
+ #define PS4_WINDOW_LAYERED      0x004  /* pixels carry alpha */
+@@ -77,7 +86,28 @@ enum ps4_input_type
+     PS4_INPUT_KEY,        /* vkey + scan, flags = KEYEVENTF_* (KEYEVENTF_UNICODE: scan is the character) */
+     PS4_INPUT_END_PROGRAMS, /* the desktop is ending: every program process is killed (ps4_end_programs) */
+     PS4_INPUT_SYSCOMMAND, /* x = the window, data = SC_* (WM_SYSCOMMAND): its title bar's buttons, the taskbar */
++    PS4_INPUT_MOUSE_BY,   /* x, y = how far the mouse moved (a PC mouse's counts), flags = MOUSEEVENTF_* without
++                             ABSOLUTE, data = wheel: Windows moves the cursor (within ClipCursor's rect) and
++                             games reading raw input get the movement even at the screen's edge */
++};
++
++/* --- wineserver -> desktop -----------------------------------------------------------------------
++ * The cursor as Windows has it, written by the wineserver (server/queue.c) and read by the desktop:
++ * the same process (the server is a thread of the desktop's), so no messages. A game that clips the
++ * cursor to its window (ClipCursor) or puts it back in the middle each frame (SetCursorPos) moves it
++ * itself: the desktop's pointer follows. */
++struct ps4_server_cursor_state
++{
++    volatile int x, y;                   /* where the cursor is */
++    volatile int clip_left, clip_top, clip_right, clip_bottom;  /* where it may go (the screen when not clipped) */
++    volatile int clipped;                /* a program clipped it to less than the screen */
++    volatile unsigned int warps;         /* how many times a program put it somewhere (SetCursorPos) */
++    volatile unsigned int clips;         /* how many times the clipping changed */
+ };
++#ifdef __cplusplus
++extern "C"
++#endif
++extern struct ps4_server_cursor_state ps4_server_cursor;
+ 
+ /* a WM_SYSCOMMAND of WinePS4's own: the window comes to the front (restored if minimized), as Windows'
+  * taskbar does it (wineps4.drv's SysCommand) */
+diff --git a/dlls/wineps4.drv/ps4drv.h b/dlls/wineps4.drv/ps4drv.h
+old mode 100755
+new mode 100644
+index dde5740..138589f
+--- a/dlls/wineps4.drv/ps4drv.h
++++ b/dlls/wineps4.drv/ps4drv.h
+@@ -27,6 +27,10 @@
+ /* display.c */
+ extern UINT PS4DRV_UpdateDisplayDevices( const struct gdi_device_manager *manager, void *param );
+ 
++/* cursor.c */
++extern void PS4DRV_SetCursor( HWND hwnd, HCURSOR handle );
++extern void PS4DRV_DestroyCursorIcon( HCURSOR handle );
++
+ /* window.c */
+ extern BOOL PS4DRV_CreateWindowSurface( HWND hwnd, BOOL layered, const RECT *surface_rect,
+                                         struct window_surface **surface );
+diff --git a/dlls/wineps4.drv/ps4drv_main.c b/dlls/wineps4.drv/ps4drv_main.c
+old mode 100755
+new mode 100644
+index bce5770..473b60b
+--- a/dlls/wineps4.drv/ps4drv_main.c
++++ b/dlls/wineps4.drv/ps4drv_main.c
+@@ -154,8 +154,10 @@ static const struct user_driver_funcs ps4drv_funcs =
+ {
+     .pActivateWindow = PS4DRV_ActivateWindow,
+     .pCreateWindowSurface = PS4DRV_CreateWindowSurface,
++    .pDestroyCursorIcon = PS4DRV_DestroyCursorIcon,
+     .pDestroyWindow = PS4DRV_DestroyWindow,
+     .pNotifyIMEStatus = PS4DRV_NotifyIMEStatus,
++    .pSetCursor = PS4DRV_SetCursor,
+     .pSetIMECompositionRect = PS4DRV_SetIMECompositionRect,
+     .pSetWindowText = PS4DRV_SetWindowText,
+     .pSysCommand = PS4DRV_SysCommand,
+diff --git a/dlls/wineps4.drv/vulkan.c b/dlls/wineps4.drv/vulkan.c
+old mode 100755
+new mode 100644
+index cb6ef6f..daaf41c
+--- a/dlls/wineps4.drv/vulkan.c
++++ b/dlls/wineps4.drv/vulkan.c
+@@ -189,10 +189,15 @@ UINT PS4DRV_VulkanInit( UINT version, void *vulkan_handle, const struct vulkan_d
+         ERR( "version mismatch, win32u wants %u but driver has %u\n", version, WINE_VULKAN_DRIVER_VERSION );
+         return STATUS_INVALID_PARAMETER;
+     }
++#ifdef WINEPS4_LITE
++    /* WinePS4's image without the GPU's driver (Windows' background programs, launchers): no Vulkan */
++    return STATUS_NOT_SUPPORTED;
++#else
+     const char *log = getenv( "WINEPS4_VULKAN_LOG" );
+ 
+     if (!log || strcmp( log, "0" )) ps4kit_set_log( vulkan_log );
+     ps4kit_set_window_present( present_frame );
+     *driver_funcs = &ps4drv_vulkan_driver_funcs;
+     return STATUS_SUCCESS;
++#endif
+ }
+diff --git a/server/ps4_display.h b/server/ps4_display.h
+index 86f270d..ee80f31 100755
+--- a/server/ps4_display.h
++++ b/server/ps4_display.h
+@@ -28,8 +28,19 @@ enum ps4_display_msg
+     PS4_DISPLAY_TITLE,      /* UTF-8 title follows (size - header) */
+     PS4_DISPLAY_DESTROY,    /* the window is gone */
+     PS4_DISPLAY_RAISE,      /* the window was activated: on top */
++    PS4_DISPLAY_TEXT,       /* what takes text in the window now (flags = PS4_TEXT_*): the desktop opens
++                               the PS4's keyboard for a text field clicked */
++    PS4_DISPLAY_CURSOR,     /* the program's mouse cursor (flags = PS4_CURSOR_*), drawn by the desktop over
++                               its windows: hwnd = the cursor's handle; left, top = its hot spot; width,
++                               height = its size; IMAGE: width * height Windows ARGB pixels follow */
+ };
+ 
++/* CURSOR: none (SetCursor(NULL), ShowCursor(FALSE): games hide it), one of Windows' own (right = its
++ * OCR_* number: the desktop draws its own of that shape), or a picture of the program's */
++#define PS4_CURSOR_HIDDEN 0x001
++#define PS4_CURSOR_SYSTEM 0x002
++#define PS4_CURSOR_IMAGE  0x004
++
+ #define PS4_WINDOW_VISIBLE      0x001
+ #define PS4_WINDOW_TOPMOST      0x002
+ #define PS4_WINDOW_LAYERED      0x004  /* pixels carry alpha */
+@@ -40,6 +51,19 @@ enum ps4_display_msg
+ #define PS4_WINDOW_CAN_MINIMIZE 0x080
+ #define PS4_WINDOW_CAN_MAXIMIZE 0x100
+ 
++/* PIXELS: the pixels are R8G8B8A8 (a Vulkan frame), not Windows' B8G8R8X8 */
++#define PS4_PIXELS_RGBA         0x001
++
++/* TEXT: a caret shown or moved in the window (Windows' edit boxes: left..bottom is it on the screen), or
++ * the field Chromium's text services focus (msctf: none, a text field or a password field) */
++#define PS4_TEXT_NONE     0x0
++#define PS4_TEXT_FIELD    0x1
++#define PS4_TEXT_PASSWORD 0x2
++#define PS4_TEXT_CARET    0x4
++/* msctf tells the display driver through NotifyIMEStatus: this or'ed with NONE, FIELD or PASSWORD
++ * (imm32's own statuses are the IME's open state, 0 or 1) */
++#define PS4_TEXT_STATUS   0x57505300
++
+ struct ps4_display_header
+ {
+     uint32_t type;
+@@ -62,7 +86,28 @@ enum ps4_input_type
+     PS4_INPUT_KEY,        /* vkey + scan, flags = KEYEVENTF_* (KEYEVENTF_UNICODE: scan is the character) */
+     PS4_INPUT_END_PROGRAMS, /* the desktop is ending: every program process is killed (ps4_end_programs) */
+     PS4_INPUT_SYSCOMMAND, /* x = the window, data = SC_* (WM_SYSCOMMAND): its title bar's buttons, the taskbar */
++    PS4_INPUT_MOUSE_BY,   /* x, y = how far the mouse moved (a PC mouse's counts), flags = MOUSEEVENTF_* without
++                             ABSOLUTE, data = wheel: Windows moves the cursor (within ClipCursor's rect) and
++                             games reading raw input get the movement even at the screen's edge */
++};
++
++/* --- wineserver -> desktop -----------------------------------------------------------------------
++ * The cursor as Windows has it, written by the wineserver (server/queue.c) and read by the desktop:
++ * the same process (the server is a thread of the desktop's), so no messages. A game that clips the
++ * cursor to its window (ClipCursor) or puts it back in the middle each frame (SetCursorPos) moves it
++ * itself: the desktop's pointer follows. */
++struct ps4_server_cursor_state
++{
++    volatile int x, y;                   /* where the cursor is */
++    volatile int clip_left, clip_top, clip_right, clip_bottom;  /* where it may go (the screen when not clipped) */
++    volatile int clipped;                /* a program clipped it to less than the screen */
++    volatile unsigned int warps;         /* how many times a program put it somewhere (SetCursorPos) */
++    volatile unsigned int clips;         /* how many times the clipping changed */
+ };
++#ifdef __cplusplus
++extern "C"
++#endif
++extern struct ps4_server_cursor_state ps4_server_cursor;
+ 
+ /* a WM_SYSCOMMAND of WinePS4's own: the window comes to the front (restored if minimized), as Windows'
+  * taskbar does it (wineps4.drv's SysCommand) */
+diff --git a/server/ps4_input.inc b/server/ps4_input.inc
+index bb5b2aa..5b89f7a 100755
+--- a/server/ps4_input.inc
++++ b/server/ps4_input.inc
+@@ -96,6 +96,15 @@ static void ps4_input_queue( const struct ps4_input_record *record )
+         input.mouse.flags = record->flags | MOUSEEVENTF_ABSOLUTE;
+         queue_mouse_message( desktop, 0, &input, IMO_HARDWARE, NULL );
+         break;
++    case PS4_INPUT_MOUSE_BY:
++        /* a mouse's movement, as a PC's: the cursor moves within its clipping, raw input gets it all */
++        input.type        = INPUT_MOUSE;
++        input.mouse.x     = record->x;
++        input.mouse.y     = record->y;
++        input.mouse.data  = record->data;
++        input.mouse.flags = record->flags & ~MOUSEEVENTF_ABSOLUTE;
++        queue_mouse_message( desktop, 0, &input, IMO_HARDWARE, NULL );
++        break;
+     case PS4_INPUT_KEY:
+         input.type       = INPUT_KEYBOARD;
+         input.kbd.vkey   = record->vkey;
+diff --git a/server/queue.c b/server/queue.c
+index 3048ccf..ee974fe 100644
+--- a/server/queue.c
++++ b/server/queue.c
+@@ -46,6 +46,13 @@
+ #include "request.h"
+ #include "user.h"
+ 
++#ifdef __PS4_WINE__
++#include "ps4_display.h"
++/* WinePS4: the cursor as Windows has it, for the desktop's pointer (the desktop reads it: the server
++ * is a thread of its process) */
++struct ps4_server_cursor_state ps4_server_cursor = { 0, 0, 0, 0, PS4_DISPLAY_WIDTH, PS4_DISPLAY_HEIGHT, 0, 0, 0 };
++#endif
++
+ #define QS_DRIVER       0x80000000
+ #define QS_HARDWARE     0x40000000
+ #define QS_INTERNAL     (QS_DRIVER | QS_HARDWARE)
+@@ -559,6 +566,10 @@ static int update_desktop_cursor_pos( struct desktop *desktop, user_handle_t win
+         shared->cursor.last_change = time;
+     }
+     SHARED_WRITE_END;
++#ifdef __PS4_WINE__
++    ps4_server_cursor.x = x;
++    ps4_server_cursor.y = y;
++#endif
+ 
+     if (!win || !is_window_visible( win ) || is_window_transparent( win ))
+         win = shallow_window_from_point( desktop, x, y );
+@@ -644,6 +655,15 @@ void set_clip_rectangle( struct desktop *desktop, const struct rectangle *rect,
+         shared->cursor.clip = new_rect;
+     }
+     SHARED_WRITE_END;
++#ifdef __PS4_WINE__
++    ps4_server_cursor.clip_left = new_rect.left;
++    ps4_server_cursor.clip_top = new_rect.top;
++    ps4_server_cursor.clip_right = new_rect.right;
++    ps4_server_cursor.clip_bottom = new_rect.bottom;
++    ps4_server_cursor.clipped = new_rect.left > top_rect.left || new_rect.top > top_rect.top ||
++                                new_rect.right < top_rect.right || new_rect.bottom < top_rect.bottom;
++    ps4_server_cursor.clips++;
++#endif
+ 
+     old_flags = desktop->clip_flags;
+     desktop->clip_flags = flags;
+@@ -4051,6 +4071,9 @@ DECL_HANDLER(set_cursor)
+     SHARED_WRITE_END;
+ 
+     if (req->flags & SET_CURSOR_POS) set_cursor_pos( desktop, req->x, req->y );
++#ifdef __PS4_WINE__
++    if (req->flags & SET_CURSOR_POS) ps4_server_cursor.warps++;  /* (the desktop's pointer follows) */
++#endif
+     if (req->flags & SET_CURSOR_CLIP) set_clip_rectangle( desktop, &req->clip, req->flags, 0 );
+     if (req->flags & SET_CURSOR_NOCLIP) set_clip_rectangle( desktop, NULL, SET_CURSOR_NOCLIP, 0 );
+ 
+-- 
+2.53.0
+
+
+From 9aedd396d190b57ff69fa234e3b7b99d6e0fb393 Mon Sep 17 00:00:00 2001
+From: iHaiDeeZ <ihaideezi@gmail.com>
+Date: Mon, 30 Nov 2026 22:49:44 +0300
+Subject: [PATCH 49/49] PS4: a process that opens a game controller (\??\HID#
+ or \??\WINEXINPUT#) says so to the WinePS4 desktop (ps4_controller_opened),
+ which gives it the PS4's controllers while its window is in front
+
+---
+ dlls/ntdll/unix/file.c | 22 ++++++++++++++++++++++
+ 1 file changed, 22 insertions(+)
+
+diff --git a/dlls/ntdll/unix/file.c b/dlls/ntdll/unix/file.c
+index 42c8253..8f1aad0 100644
+--- a/dlls/ntdll/unix/file.c
++++ b/dlls/ntdll/unix/file.c
+@@ -4582,6 +4582,25 @@ NTSTATUS open_unix_file( HANDLE *handle, const char *unix_name, ACCESS_MASK acce
+ }
+ 
+ 
++#ifdef __PS4_WINE__
++/* WinePS4: the program opened a game controller (port/ps4_wine_port.c: told to the desktop, which
++ * then gives it the PS4's controllers while its window is in front) */
++extern volatile int ps4_controller_opened;
++
++static void ps4_note_controller( const UNICODE_STRING *name )
++{
++    static const WCHAR hid[] = {'\\','?','?','\\','H','I','D','#'};
++    static const WCHAR xinput[] = {'\\','?','?','\\','W','I','N','E','X','I','N','P','U','T','#'};
++    const WCHAR *str = name->Buffer;
++    UINT len = name->Length / sizeof(WCHAR), i;
++    BOOL is_hid = len > ARRAY_SIZE(hid), is_xinput = len > ARRAY_SIZE(xinput);
++
++    for (i = 0; is_hid && i < ARRAY_SIZE(hid); i++) is_hid = towupper( str[i] ) == hid[i];
++    for (i = 0; is_xinput && i < ARRAY_SIZE(xinput); i++) is_xinput = towupper( str[i] ) == xinput[i];
++    if (is_hid || is_xinput) ps4_controller_opened = 1;
++}
++#endif
++
+ /******************************************************************************
+  *              NtCreateFile   (NTDLL.@)
+  */
+@@ -4605,6 +4624,9 @@ NTSTATUS WINAPI NtCreateFile( HANDLE *handle, ACCESS_MASK access, OBJECT_ATTRIBU
+ 
+     *handle = 0;
+     if (!attr || !attr->ObjectName) return STATUS_INVALID_PARAMETER;
++#ifdef __PS4_WINE__
++    if (!ps4_controller_opened && attr->ObjectName->Buffer) ps4_note_controller( attr->ObjectName );
++#endif
+ 
+     if (alloc_size) FIXME( "alloc_size not supported\n" );
+ 
 -- 
 2.53.0
 

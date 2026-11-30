@@ -51,7 +51,13 @@ DLLs stand in for Windows'.
 **Games**
 - Direct3D 8, 9, 10 and 11 through DXVK 3.1.1, on Vulkan through Mesa's RADV on the PS4's GPU. Iron Snout runs at
   60 fps.
-- A full-screen game covers the taskbar. The display is 1920 x 1080 at 60 Hz.
+- A full-screen game covers the taskbar. The display is 1920 x 1080 at 60 Hz, made smaller for TVs that cut its
+  edges.
+- **The DualShock 4 in games**: up to four controllers reach games as Xbox controllers (XInput, DirectInput), by
+  themselves when a game reads them. Games without controller support get it as keys and the mouse.
+- **The mouse in games**: a game that hides or locks the cursor gets the mouse's movement as on a PC, so the camera
+  turns past the screen's edge. Programs' own cursors are shown.
+- A frame counter for Direct3D games (Settings > Apps).
 
 **Steam**
 - Start > Steam installs it from its own installer, then starts it. It signs in, and its store and library open in
@@ -68,8 +74,9 @@ DLLs stand in for Windows'.
 - Dark and light themes, nine wallpapers of WinePS4's own, or your photo.
 
 **Controls**
-- The DualShock 4 is the mouse: the left stick or the touch pad moves the pointer, Cross clicks, Square
-  right-clicks, the right stick scrolls.
+- The DualShock 4 is the mouse on the desktop: the left stick or the touch pad moves the pointer, Cross clicks,
+  Square right-clicks, the right stick scrolls. In a game that reads controllers it's the game's controller; hold
+  **L1+L2+R1+R2** to switch.
 - The PS4's keyboard opens when you click a text field, Steam's sign-in included, and Triangle types into any
   program.
 - A USB keyboard and mouse work as on a PC, with Alt+Tab, the Windows key and Ctrl+Shift+Esc.
@@ -128,7 +135,29 @@ pointer like a laptop's, but doesn't click.
 Steam's window) or in Notepad, while no USB keyboard is connected (Settings > Bluetooth & devices can turn that
 off). Password fields hide what you type. The text goes to the program when you choose Done.
 
-Games don't get a controller yet: the DualShock 4 is the desktop's mouse.
+### The controller in games
+
+A game that reads controllers (XInput or DirectInput) gets the DualShock 4 as an **Xbox controller** while its window
+is in front, and the desktop shows *Controller: (the game)*. Bring a desktop window, the Start menu or Steam to the
+front and the controller is the pointer again. Steam and other launchers keep the pointer.
+
+| DualShock 4 | Xbox controller |
+|---|---|
+| Cross, Circle, Square, Triangle | A, B, X, Y |
+| L1, R1 / L2, R2 | LB, RB / the triggers |
+| OPTIONS | Start |
+| Touch pad click | Back |
+| L3, R3, sticks, D-pad | The same |
+
+**Hold L1+L2+R1+R2 for half a second** to give the controller to the program in front, or back to the pointer.
+WinePS4 remembers that for the program (Settings > Bluetooth & devices lists it, with **Forget**). A game that has no
+controller support gets the controller **as keys and the mouse**: left stick W A S D, right stick the mouse, R2 / L2
+the left / right mouse button, R1 / L1 the wheel, Cross Space, Square E, Circle Ctrl, Triangle R, OPTIONS Esc, touch
+pad Tab, L3 Shift, R3 V, the D-pad 1 to 4.
+
+Each signed-in PS4 user's controller is another Xbox controller (up to four). Games' rumble reaches the DualShock 4.
+Settings > Bluetooth & devices > **Controller** sets who gets it: **Automatic**, always the **Pointer**, or whichever
+**Programs** is in front.
 
 ### Keyboard and mouse
 
@@ -147,8 +176,13 @@ In **Files**: Enter opens, Backspace or Alt+Left goes back, Alt+Up goes up, F2 r
 to the Recycle Bin, Shift+Delete deletes for good (after asking), Ctrl+C / X / V copy, cut and paste, Ctrl+A selects
 all, Ctrl+L types a path, Ctrl+F searches, Ctrl+Shift+N makes a folder. **Notepad** saves with Ctrl+S.
 
-Mice work too: left click, right click and the wheel. Settings > Bluetooth & devices > **Mouse pointer speed** sets
-the mouse's speed.
+Mice work too: left, right and middle click and the wheel. Settings > Bluetooth & devices sets the **mouse speed**, the
+**left stick and touch pad speed** and the **pointer size**.
+
+**In games** that hide the cursor or keep it in their window (mouse look), the mouse's movement goes to the game as
+on a PC: the camera keeps turning at the screen's edge and the pointer stays in the game. OPTIONS, the Windows key
+or Alt+Tab bring the desktop back. Programs' own cursors (a text cursor, a game's pointer) are drawn as they set
+them.
 
 ## The desktop
 
@@ -170,10 +204,10 @@ or media player.
 
 | Page | What's in it |
 |---|---|
-| System | The console, the memory for Windows programs, the storage left on `/data`, the display and the credits |
-| Bluetooth & devices | **Mouse pointer speed** (1 to 20, 10 at first) and **Open the PS4's keyboard for a text field clicked** (on) |
+| System | The console, the memory for Windows programs, the storage left on `/data`, the **screen area** (the PS4's own Display Area setting at first, or 100% to 85%, for TVs that cut the picture's edges), **Remove WinePS4's files**, and the credits |
+| Bluetooth & devices | **Mouse speed** and **Left stick and touch pad speed** (1 to 20, 10 at first), **Pointer size**, **Open the PS4's keyboard for a text field clicked** (on), and **Controller**: Automatic, Pointer or Programs, with the programs you gave the controller or the pointer |
 | Personalization | **Theme** (Dark or Light) and **Background**: a picture (WinePS4's own, or your photo) or a solid colour |
-| Apps | Four switches for programs, then **Installed apps**, each with its Uninstall button |
+| Apps | Five switches for programs, then **Installed apps**, each with its Uninstall button |
 | Diagnostics | Logs and reports, each with its own switch |
 
 **Apps** (all on at first):
@@ -186,6 +220,8 @@ or media player.
   programs and games.
 - **3D games on the PS4's GPU (DXVK)**: Direct3D 8 to 11 through DXVK and Vulkan. Off, Wine's own Direct3D draws
   without the GPU.
+- **Frame counter in games** (off at first): frames per second in the corner of Direct3D 8 to 11 games, from the
+  next game started.
 
 **Diagnostics:**
 
@@ -201,9 +237,11 @@ or media player.
 | Wine debug messages | Off | Exceptions and DLL loading in `wine.log` |
 | Memory log | Off | Every mapping of WinePS4's memory layer (slow) |
 | Direct shared memory | Off | A test: programs' shared memory in the PS4's direct memory |
+| Threads take turns | On | Programs' threads get Windows-like time slices (round robin), so a game's busy threads don't keep a core from the others |
+| Starvation guard | On | A thread of the app left without a core for a second runs at a higher priority for a moment |
 
-The switches are saved in `/data/WinePS4/env.txt`. Restart WinePS4 (**Start > Power > Restart WinePS4**) for a change
-to take effect.
+The switches are saved in `/data/WinePS4/env.txt` and apply to programs started afterwards; the Starvation guard and
+Direct shared memory after **Start > Power > Restart WinePS4**.
 
 ## Your files
 
@@ -221,6 +259,10 @@ Everything lives in **`/data/WinePS4/`**:
 - `ca-certificates.crt` (optional): your own list of root certificates, used instead of the package's.
 - `wine.log` (written again at every start), `hang.log`, `crash.log`, `boot-trace.log`: logs for bug reports.
 
+**Removing it:** use **Settings > System > Remove WinePS4's files**, then delete the app. Don't delete
+`/data/WinePS4` over FTP: `prefix/dosdevices/z:` is a link to the whole console, and an FTP client that follows it
+deletes elsewhere or never finishes.
+
 ## FAQ
 
 **Which programs work?**
@@ -229,8 +271,12 @@ on the console. Many programs don't run yet: see [Good to know](#good-to-know) f
 runs and what doesn't are welcome.
 
 **Can I play games with the controller?**
-Not yet. The DualShock 4 is the desktop's mouse, and games don't see an XInput controller. A USB keyboard types into
-games, and the pointer clicks in them.
+Yes, since v00.72: games that read controllers get the DualShock 4 as an Xbox controller, and others get it as keys
+and the mouse when you hold L1+L2+R1+R2 (see [The controller in games](#the-controller-in-games)).
+
+**The mouse leaves the game and the camera stops turning.**
+Since v00.72 a game that hides or locks the cursor gets the mouse as on a PC. If a game still loses it, say which
+game in an issue.
 
 **Is this Windows?**
 No. Wine runs Windows programs with its own versions of Windows' DLLs, so no Windows licence or Windows files are
@@ -259,12 +305,13 @@ set up for the base PS4's GPU, so games' 3D may not draw right there. Reports ar
 - **CPU:** seven 1.6 GHz Jaguar cores, without AVX2. Launchers' web pages are drawn on the CPU, so they're slow.
   WinePS4 runs wineserver and the desktop ahead of programs, and launchers' web helpers behind games.
 - **Graphics:** one display mode, 1920 x 1080 at 60 Hz, and one program at a time on the GPU.
-- **Not there yet:** the controller in games, video playback, OpenGL, Direct3D 12, .NET programs (no Wine Mono),
-  web pages inside programs (no Wine Gecko), the Steam overlay, a clipboard shared with programs (**Paste text**
-  types the desktop's text instead), programs' own mouse cursors, and microphones.
+- **Memory:** Windows' background programs, explorer and launchers (Steam and its web helper) run a smaller copy
+  of the app without the GPU's driver, so they take about half as much of that memory.
+- **Not there yet:** video playback, OpenGL, Direct3D 12, .NET programs (no Wine Mono), web pages inside programs
+  (no Wine Gecko), the Steam overlay, a clipboard shared with programs (**Paste text** types the desktop's text
+  instead), the touch pad and motion sensors in games, and microphones.
 - How the port works, and what changed in each version: **[NOTES.md](NOTES.md)**. Building it:
-  **[docs/BUILDING.md](docs/BUILDING.md)** (it needs ps4-kit, the PS4 base of these ports, which isn't published
-  yet).
+  **[docs/BUILDING.md](docs/BUILDING.md)** (it needs [ps4-kit](https://github.com/iHaiDeeZ/ps4-kit), the PS4 base of these ports).
 
 ## Thanks
 

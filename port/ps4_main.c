@@ -187,7 +187,7 @@ extern void ps4_heartbeat_beat( unsigned int beats );
 extern void ps4_heartbeat_requests( unsigned int requests );
 extern void ps4_heartbeat_child( int pid, const char *image );
 extern void ps4_kstate_prepare( void );
-extern void ps4_kstate_report( const char *reason );
+extern void ps4_wine_kstate_report( const char *reason );
 extern void (*ps4_kstate_log)( const char *line );
 extern void ps4_thread_name( const char *name );
 extern void ps4_memory_guard_start( void );
@@ -362,10 +362,12 @@ static unsigned int copied_files;
 
 static int copy_file( const char *from, const char *to, mode_t mode )
 {
-    static char buffer[1 << 20];
+    /* (the desktop's heap: a static buffer was 1 MiB of every process's image, v00.72) */
+    static char *buffer;
     int in, out, ok = 1;
     ssize_t n;
 
+    if (!buffer && !(buffer = malloc( 1 << 20 ))) return 0;
     if ((in = open( from, O_RDONLY )) < 0) return 0;
     /* a copy from an earlier version may be read-only (the package's files are): replaced, not
      * written into (v00.14 could not update the prefix); the copy is the user's to change */
@@ -376,7 +378,7 @@ static int copy_file( const char *from, const char *to, mode_t mode )
         close( in );
         return 0;
     }
-    while ((n = read( in, buffer, sizeof(buffer) )) > 0)
+    while ((n = read( in, buffer, 1 << 20 )) > 0)
     {
         if (write( out, buffer, n ) != n) { ok = 0; break; }
         copied_bytes += n;
@@ -742,9 +744,11 @@ static void disable_prefix_update( void )
  *    took 2 of the 7 (v00.43: a second Window test found no room for its explorer.exe). nsiproxy (the
  *    network tables: interfaces, TCP) was one of them until its Unix half was built (v00.52): it
  *    starts with Windows again, in MountMgr's winedevice.exe (their group); nsi.dll only opens it.
- *  - the root devices of drivers that aren't built in, winebus and winebth: services.exe starts the
- *    driver of every root device whatever its Start, a winedevice.exe each that failed (c0000135);
- *    without their Service value they are left alone.
+ *  - the root device of a driver that isn't built in, winebth: services.exe starts the driver of every
+ *    root device whatever its Start, a winedevice.exe each that failed (c0000135); without its Service
+ *    value it is left alone. winebus was one too until it had the PS4's controllers (v00.72): its
+ *    Service value comes back (startup_line_edits), and it runs in MountMgr's winedevice.exe (their
+ *    group), not one of its own.
  *  - winemenubuilder.exe, which wineboot runs from RunServices (menu entries for Linux desktops; it
  *    failed too, c0000135).
  * services.exe and MountMgr (the drives) stay. Done on the registry file before wineserver loads it,
@@ -762,7 +766,6 @@ static const struct reg_edit startup_edits[] =
     { "System\\\\ControlSet001\\\\Services\\\\Eventlog", "\"Start\"=dword:00000002", "\"Start\"=dword:00000003", "Eventlog" },
     { "System\\\\ControlSet001\\\\Services\\\\PlugPlay", "\"Start\"=dword:00000002", "\"Start\"=dword:00000003", "PlugPlay" },
     { "System\\\\ControlSet001\\\\Services\\\\NDIS", "\"Start\"=dword:00000002", "\"Start\"=dword:00000003", "NDIS" },
-    { "System\\\\ControlSet001\\\\Enum\\\\ROOT\\\\WINE\\\\WINEBUS", "\"Service\"=\"winebus\"", NULL, "winebus" },
     { "System\\\\ControlSet001\\\\Enum\\\\ROOT\\\\WINE\\\\WINEBTH", "\"Service\"=\"winebth\"", NULL, "winebth" },
     { "Software\\\\Microsoft\\\\Windows\\\\CurrentVersion\\\\RunServices", "\"winemenubuilder\"=", NULL, "winemenubuilder" },
 };
@@ -780,6 +783,55 @@ static const struct reg_edit startup_prefix_edits[] =
 {
     { "System\\\\ControlSet001\\\\Services\\\\GoogleUpdater", "\"Start\"=dword:00000002", "\"Start\"=dword:00000003", "GoogleUpdater" },
 };
+
+/* lines a key must have, as a whole (any length): the one starting with "from" replaced by "to", or "to"
+ * added when the key has none (v00.72: the PS4's controllers through winebus) */
+static const struct reg_edit startup_line_edits[] =
+{
+    { "System\\\\ControlSet001\\\\Enum\\\\ROOT\\\\WINE\\\\WINEBUS", "\"Service\"=", "\"Service\"=\"winebus\"", "winebus" },
+    { "System\\\\ControlSet001\\\\Services\\\\winebus", "\"Group\"=", "\"Group\"=\"System Bus Extender\"", "winebus with MountMgr" },
+};
+
+/* one such line edit in text (allocated: may be moved, *size its length): whether it changed it */
+static int apply_reg_line( char **text, size_t *size, const struct reg_edit *edit )
+{
+    const size_t from_len = strlen( edit->from ), to_len = strlen( edit->to );
+    char header[160], *start, *line, *end, *next, *grown;
+    size_t at, gone = 0;
+
+    snprintf( header, sizeof(header), "\n[%s]", edit->key );
+    if (!(start = strstr( *text, header ))) return 0;
+    start += strlen( header );
+    if (!(end = strstr( start, "\n[" ))) end = *text + *size;
+    for (line = start; (line = memchr( line, '\n', end - line )); line++)
+        if (!strncmp( line + 1, edit->from, from_len )) break;
+    if (line)
+    {
+        next = memchr( line + 1, '\n', *text + *size - (line + 1) );
+        gone = (next ? next : *text + *size) - (line + 1);
+        if (gone == to_len && !memcmp( line + 1, edit->to, to_len )) return 0;  /* (already so) */
+        at = line + 1 - *text;
+    }
+    else  /* after the key's header line (its time stamp) and its #time line */
+    {
+        if (!(line = memchr( start, '\n', end - start ))) return 0;
+        if (!strncmp( line + 1, "#time=", 6 ) && (next = memchr( line + 1, '\n', end - (line + 1) ))) line = next;
+        at = line + 1 - *text;
+        if (!(grown = realloc( *text, *size + to_len + 2 ))) return 0;
+        *text = grown;
+        memmove( *text + at + to_len + 1, *text + at, *size - at + 1 );
+        memcpy( *text + at, edit->to, to_len );
+        (*text)[at + to_len] = '\n';
+        *size += to_len + 1;
+        return 1;
+    }
+    if (!(grown = realloc( *text, *size + to_len + 1 ))) return 0;
+    *text = grown;
+    memmove( *text + at + to_len, *text + at + gone, *size - (at + gone) + 1 );
+    memcpy( *text + at, edit->to, to_len );
+    *size = *size - gone + to_len;
+    return 1;
+}
 
 /* one edit of the registry file's text (*size: its length): whether it applied */
 static int apply_reg_edit( char *text, size_t *size, const struct reg_edit *edit )
@@ -870,6 +922,12 @@ static void trim_windows_startup( void )
         {
             strcat( back, " " );
             strcat( back, startup_restore_edits[i].name );
+        }
+    for (i = 0; len && i < sizeof(startup_line_edits) / sizeof(startup_line_edits[0]); i++)
+        if (apply_reg_line( &text, &len, &startup_line_edits[i] ) && strlen( back ) < sizeof(back) - 40)
+        {
+            strcat( back, " " );
+            strcat( back, startup_line_edits[i].name );
         }
     if ((demand[0] || off[0] || back[0]) && (f = fopen( PREFIX_DIR "/system.reg.new", "wb" )))
     {
@@ -993,6 +1051,16 @@ static size_t drop_v0058_keys( char *text, size_t len, unsigned int *dropped )
     return len;
 }
 
+/* TEMP and TMP as the console's user has them: the package's prefix was made on the PC as another user,
+ * whose temporary folder doesn't exist here (C:\users\shiro\AppData\Local\Temp: Fightcade 2's launcher
+ * said "cannot create temporary directory", #9); make_user_folders makes this one at every start. The
+ * other folders keep the PC user's names (programs' saves are there already). */
+static const struct reg_edit user_line_edits[] =
+{
+    { "Environment", "\"TEMP\"=", "\"TEMP\"=str(2):\"%USERPROFILE%\\\\AppData\\\\Local\\\\Temp\"", "TEMP" },
+    { "Environment", "\"TMP\"=", "\"TMP\"=str(2):\"%USERPROFILE%\\\\AppData\\\\Local\\\\Temp\"", "TMP" },
+};
+
 static void add_user_defaults( void )
 {
     char *text, added[512] = "";
@@ -1023,6 +1091,10 @@ static void add_user_defaults( void )
             snprintf( added + strlen( added ), sizeof(added) - strlen( added ), "%s%s", added[0] ? ", " : " ",
                       user_defaults[i].name );
     }
+    for (i = 0; len && i < sizeof(user_line_edits) / sizeof(user_line_edits[0]); i++)
+        if (apply_reg_line( &text, &len, &user_line_edits[i] ))
+            snprintf( added + strlen( added ), sizeof(added) - strlen( added ), "%s%s", added[0] ? ", " : " ",
+                      user_line_edits[i].name );
     if ((added[0] || dropped) && (f = fopen( PREFIX_DIR "/user.reg.new", "wb" )))
     {
         const int ok = fwrite( text, 1, len, f ) == len;
@@ -1204,7 +1276,7 @@ static void *kstate_thread( void *arg )
     ps4_touch_stack( 64 << 10 );
     ps4_kstate_prepare();  /* (its pages touched now: the freeze may be the memory's) */
     ps4_kstate_probe();
-    while (early_syscall3( 3 /* SYS_read */, kstate_wake[0], (long)&c, 1 ) == 1) ps4_kstate_report( kstate_reason );
+    while (early_syscall3( 3 /* SYS_read */, kstate_wake[0], (long)&c, 1 ) == 1) ps4_wine_kstate_report( kstate_reason );
     return NULL;
 }
 
@@ -1457,17 +1529,52 @@ static void chromium_memory_margin( const char *image )
         }
 }
 
+/* ps4-kit's starvation guard in the desktop, over its threads and every program process's (v00.72): a
+ * thread that stood ready with no core for a second runs at PS4_PRIO_GUARD_BOOST for a quarter of one.
+ * The PS4 has neither Windows' time slices nor its starvation boost: v00.70 froze with the desktop's
+ * loop, wineserver and the mixer ready and given no core for 44 s; GoW Ascension's threads waited 70 s
+ * behind the system on the core it shares with the app. Its lines in wine.log ("[guard]");
+ * WINEPS4_GUARD=0 (Settings > Diagnostics): off. */
+extern int ps4_child_name( int pid, char *name, size_t size );
+
+static int guard_watched( int pid )
+{
+    char name[4];
+    return ps4_child_name( pid, name, sizeof(name) );
+}
+
+static void start_guard( void )
+{
+    const char *guard = getenv( "WINEPS4_GUARD" );
+
+    if (guard && !strcmp( guard, "0" )) return;
+    ps4_guard_watch( guard_watched );
+    ps4_kit_start_starvation_guard( 250, 1000, PS4_PRIO_GUARD_BOOST, 2 );
+}
+
 /* A program's threads below the desktop's, a launcher's web helper below the games (include/
  * ps4_prio.h); set as the process starts, before Wine starts threads (a process the desktop forked would
  * have kept the priority of the desktop's thread that started it) */
 static void program_priority( const char *image )
 {
     const int priority = ps4_is_web_helper( image ) ? PS4_PRIO_WEB : PS4_PRIO_PROGRAM;
+    const char *rr = getenv( "WINEPS4_THREADS_RR" );
 
     ps4_kit_set_new_thread_priority( priority );
     ps4_kit_set_thread_priority( priority );
     if (priority == PS4_PRIO_WEB)
         logf_( "wineps4: process %d: a launcher's web helper: below the games (priority %d)\n", (int)getpid(), priority );
+    /* Windows gives threads of one priority turns (time slices) and code written for it counts on them:
+     * a game's workers that spin or yield while another of them, ready on the same core, never ran (the
+     * PS4's first in, first out keeps a busy thread on its core). Round robin gives every thread a turn
+     * every few milliseconds, as the PS4 RPCS3 port's SPU threads have it (ps4-kit; WINEPS4_THREADS_RR=0:
+     * as before) */
+    if (!rr || strcmp( rr, "0" ))
+    {
+        const int set = ps4_kit_set_thread_policy( 3 );
+        ps4_kit_set_new_thread_policy( 3 );
+        if (set) logf_( "wineps4: process %d: round robin refused (0x%08x)\n", (int)getpid(), set );
+    }
 }
 
 static int program_main( int argc, char **argv )
@@ -1543,6 +1650,7 @@ int main( int argc, char **argv )
      * without it Wine hands them to start.exe */
     setenv( "WINEARCH", "wow64", 0 );
     load_env_file();
+    start_guard();
     ps4_sections_init();  /* (programs' sections in direct memory: the page they test, before any starts) */
     /* (Wine's stubs Chromium and Steam call all the time: 4000 of v00.60's 6000 lines of wine.log said
      * nothing but that; Settings > Diagnostics > Wine debug messages gives them all back) */

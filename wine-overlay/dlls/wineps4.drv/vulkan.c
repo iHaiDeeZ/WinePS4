@@ -189,10 +189,15 @@ UINT PS4DRV_VulkanInit( UINT version, void *vulkan_handle, const struct vulkan_d
         ERR( "version mismatch, win32u wants %u but driver has %u\n", version, WINE_VULKAN_DRIVER_VERSION );
         return STATUS_INVALID_PARAMETER;
     }
+#ifdef WINEPS4_LITE
+    /* WinePS4's image without the GPU's driver (Windows' background programs, launchers): no Vulkan */
+    return STATUS_NOT_SUPPORTED;
+#else
     const char *log = getenv( "WINEPS4_VULKAN_LOG" );
 
     if (!log || strcmp( log, "0" )) ps4kit_set_log( vulkan_log );
     ps4kit_set_window_present( present_frame );
     *driver_funcs = &ps4drv_vulkan_driver_funcs;
     return STATUS_SUCCESS;
+#endif
 }

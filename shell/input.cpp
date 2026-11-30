@@ -3,17 +3,22 @@
 // is loaded by the desktop (system module 0xa9, as shadPS4 lists it): a call into a system library
 // whose module isn't loaded ends the app (ps4-kit's ps4_modules.cpp), so the mouse is only used
 // once it is.
+//
+// Controllers: one for each signed-in user (the first is the first user's: XInput's first), as the
+// Gears of War 2 port opens them (local users). Outside game mode any of them drives the pointer.
 #include "input.h"
 
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <ctime>
 
 #include <orbis/Pad.h>
 #include <orbis/UserService.h>
 #include <orbis/libkernel.h>
 
+#include "../port/include/ps4_pad.h"
 #include "screen.h"
 
 extern "C" {
@@ -48,16 +53,25 @@ int32_t sceMouseRead(int32_t handle, MouseData *data, int32_t count);
 }
 bool mouse_loaded = false;
 
+struct Pad {
+    int32_t user = -1;  // the signed-in user it is for
+    int handle = -1;
+    uint8_t large = 0, small = 0;  // its motors as last set
+    float chord_held = 0;          // L1+L2+R1+R2 held this long
+    bool chord_fired = false;      // (once per hold)
+};
+
 Input state;
-int32_t user = -1;
-int pad = -1;
+int32_t user = -1;  // the first signed-in user (the mouse's)
+Pad pads[PAD_COUNT];
 int mouse = -1;
-uint32_t last_pad_buttons = 0;
 uint32_t last_mouse_buttons = 0;
 float repeat_wait = 0;
 bool finger = false;
 float finger_x = 0, finger_y = 0;
 float pointer_gain = 1.6f;  // the mouse's counts to pixels (Settings: speed 10 of 20)
+float stick_speed = 1500.f;  // the left stick's pixels a second, pushed all the way (Settings: 10 of 20)
+bool game_mode = false;
 
 void trace(const char *what, int value) {
     char line[128];
@@ -77,6 +91,7 @@ void load_mouse() {
     mouse_loaded = true;
 }
 
+// the signed-in users' controllers: the first user's first, then the others in the system's order
 void open_devices() {
     if (user < 0) {
         int32_t initial = -1;
@@ -85,10 +100,32 @@ void open_devices() {
     }
     if (user < 0)
         return;
-    if (pad < 0) {
-        pad = scePadOpen(user, 0, 0, nullptr);
-        if (pad < 0)
-            pad = -1;
+    int32_t users[PAD_COUNT] = {user, -1, -1, -1};
+    OrbisUserServiceLoginUserIdList list;
+    std::memset(&list, 0xff, sizeof(list));
+    if (sceUserServiceGetLoginUserIdList(&list) == 0) {
+        int n = 1;
+        for (const int32_t id : list.userId)
+            if (id != -1 && id != user && n < PAD_COUNT)
+                users[n++] = id;
+    }
+    for (int i = 0; i < PAD_COUNT; i++) {
+        Pad &p = pads[i];
+        if (p.handle >= 0 && p.user == users[i])
+            continue;
+        if (p.handle >= 0) {  // (that user signed out: the slot is another's now)
+            scePadClose(p.handle);
+            p = Pad{};
+        }
+        if (users[i] == -1)
+            continue;
+        const int handle = scePadOpen(users[i], 0, 0, nullptr);
+        if (handle >= 0) {
+            p.user = users[i];
+            p.handle = handle;
+            if (i > 0)
+                trace("another user's controller opened", handle);
+        }
     }
     if (mouse < 0 && mouse_loaded) {
         static int last_error = 0;
@@ -112,6 +149,55 @@ float axis(uint8_t value) {
     return std::clamp((v - std::copysign(0.14f, v)) / 0.86f, -1.f, 1.f);
 }
 
+// a stick's position as XInput has it (no dead zone: games keep their own)
+int16_t xinput_axis(uint8_t value, bool flip) {
+    const int v = static_cast<int>(value) * 65535 / 255 - 32768;  // 0 -> -32768, 255 -> 32767
+    return static_cast<int16_t>(flip ? -v - 1 : v);
+}
+
+PadState xinput_state(const OrbisPadData &d) {
+    PadState s;
+    s.connected = true;
+    const uint32_t b = d.buttons;
+    const std::pair<uint32_t, uint16_t> map[] = {
+        {ORBIS_PAD_BUTTON_CROSS, PS4_PAD_A},          {ORBIS_PAD_BUTTON_CIRCLE, PS4_PAD_B},
+        {ORBIS_PAD_BUTTON_SQUARE, PS4_PAD_X},         {ORBIS_PAD_BUTTON_TRIANGLE, PS4_PAD_Y},
+        {ORBIS_PAD_BUTTON_L1, PS4_PAD_LEFT_SHOULDER}, {ORBIS_PAD_BUTTON_R1, PS4_PAD_RIGHT_SHOULDER},
+        {ORBIS_PAD_BUTTON_OPTIONS, PS4_PAD_START},    {ORBIS_PAD_BUTTON_TOUCH_PAD, PS4_PAD_BACK},
+        {ORBIS_PAD_BUTTON_L3, PS4_PAD_LEFT_THUMB},    {ORBIS_PAD_BUTTON_R3, PS4_PAD_RIGHT_THUMB},
+        {ORBIS_PAD_BUTTON_UP, PS4_PAD_DPAD_UP},       {ORBIS_PAD_BUTTON_DOWN, PS4_PAD_DPAD_DOWN},
+        {ORBIS_PAD_BUTTON_LEFT, PS4_PAD_DPAD_LEFT},   {ORBIS_PAD_BUTTON_RIGHT, PS4_PAD_DPAD_RIGHT},
+    };
+    for (const auto &[ps4, xinput] : map)
+        if (b & ps4)
+            s.buttons |= xinput;
+    s.left_trigger = d.analogButtons.l2;
+    s.right_trigger = d.analogButtons.r2;
+    s.lx = xinput_axis(d.leftStick.x, false);
+    s.ly = xinput_axis(d.leftStick.y, true);  // (XInput's up is positive)
+    s.rx = xinput_axis(d.rightStick.x, false);
+    s.ry = xinput_axis(d.rightStick.y, true);
+    return s;
+}
+
+// programs' rumble on the controller (none outside game mode)
+void set_motors(Pad &p, int index, double now) {
+    uint16_t large = 0, small = 0;
+    if (game_mode)
+        gamepad_rumble(index, now, &large, &small);
+    const OrbisPadVibeParam v = {static_cast<uint8_t>(large >> 8), static_cast<uint8_t>(small >> 8)};
+    if (v.lgMotor == p.large && v.smMotor == p.small)
+        return;
+    p.large = v.lgMotor, p.small = v.smMotor;
+    scePadSetVibration(p.handle, &v);
+}
+
+double now_seconds() {
+    timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return t.tv_sec + t.tv_nsec / 1e9;
+}
+
 } // namespace
 
 void input_warp(float x, float y) {
@@ -124,6 +210,17 @@ void input_set_pointer_speed(int speed) {
     pointer_gain = std::clamp(speed, 1, 20) * 0.16f;
 }
 
+void input_set_stick_speed(int speed) {
+    stick_speed = std::clamp(speed, 1, 20) * 150.f;
+}
+
+void input_set_game_mode(bool on) {
+    if (on == game_mode)
+        return;
+    game_mode = on;
+    finger = false;
+}
+
 void input_open() {
     sceUserServiceInitialize(nullptr);
     scePadInit();
@@ -133,19 +230,46 @@ void input_open() {
 
 const Input &input_poll(float dt) {
     static float reopen = 0;
-    if ((pad < 0 || (mouse < 0 && mouse_loaded)) && (reopen -= dt) <= 0) {
+    if ((reopen -= dt) <= 0) {
         open_devices();
-        reopen = 1.f;  // a controller or mouse connected later
+        reopen = 1.f;  // a controller, a user or a mouse later
     }
+    const double now = now_seconds();
     uint32_t held = 0;
     float dx = 0, dy = 0;
     state.scroll = 0;
     state.pad = false;
+    state.pad_chord = false;
+    state.mouse_dx = state.mouse_dy = 0;
+    state.wheel = 0;
 
-    OrbisPadData data{};
-    if (pad >= 0 && scePadReadState(pad, &data) == 0 && data.connected) {
+    for (int i = 0; i < PAD_COUNT; i++) {
+        Pad &p = pads[i];
+        OrbisPadData data{};
+        if (p.handle < 0 || scePadReadState(p.handle, &data) != 0 || !data.connected) {
+            state.pads[i] = PadState{};
+            p.chord_held = 0, p.chord_fired = false;
+            continue;
+        }
         state.pad = true;
+        state.pads[i] = xinput_state(data);
+        set_motors(p, i, now);
         const uint32_t b = data.buttons;
+
+        // L1+L2+R1+R2 held half a second: game mode on or off (the PS button is the system's)
+        constexpr uint32_t CHORD = ORBIS_PAD_BUTTON_L1 | ORBIS_PAD_BUTTON_L2 | ORBIS_PAD_BUTTON_R1 | ORBIS_PAD_BUTTON_R2;
+        if ((b & CHORD) == CHORD) {
+            p.chord_held += dt;
+            if (p.chord_held >= 0.5f && !p.chord_fired) {
+                p.chord_fired = true;
+                state.pad_chord = true;
+            }
+        } else {
+            p.chord_held = 0, p.chord_fired = false;
+        }
+        if (game_mode || __builtin_popcount(b & CHORD) >= 2)
+            continue;  // (the programs' now; or the shoulders on their way to the chord: R2 doesn't click)
+
         if (b & (ORBIS_PAD_BUTTON_CROSS | ORBIS_PAD_BUTTON_R2)) held |= BTN_CLICK;
         if (b & ORBIS_PAD_BUTTON_SQUARE) held |= BTN_MENU;
         if (b & ORBIS_PAD_BUTTON_CIRCLE) held |= BTN_BACK;
@@ -157,29 +281,30 @@ const Input &input_poll(float dt) {
         if (b & ORBIS_PAD_BUTTON_DOWN) held |= BTN_DOWN;
         if (b & ORBIS_PAD_BUTTON_LEFT) held |= BTN_LEFT;
         if (b & ORBIS_PAD_BUTTON_RIGHT) held |= BTN_RIGHT;
-        last_pad_buttons = b;
 
-        // left stick: up to ~1500 px/s, gently near the middle for aiming at small things
+        // left stick: up to stick_speed px/s, gently near the middle for aiming at small things
         const float sx = axis(data.leftStick.x), sy = axis(data.leftStick.y);
-        const float speed = 1500.f * dt;
+        const float speed = stick_speed * dt;
         dx += sx * std::fabs(sx) * speed;
         dy += sy * std::fabs(sy) * speed;
         // right stick: scrolling, up to ~25 lines/s
         const float ry = axis(data.rightStick.y);
         state.scroll += ry * std::fabs(ry) * 25.f * dt;
 
-        // the touch pad as a laptop's: the finger's movement moves the pointer
-        if (data.touch.fingers > 0) {
-            const float fx = data.touch.touch[0].x, fy = data.touch.touch[0].y;
-            if (finger) {
-                dx += (fx - finger_x) * 1.1f;
-                dy += (fy - finger_y) * 1.1f;
+        // the touch pad as a laptop's: the finger's movement moves the pointer (the first controller's)
+        if (i == 0) {
+            if (data.touch.fingers > 0) {
+                const float fx = data.touch.touch[0].x, fy = data.touch.touch[0].y;
+                if (finger) {
+                    dx += (fx - finger_x) * 1.1f * (stick_speed / 1500.f);
+                    dy += (fy - finger_y) * 1.1f * (stick_speed / 1500.f);
+                }
+                finger = true;
+                finger_x = fx;
+                finger_y = fy;
+            } else {
+                finger = false;
             }
-            finger = true;
-            finger_x = fx;
-            finger_y = fy;
-        } else {
-            finger = false;
         }
     }
 
@@ -200,19 +325,24 @@ const Input &input_poll(float dt) {
             mx += events[i].x;
             my += events[i].y;
             state.scroll -= events[i].wheel * 3.f;
+            state.wheel += events[i].wheel * 120;
             last_mouse_buttons = events[i].buttons;
         }
         // faster than its counts (1:1 across a 1080p screen was slow), and more for a quick move, as
         // Windows' "enhance pointer precision": up to 1.9 times for 24 counts a frame and more
         const float accel = 1.f + std::min(std::sqrt(mx * mx + my * my) / 24.f, 1.f) * 0.9f;
-        dx += mx * pointer_gain * accel;
-        dy += my * pointer_gain * accel;
+        state.mouse_dx = mx * pointer_gain * accel;
+        state.mouse_dy = my * pointer_gain * accel;
+        dx += state.mouse_dx;
+        dy += state.mouse_dy;
         if (n > 0 || state.mouse) {
             if (last_mouse_buttons & 1) held |= BTN_CLICK;
             if (last_mouse_buttons & 2) held |= BTN_MENU;
+            if (last_mouse_buttons & 4) held |= BTN_MIDDLE;
         }
     }
 
+    state.pointer_dx = dx, state.pointer_dy = dy;
     const float nx = std::clamp(state.x + dx, 0.f, static_cast<float>(SCREEN_W - 1));
     const float ny = std::clamp(state.y + dy, 0.f, static_cast<float>(SCREEN_H - 1));
     state.moved = nx != state.x || ny != state.y;

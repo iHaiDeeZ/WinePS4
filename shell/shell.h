@@ -57,6 +57,7 @@ struct ps4_process_info
     unsigned long long memory;  /* what Wine has mapped for it */
     unsigned long long flexible, shared;  /* its flexible and shared mappings (port/ps4_kstate.c) */
     int outside;                /* started outside the PS4's 7 local processes (port/ps4_spawn_desk.c) */
+    int controller;             /* it opened a game controller (XInput, DirectInput, HID) */
 };
 int ps4_process_list( struct ps4_process_info *list, int max );
 void ps4_local_kill( int pid );

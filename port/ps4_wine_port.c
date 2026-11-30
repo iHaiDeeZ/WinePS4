@@ -280,6 +280,7 @@ static long raw_syscall3( long number, long a, long b, long c );
 
 int ps4_program_process;   /* this process runs a Windows program (set by ps4_main) */
 int ps4_wineserver_stopped;  /* the desktop's wineserver ended (it failed to start) */
+volatile int ps4_controller_opened;  /* the program opened a game controller (ntdll's NtCreateFile, v00.72) */
 static int program_ended;  /* the hang dump stops then */
 
 int ps4_control_fd = -1;  /* a local process's socket to the desktop (port/ps4_spawn_desk.c) */

@@ -4,6 +4,7 @@
 #include "fileops.h"
 
 #include <cerrno>
+#include <cstdlib>
 #include <cstdio>
 #include <cstring>
 #include <mutex>
@@ -70,7 +71,11 @@ long long tree_size(const std::string &path, long long &items) {
 }
 
 std::string copy_file(const std::string &from, const std::string &to, mode_t mode) {
-    static char buffer[4 << 20];
+    // (from the desktop's heap at the first copy: a static one was 4 MiB of every Wine process's image,
+    // in the memory the app's processes share)
+    static char *const buffer = static_cast<char *>(std::malloc(4 << 20));
+    if (!buffer)
+        return "Out of memory";
     const int in = open(from.c_str(), O_RDONLY);
     if (in < 0)
         return why("Could not open", from);
@@ -83,7 +88,7 @@ std::string copy_file(const std::string &from, const std::string &to, mode_t mod
     set_current(from);
     std::string error;
     for (;;) {
-        const ssize_t n = read(in, buffer, sizeof buffer);
+        const ssize_t n = read(in, buffer, 4 << 20);
         if (n == 0)
             break;
         if (n < 0) {

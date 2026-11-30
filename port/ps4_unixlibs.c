@@ -62,8 +62,12 @@ MODULE(mountmgr)
 MODULE_WOW64(crypt32)
 MODULE_WOW64(opengl32)
 MODULE_WOW64(dwrite)
+#ifndef WINEPS4_LITE
 MODULE_WOW64(winevulkan)
+#endif
+MODULE(winebus)
 
+#ifndef WINEPS4_LITE  /* (wineps4-lite.bin, the app's image without the GPU's driver: no Vulkan at all) */
 /* libvulkan.so.1, what win32u's vulkan.c loads Vulkan from: the PS4's GPU (RADV, linked into the app)
  * with ps4-kit's window system (gpu/ps4_vk_wsi.cpp: a headless surface, and swapchains whose frames
  * go to the display driver, wineps4.drv's vulkan.c) */
@@ -92,6 +96,7 @@ static const struct ps4_symbol vulkan_symbols[] =
     { "vkGetDeviceProcAddr", (void *)ps4_vkGetDeviceProcAddr },
     { NULL, NULL }
 };
+#endif
 
 #define FT(f) { #f, (void *)f }
 static const struct ps4_symbol freetype_symbols[] =
@@ -125,8 +130,13 @@ const struct ps4_unixlib ps4_unixlibs[] =
     { "crypt32.so", crypt32_symbols },
     { "opengl32.so", opengl32_symbols },
     { "dwrite.so", dwrite_symbols },
+#ifndef WINEPS4_LITE
     { "winevulkan.so", winevulkan_symbols },
+#endif
+    { "winebus.so", winebus_symbols },
     { "libfreetype.so.6", freetype_symbols },
+#ifndef WINEPS4_LITE
     { "libvulkan.so.1", vulkan_symbols },
+#endif
     { NULL, NULL }
 };

@@ -128,7 +128,13 @@ struct local_stats
     uint64_t memory;  /* what its memory layer has backed (port/ps4_wine_vm.c) */
     uint64_t pool;    /* outside the 7: the memory all of those share, free (the kernel's figure) */
     uint64_t flexible, shared;  /* its flexible and shared mappings, every 5 s (port/ps4_kstate.c) */
+    uint32_t flags;   /* STATS_* */
+    uint32_t reserved;
 };
+
+/* the program opened a game controller (XInput, DirectInput, raw HID: ntdll's NtCreateFile): the desktop
+ * gives it the PS4's controllers while its window is in front (v00.72) */
+#define STATS_CONTROLLER 0x1
 
 /* A process outside the 7 starts only while the memory they share with the PS4 has room for it: 75
  * to 115 MiB each in the PS4's own count (v00.52), and the PS4 keeps 128 MiB of it (port/
@@ -267,9 +273,37 @@ static void start_monitor( void )
     if (!pthread_create( &thread, NULL, local_monitor, NULL )) pthread_detach( thread );
 }
 
-static int skip_env( const char *var )  /* the child's own (the lifeline is the forked ones') */
+/* settings the desktop changes while programs run (Settings: the frame counter): every new process gets the
+ * desktop's value of these, whatever its parent had (a game Steam starts has Steam's environment) */
+static const char *const live_env[] = { "DXVK_HUD" };
+
+static int live_env_var( const char *var )
 {
-    return !strncmp( var, "WINESERVERSOCKET=", 17 ) || !strncmp( var, "WINEPS4_LIFELINE=", 17 );
+    unsigned int i;
+    for (i = 0; i < sizeof(live_env) / sizeof(live_env[0]); i++)
+    {
+        const size_t len = strlen( live_env[i] );
+        if (!strncmp( var, live_env[i], len ) && var[len] == '=') return 1;
+    }
+    return 0;
+}
+
+static int skip_env( const char *var )  /* the child's own (the lifeline is the forked ones'), the live ones */
+{
+    return !strncmp( var, "WINESERVERSOCKET=", 17 ) || !strncmp( var, "WINEPS4_LIFELINE=", 17 ) || live_env_var( var );
+}
+
+/* the desktop's live settings as "KEY=value" (static strings; n of them) */
+static int live_env_values( char out[][256] )
+{
+    unsigned int i;
+    int n = 0;
+    for (i = 0; i < sizeof(live_env) / sizeof(live_env[0]); i++)
+    {
+        const char *value = getenv( live_env[i] );
+        if (value && *value) snprintf( out[n++], 256, "%s=%s", live_env[i], value );
+    }
+    return n;
 }
 
 /* Windows' background programs and the helpers of programs: outside the PS4's 7 first */
@@ -313,6 +347,42 @@ static int background_program( const char *image )
     return 0;
 }
 
+/* The app's image a program's process runs. Windows' background programs, explorer, wineboot and
+ * launchers (Steam and its web helper: Chromium draws with --disable-gpu here) draw no 3D: they run
+ * /app0/wineps4-lite.bin, the app without the GPU's driver (Mesa), whose code and tables are about half
+ * of the image, which every process maps whole into the memory the app's processes share (v00.72; FW
+ * 5.05's left 168 MiB after two processes, #10). Games and other programs run the whole image.
+ * WINEPS4_LITE=0: every process the whole one. */
+#define FULL_IMAGE "/app0/wineps4.bin"
+#define LITE_IMAGE "/app0/wineps4-lite.bin"
+static const char *const lite_programs[] =
+{
+    "explorer.exe", "wineboot.exe", "steam.exe", "steamwebhelper.exe", "epicgameslauncher.exe",
+    "epicwebhelper.exe", "galaxyclient.exe", "galaxyclient helper.exe", NULL
+};
+
+int ps4_is_web_helper( const char *image );
+
+static const char *program_image_file( const char *image )
+{
+    static int lite = -1;  /* (the package has it, and it isn't turned off) */
+    const char *name = image, *p, *off;
+    int i;
+
+    if (lite < 0)
+    {
+        off = getenv( "WINEPS4_LITE" );
+        lite = (!off || strcmp( off, "0" )) && !access( LITE_IMAGE, R_OK );
+    }
+    if (!lite) return FULL_IMAGE;
+    for (p = image; *p; p++)
+        if (*p == '\\' || *p == '/') name = p + 1;
+    if (background_program( image ) || ps4_is_web_helper( image )) return LITE_IMAGE;
+    for (i = 0; lite_programs[i]; i++)
+        if (!strcasecmp( name, lite_programs[i] )) return LITE_IMAGE;
+    return FULL_IMAGE;
+}
+
 /* a pid started outside the 7 (the reaper leaves its end to its socket) */
 int ps4_outside_child( int pid )
 {
@@ -335,7 +405,7 @@ static int outside_count( void )
 /* The PS4 starts a local process of the app, and it says HELLO: 1, with *sock (the desktop's end of
  * its socket), *id and *pid; 0: it did not answer; -1: the PS4 runs 7 (0x80aa0008); -2: it starts
  * none for the app (the first one refused). */
-static int start_local( int *sock, int *id_out, int *pid_out )
+static int start_local( const char *bin, int *sock, int *id_out, int *pid_out )
 {
     static const char *const local_argv[] = { LOCAL_ARG, NULL };
     uint32_t param[0x8c / 4];
@@ -351,7 +421,7 @@ static int start_local( int *sock, int *id_out, int *pid_out )
     param[0] = sizeof(param);
     param[1] = sv[1];
     param[2] = 1;
-    id = sceSystemServiceAddLocalProcess( app_id, "/app0/wineps4.bin", local_argv, param );
+    id = sceSystemServiceAddLocalProcess( app_id, bin, local_argv, param );
     if (id < 0)
     {
         fprintf( stderr, "wineps4: the PS4 did not start a local process (0x%08x)%s\n", id,
@@ -384,9 +454,9 @@ static int start_local( int *sock, int *id_out, int *pid_out )
 /* The desktop starts a process outside the PS4's 7 (/app0/wineps4.bin OUTSIDE_ARG, its socket as
  * descriptor 3, out of the app's budget), and it says HELLO: 1, with *sock and *pid. The first that
  * fails is tried again in the app's budget; when that fails too, none start outside any more. */
-static int start_outside( int *sock, int *pid_out )
+static int start_outside( const char *bin, int *sock, int *pid_out )
 {
-    static char *outside_argv[] = { (char *)"/app0/wineps4.bin", (char *)OUTSIDE_ARG, NULL };
+    char *outside_argv[] = { (char *)bin, (char *)OUTSIDE_ARG, NULL };
     static char *no_env[] = { NULL };
     struct local_msg msg;
     int sv[2], pid;
@@ -458,6 +528,7 @@ int ps4_local_spawn( char *const argv[], char *const envp[], int fd0, int fd1, i
     struct iovec iov;
     int sock = -1, fds[4], nfds = 0, i, id = -1, pid = -1, ret = -EIO, started, outside_now = 0;
     char *strings = NULL, *p;
+    const char *bin;
     size_t size = 0;
 
     if (local_state < 0) return -ENOSYS;
@@ -467,10 +538,14 @@ int ps4_local_spawn( char *const argv[], char *const envp[], int fd0, int fd1, i
         local_state = -1;
         return -ENOSYS;
     }
+    char live[sizeof(live_env) / sizeof(live_env[0])][256];
+    const int live_count = live_env_values( live );
+
     for (i = 0; argv[i]; i++) size += strlen( argv[i] ) + 1;
     header.argc = i;
     for (i = 0; envp[i]; i++)
         if (!skip_env( envp[i] )) size += strlen( envp[i] ) + 1, header.envc++;
+    for (i = 0; i < live_count; i++) size += strlen( live[i] ) + 1, header.envc++;
     header.size = size;
     for (i = 0; i < 4; i++)
         if (send_fds[i] >= 0) fds[nfds++] = send_fds[i], header.fds |= 1 << i;
@@ -478,18 +553,20 @@ int ps4_local_spawn( char *const argv[], char *const envp[], int fd0, int fd1, i
     for (p = strings, i = 0; argv[i]; i++) p = stpcpy( p, argv[i] ) + 1;
     for (i = 0; envp[i]; i++)
         if (!skip_env( envp[i] )) p = stpcpy( p, envp[i] ) + 1;
+    for (i = 0; i < live_count; i++) p = stpcpy( p, live[i] ) + 1;
 
     /* a background program outside the 7 if it can be; else a local process, outside once 7 run */
     /* where it runs: Windows' background programs and helpers outside the PS4's 7 first, and so does any
      * program while the app's direct memory is short (a local process takes its C library's heap and
      * Windows' memory from it, one outside takes the system's pool instead: v00.58's helpers, started
      * with little of it left, took the rest and Steam's web helper died) */
-    started = (background_program( image ) || ps4_vm_direct_free() < LOW_DIRECT_MEMORY) && start_outside( &sock, &pid );
+    bin = program_image_file( image );
+    started = (background_program( image ) || ps4_vm_direct_free() < LOW_DIRECT_MEMORY) && start_outside( bin, &sock, &pid );
     if (!started)
     {
-        const int local = start_local( &sock, &id, &pid );
+        const int local = start_local( bin, &sock, &id, &pid );
 
-        if (local == -1 && start_outside( &sock, &pid )) started = 1;
+        if (local == -1 && start_outside( bin, &sock, &pid )) started = 1;
         else if (local == 1) started = 1;
         else
         {
@@ -596,6 +673,7 @@ int ps4_process_list( struct ps4_process_info *list, int max )
         list[n].flexible = locals[i].stats.flexible;
         list[n].shared = locals[i].stats.shared;
         list[n].outside = locals[i].local_id < 0;
+        list[n].controller = (locals[i].stats.flags & STATS_CONTROLLER) != 0;
     }
     pthread_mutex_unlock( &locals_lock );
     return n;
@@ -809,6 +887,7 @@ static void *desktop_watch( void *arg )
 }
 
 extern unsigned long long ps4_vm_backed_bytes( void );
+extern volatile int ps4_controller_opened;  /* (ps4_wine_port.c) */
 extern void ps4_heartbeat_check( void );
 extern int ps4_memory_census( uint64_t *flexible, uint64_t *shared );
 extern void ps4_memory_breakdown( const char *who );
@@ -849,6 +928,7 @@ static void *stats_thread( void *arg )
             m.stats.cpu_us = (uint64_t)(usage.ru_utime.tv_sec + usage.ru_stime.tv_sec) * 1000000 +
                              usage.ru_utime.tv_usec + usage.ru_stime.tv_usec;
         m.stats.memory = ps4_vm_backed_bytes();
+        if (ps4_controller_opened) m.stats.flags |= STATS_CONTROLLER;
         if (ps4_outside_process)
         {
             size_t pool = 0;
