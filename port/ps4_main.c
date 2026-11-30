@@ -747,8 +747,9 @@ static void disable_prefix_update( void )
  *  - the root device of a driver that isn't built in, winebth: services.exe starts the driver of every
  *    root device whatever its Start, a winedevice.exe each that failed (c0000135); without its Service
  *    value it is left alone. winebus was one too until it had the PS4's controllers (v00.72): its
- *    Service value comes back (startup_line_edits), and it runs in MountMgr's winedevice.exe (their
- *    group), not one of its own.
+ *    Service value comes back (startup_line_edits). It keeps a winedevice.exe of its own, as upstream
+ *    (its group, WinePlugPlay): a controller driver that stood would have held MountMgr's drives with it
+ *    (that process starts outside the 7, on the small image).
  *  - winemenubuilder.exe, which wineboot runs from RunServices (menu entries for Linux desktops; it
  *    failed too, c0000135).
  * services.exe and MountMgr (the drives) stay. Done on the registry file before wineserver loads it,
@@ -789,7 +790,6 @@ static const struct reg_edit startup_prefix_edits[] =
 static const struct reg_edit startup_line_edits[] =
 {
     { "System\\\\ControlSet001\\\\Enum\\\\ROOT\\\\WINE\\\\WINEBUS", "\"Service\"=", "\"Service\"=\"winebus\"", "winebus" },
-    { "System\\\\ControlSet001\\\\Services\\\\winebus", "\"Group\"=", "\"Group\"=\"System Bus Extender\"", "winebus with MountMgr" },
 };
 
 /* one such line edit in text (allocated: may be moved, *size its length): whether it changed it */

@@ -841,8 +841,9 @@ v00.72:
   serves each signed-in user's DualShock 4 (up to four, port/include/ps4_pad.h) at /data/WinePS4/.pad; winebus's PS4
   bus makes each an Xbox 360 HID gamepad (045e:028e, is_gamepad, hid_device_add_gamepad + haptics, SDL's button
   numbers), which xinput, dinput, Windows.Gaming.Input and raw HID read; rumble comes back (scePadSetVibration).
-  winebus's root device gets its Service value back and runs in MountMgr's winedevice.exe (Group "System Bus
-  Extender": no process of its own; trim_windows_startup's startup_line_edits, tested on the prefix's system.reg).
+  winebus's root device gets its Service value back (trim_windows_startup's startup_line_edits, tested on the
+  prefix's system.reg); it keeps a winedevice.exe of its own as upstream (group WinePlugPlay: one that stood would
+  hold MountMgr's drives if they shared it), outside the 7 on the small image.
 - **Game mode** (shell/desktop.cpp update_game_mode, as OrbisWeb gives a page that reads gamepads the controller):
   a program that opened a controller (ntdll NtCreateFile of \??\HID# or \??\WINEXINPUT#, STATS_CONTROLLER in its
   stats message) gets the controllers while its window is in front; launchers (Steam, ...) and the desktop's windows,

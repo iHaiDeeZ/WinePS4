@@ -275,7 +275,7 @@ static void start_monitor( void )
 
 /* settings the desktop changes while programs run (Settings: the frame counter): every new process gets the
  * desktop's value of these, whatever its parent had (a game Steam starts has Steam's environment) */
-static const char *const live_env[] = { "DXVK_HUD" };
+static const char *const live_env[] = { "DXVK_HUD", "WINEPS4_THREADS_RR" };
 
 static int live_env_var( const char *var )
 {
