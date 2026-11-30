@@ -27,6 +27,10 @@
 /* display.c */
 extern UINT PS4DRV_UpdateDisplayDevices( const struct gdi_device_manager *manager, void *param );
 
+/* cursor.c */
+extern void PS4DRV_SetCursor( HWND hwnd, HCURSOR handle );
+extern void PS4DRV_DestroyCursorIcon( HCURSOR handle );
+
 /* window.c */
 extern BOOL PS4DRV_CreateWindowSurface( HWND hwnd, BOOL layered, const RECT *surface_rect,
                                         struct window_surface **surface );
@@ -42,6 +46,14 @@ extern void PS4DRV_NotifyIMEStatus( HWND hwnd, UINT status );
 /* vulkan.c */
 struct vulkan_driver_funcs;
 extern UINT PS4DRV_VulkanInit( UINT version, void *vulkan_handle, const struct vulkan_driver_funcs **driver_funcs );
+extern void ps4drv_present_pixels( HWND hwnd, const void *pixels, unsigned width, unsigned height, unsigned row_bytes,
+                                   int bgra );
+
+/* opengl.c */
+struct opengl_funcs;
+struct opengl_driver_funcs;
+extern UINT PS4DRV_OpenGLInit( UINT version, const struct opengl_funcs *opengl_funcs,
+                               const struct opengl_driver_funcs **driver_funcs );
 
 /* ps4drv_main.c: the desktop's socket */
 extern BOOL ps4drv_send( const struct ps4_display_header *header, const void *data, UINT data_size );

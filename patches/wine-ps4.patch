@@ -1,7 +1,7 @@
 From b317c792bf7d22f3c20fada9876a07c027672815 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sat, 31 Oct 2026 17:24:27 +0300
-Subject: [PATCH 01/49] WinePS4: first PS4 edits (signal context, GS, 16 KiB
+Subject: [PATCH 01/50] WinePS4: first PS4 edits (signal context, GS, 16 KiB
  pages, paths, in-process wineserver)
 
 ---
@@ -242,7 +242,7 @@ index 432a591..122208b 100644
 From 6ba7e01f45ee9ec4e8997385c566144ab1550e53 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sat, 31 Oct 2026 17:35:43 +0300
-Subject: [PATCH 02/49] WinePS4: wineserver main fixes
+Subject: [PATCH 02/50] WinePS4: wineserver main fixes
 
 ---
  server/main.c | 7 +++----
@@ -286,7 +286,7 @@ index 33b127b..4b4c083 100644
 From 9f77cbb583f218c0e08a86119fe26e074386bcd0 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sat, 31 Oct 2026 20:29:13 +0300
-Subject: [PATCH 03/49] ntdll: set up the prefix (dosdevices) before starting
+Subject: [PATCH 03/50] ntdll: set up the prefix (dosdevices) before starting
  the in-process server
 
 ---
@@ -314,7 +314,7 @@ index 3507172..e9660ef 100644
 From dab06a9774f2a58d35ca99ab826feaeaa02c0141 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sat, 31 Oct 2026 21:00:06 +0300
-Subject: [PATCH 04/49] server: send the first thread its request pipe in the
+Subject: [PATCH 04/50] server: send the first thread its request pipe in the
  in-process start
 
 ---
@@ -355,7 +355,7 @@ index 4b4c083..da7531c 100644
 From d72d17ca4a8575b39569846b4aec9335a6bbb195 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sat, 31 Oct 2026 21:33:31 +0300
-Subject: [PATCH 05/49] ntdll: take the host address space limit from the PS4
+Subject: [PATCH 05/50] ntdll: take the host address space limit from the PS4
  memory layer
 
 ---
@@ -383,7 +383,7 @@ index 296db73..c5621ae 100644
 From cee3501f63b42ab1574817e9cd1bf7f0975b38fd Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sat, 31 Oct 2026 22:06:18 +0300
-Subject: [PATCH 06/49] ntdll, server: keep the syscall dispatcher pointer at
+Subject: [PATCH 06/50] ntdll, server: keep the syscall dispatcher pointer at
  7ffe1000 with 16 KiB host pages (one host page for the USD)
 
 ---
@@ -466,7 +466,7 @@ index 905d528..0f787a1 100644
 From 6b25b0966fbee097654e862ad4b51998b6313e52 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sat, 31 Oct 2026 23:43:18 +0300
-Subject: [PATCH 07/49] WinePS4: 32-bit programs (WoW64): cs 0x33, fs 0x13 with
+Subject: [PATCH 07/50] WinePS4: 32-bit programs (WoW64): cs 0x33, fs 0x13 with
  its base switched by sysarch at the Unix side boundaries; wow64cpu skips
  reloading an unchanged fs
 
@@ -677,7 +677,7 @@ index 4a49989..f4fb64c 100644
 From 92ac010d735ddb5e01e2f400909ffcbc95c8feee Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sun, 1 Nov 2026 01:05:56 +0300
-Subject: [PATCH 08/49] WinePS4: signal handlers installed with the kernel
+Subject: [PATCH 08/50] WinePS4: signal handlers installed with the kernel
  sigaction (libthr wrapper needs the C library FS, which 32-bit code does not
  have)
 
@@ -721,7 +721,7 @@ index dd223f7..d9600d2 100644
 From 937f9d44650ce53f4a239bbefe13be64e8b111bd Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sun, 1 Nov 2026 01:19:07 +0300
-Subject: [PATCH 09/49] WinePS4: signals of threads that are not Wine's go to
+Subject: [PATCH 09/50] WinePS4: signals of threads that are not Wine's go to
  the handler before Wine's
 
 ---
@@ -859,7 +859,7 @@ index d9600d2..515989c 100644
 From 389a695ad345828b757c71dcc95e87743c4a6220 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sun, 1 Nov 2026 01:29:00 +0300
-Subject: [PATCH 10/49] WinePS4: wineserver does not kill the app when a
+Subject: [PATCH 10/50] WinePS4: wineserver does not kill the app when a
  program ends
 
 ---
@@ -893,7 +893,7 @@ index a06aa83..81e8555 100644
 From ce49d9cec3f007b70014ba6aace28d86b7b759d6 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sun, 1 Nov 2026 02:21:33 +0300
-Subject: [PATCH 11/49] WinePS4: a process per program: wineserver listens
+Subject: [PATCH 11/50] WinePS4: a process per program: wineserver listens
  (absolute socket path), ntdll connects, new processes exec /app0/wineps4.bin,
  thr_kill2 across processes
 
@@ -1048,7 +1048,7 @@ index 122208b..44fcfa7 100644
 From cc36d27af8fac614b7694b55514cd924bbb9c85f Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sun, 1 Nov 2026 02:51:49 +0300
-Subject: [PATCH 12/49] WinePS4: the app wineserver never closes its socket
+Subject: [PATCH 12/50] WinePS4: the app wineserver never closes its socket
  (callers logged); no wineboot at program start
 
 ---
@@ -1094,7 +1094,7 @@ index 44fcfa7..e66524f 100644
 From 2651912be3a1aad91a90a2833e1312a0ec3eb967 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sun, 1 Nov 2026 03:11:50 +0300
-Subject: [PATCH 13/49] programs fill the shared data page themselves (wineboot
+Subject: [PATCH 13/50] programs fill the shared data page themselves (wineboot
  is skipped)
 
 ---
@@ -1124,7 +1124,7 @@ index f40d41f..41f5884 100644
 From 90e29674410e9ad3ffc58dffb83a893ff33a1a5f Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sun, 1 Nov 2026 04:24:13 +0300
-Subject: [PATCH 14/49] wineps4.drv display driver + the desktop input pipe in
+Subject: [PATCH 14/50] wineps4.drv display driver + the desktop input pipe in
  the server
 
 ---
@@ -2056,7 +2056,7 @@ index 3e8ab2e..3048ccf 100644
 From 6b5c634711a7fbcdc1e41eb6abd45444b9921f57 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sun, 1 Nov 2026 04:34:30 +0300
-Subject: [PATCH 15/49] wineps4.drv: work area above the 60 px taskbar
+Subject: [PATCH 15/50] wineps4.drv: work area above the 60 px taskbar
 
 ---
  dlls/wineps4.drv/display.c | 2 +-
@@ -2082,7 +2082,7 @@ index 93fdcfb..e947d31 100755
 From af0965aa6bc9f2a34ff5586844a0660da1f53b2a Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sun, 1 Nov 2026 05:12:22 +0300
-Subject: [PATCH 16/49] programs start programs with one fork (an orphan cannot
+Subject: [PATCH 16/50] programs start programs with one fork (an orphan cannot
  exec on the PS4); exec failures logged
 
 ---
@@ -2152,7 +2152,7 @@ index 4c2e7eb..67836bb 100644
 From e522bb1370611936c26405c3b984e0e2e9009f29 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sun, 1 Nov 2026 05:37:29 +0300
-Subject: [PATCH 17/49] spawn steps and failed children logged
+Subject: [PATCH 17/50] spawn steps and failed children logged
 
 ---
  dlls/ntdll/unix/process.c | 26 ++++++++++++++++++++++++++
@@ -2230,7 +2230,7 @@ index 67836bb..3007370 100644
 From ea3cbbf972e23f2ee73cabc6cfe3f2795c620466 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sun, 1 Nov 2026 05:45:16 +0300
-Subject: [PATCH 18/49] programs start processes from an app thread with an
+Subject: [PATCH 18/50] programs start processes from an app thread with an
  ordinary stack (ps4_spawn)
 
 ---
@@ -2326,7 +2326,7 @@ index 3007370..1bd8aee 100644
 From 491ce5e30e62e7650c69a8ab3ee8d50cb070cc3a Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sun, 1 Nov 2026 06:06:53 +0300
-Subject: [PATCH 19/49] the new process environment strings in malloc memory
+Subject: [PATCH 19/50] the new process environment strings in malloc memory
 
 ---
  dlls/ntdll/unix/process.c | 11 +++++++----
@@ -2368,7 +2368,7 @@ index 1bd8aee..88d28c6 100644
 From 892873489067b68defd34126bf97af98365560ab Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sun, 1 Nov 2026 09:28:47 +0300
-Subject: [PATCH 20/49] WinePS4: wineboot runs once per app start (the desktop
+Subject: [PATCH 20/50] WinePS4: wineboot runs once per app start (the desktop
  starts it with WINEPS4_BOOT); programs wait for its event
 
 ---
@@ -2415,7 +2415,7 @@ index 88d28c6..9b07ec0 100644
 From b13ad1ef3a4578b1ff346c0643100095216d0473 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sun, 1 Nov 2026 17:13:44 +0300
-Subject: [PATCH 21/49] PS4: programs never run wineboot (the desktop does,
+Subject: [PATCH 21/50] PS4: programs never run wineboot (the desktop does,
  once); spawned processes logged
 
 ---
@@ -2449,7 +2449,7 @@ index e0d4c6d..9a22128 100644
 From 947f88752bee92f5fc6d1713481c88db741cf0d8 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sun, 1 Nov 2026 17:14:01 +0300
-Subject: [PATCH 22/49] PS4: processes started from programs are logged
+Subject: [PATCH 22/50] PS4: processes started from programs are logged
 
 ---
  dlls/ntdll/unix/process.c | 1 +
@@ -2474,7 +2474,7 @@ index 9b07ec0..8460cd3 100644
 From 8d9d4ac998d9294c83655eed440a04ae1893e3df Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sun, 1 Nov 2026 17:36:46 +0300
-Subject: [PATCH 23/49] PS4: the desktop can have the server kill every program
+Subject: [PATCH 23/50] PS4: the desktop can have the server kill every program
  process; unwinding skips addresses outside the app
 
 ---
@@ -2600,7 +2600,7 @@ index 9408763..ccca2bd 100755
 From 4fca7680a58381e89d92907a71ea7cdcc408d85d Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sun, 1 Nov 2026 19:45:19 +0300
-Subject: [PATCH 24/49] PS4: a new process keeps the shared syscall dispatcher
+Subject: [PATCH 24/50] PS4: a new process keeps the shared syscall dispatcher
  pointer instead of writing back its own 0
 
 ---
@@ -2655,7 +2655,7 @@ index 6d01de4..ccb9716 100644
 From b1111f49eb0fc917c258af3125209a48761e7cc8 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sun, 1 Nov 2026 20:00:09 +0300
-Subject: [PATCH 25/49] PS4: CreateProcess has the desktop start the process
+Subject: [PATCH 25/50] PS4: CreateProcess has the desktop start the process
  (it collects every one)
 
 ---
@@ -2692,7 +2692,7 @@ index 8460cd3..84b5a3a 100644
 From fde1c22fc589c56b5b2ece770adb9a36904c353c Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Wed, 4 Nov 2026 00:22:33 +0300
-Subject: [PATCH 26/49] PS4: the desktop stays when its last program ends
+Subject: [PATCH 26/50] PS4: the desktop stays when its last program ends
  (explorer.exe runs with the app)
 
 ---
@@ -2732,7 +2732,7 @@ index a36253e..6fb58db 100644
 From a078eaa8946d422fc5fc5238759cdcb6d527358b Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Wed, 4 Nov 2026 01:20:23 +0300
-Subject: [PATCH 27/49] PS4: crypt32 reads its root certificates from WinePS4
+Subject: [PATCH 27/50] PS4: crypt32 reads its root certificates from WinePS4
  (the package, or the data folder)
 
 ---
@@ -2763,7 +2763,7 @@ index 345051c..22113be 100644
 From a4ee9e980578a46ec12489bd0386904b790637db Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Wed, 4 Nov 2026 02:29:46 +0300
-Subject: [PATCH 28/49] PS4: windows report their title bar, client area and
+Subject: [PATCH 28/50] PS4: windows report their title bar, client area and
  state; the desktop sends window commands (title bar buttons, taskbar)
 
 ---
@@ -2975,7 +2975,7 @@ index ccca2bd..cf8302b 100755
 From 76fa2947684d2ed3e8d51497e4f13173da3eae96 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Wed, 4 Nov 2026 02:32:19 +0300
-Subject: [PATCH 29/49] PS4: a process the desktop starts is named by its image
+Subject: [PATCH 29/50] PS4: a process the desktop starts is named by its image
  path, not the command line's first word
 
 ---
@@ -3027,7 +3027,7 @@ index 84b5a3a..fa78872 100644
 From b22b25456d9d9d9c046f487ce3dff35f86248b7b Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Wed, 4 Nov 2026 03:15:35 +0300
-Subject: [PATCH 30/49] PS4: a window gets a taskbar button by Windows' rule
+Subject: [PATCH 30/50] PS4: a window gets a taskbar button by Windows' rule
  (not owned, not a tool window, or WS_EX_APPWINDOW)
 
 ---
@@ -3057,7 +3057,7 @@ index 5413f34..6da5fbe 100755
 From 5c3b61688fcf27b7b59bbc1fc07529fad2b4d4ec Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Wed, 4 Nov 2026 04:45:01 +0300
-Subject: [PATCH 31/49] PS4: a Chromium browser's first process gets the
+Subject: [PATCH 31/50] PS4: a Chromium browser's first process gets the
  switches that keep it in one process (the PS4 runs 7 for the app)
 
 ---
@@ -3157,7 +3157,7 @@ index fa78872..6827f0e 100644
 From 97928f88d49902c3e15ff5a818ce77d1f423a329 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Wed, 4 Nov 2026 05:46:17 +0300
-Subject: [PATCH 32/49] PS4: wineserver parks idle files for the app's budget
+Subject: [PATCH 32/50] PS4: wineserver parks idle files for the app's budget
  of open files (about 250 for all its processes): closed, opened again by name
  at the same file pointer when next used; files lent to programs are not kept
  in their fd cache
@@ -3665,7 +3665,7 @@ index 77ea355..87e214b 100644
 From 74314df563b182f74f63b1fe82406aaa58cd2b59 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Wed, 4 Nov 2026 05:46:17 +0300
-Subject: [PATCH 33/49] PS4: helper programs that would only take one of the 7
+Subject: [PATCH 33/50] PS4: helper programs that would only take one of the 7
  processes are refused (Steam's start-up probes, install scripts and overlay)
 
 ---
@@ -3728,7 +3728,7 @@ index 6827f0e..ad54f06 100644
 From aa7b20b57a6d6b0a7fec11d53688eb88d58e9c46 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Wed, 4 Nov 2026 22:24:50 +0300
-Subject: [PATCH 34/49] PS4: nsiproxy's interfaces from the PS4's kernel: the
+Subject: [PATCH 34/50] PS4: nsiproxy's interfaces from the PS4's kernel: the
  hardware address from SIOCGIFCONF's link level entries, FreeBSD's ioctl
  numbers for the flags and the MTU (port/ps4_ifaddrs.c)
 
@@ -3811,7 +3811,7 @@ index c7d1f73..4b8e608 100644
 From 0428e4678e314586f41027b377c0b331e57ce9fb Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Wed, 4 Nov 2026 22:51:13 +0300
-Subject: [PATCH 35/49] PS4: dnsapi's Unix half (the DNS servers from the PS4's
+Subject: [PATCH 35/50] PS4: dnsapi's Unix half (the DNS servers from the PS4's
  network settings, addresses through its resolver) and nsiproxy's IPv4 route
  table (FreeBSD's routing sysctl, else the interfaces' networks), so
  GetAdaptersAddresses succeeds
@@ -4154,7 +4154,7 @@ index 002d2b4..8623de1 100644
 From e83d22beb82d7f74c3b2a9031d4fcc1cbd44653b Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Thu, 5 Nov 2026 00:02:53 +0300
-Subject: [PATCH 36/49] PS4: bcrypt's Unix half on OpenSSL's libcrypto (RSA and
+Subject: [PATCH 36/50] PS4: bcrypt's Unix half on OpenSSL's libcrypto (RSA and
  ECC public keys, signature checks, AES CBC/ECB/CFB8/GCM): crypt32 verifies
  ECDSA certificate chains through it
 
@@ -5097,7 +5097,7 @@ index 0000000..7792869
 From f4a85ec1d83c56b3295f0b8687f970cc289715e5 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Thu, 5 Nov 2026 02:18:26 +0300
-Subject: [PATCH 37/49] PS4: the PS4's keyboard for a text field clicked: msctf
+Subject: [PATCH 37/50] PS4: the PS4's keyboard for a text field clicked: msctf
  tells the display driver which field Chromium's text services focus (a text
  store, a password context); the driver sends that and the carets win32u shows
  to the desktop
@@ -5330,7 +5330,7 @@ index 6da5fbe..43df3fd 100755
 From 97f01243e4f923fdbad56ae169fa4f957b84e7c3 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Thu, 5 Nov 2026 02:25:56 +0300
-Subject: [PATCH 38/49] PS4: GlobalMemoryStatusEx's RAM and free memory from
+Subject: [PATCH 38/50] PS4: GlobalMemoryStatusEx's RAM and free memory from
  the app's direct and flexible memory (port/ps4_wine_vm.c): neither the Linux
  nor the BSD branch is built, so programs saw none free
 
@@ -5364,7 +5364,7 @@ index 350bcea..8c4300c 100644
 From deef81707f7cd9f45a5ca2e5cbe4091d2973afd3 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Thu, 5 Nov 2026 03:17:55 +0300
-Subject: [PATCH 39/49] PS4: sections in anonymous shared memory (not files of
+Subject: [PATCH 39/50] PS4: sections in anonymous shared memory (not files of
  the app's budget), IPv4 options on IPv6 sockets as FreeBSD takes them (IP_TOS
  as IPV6_TCLASS), a log of refused socket options, Chromium's GPU shader
  caches off the disk
@@ -5496,7 +5496,7 @@ index 85ea73a..44a8965 100644
 From 7a1686bc4a9bca19787e7a38a81a3b9e12f85fe5 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Thu, 5 Nov 2026 03:37:49 +0300
-Subject: [PATCH 40/49] PS4: Vulkan in wineps4.drv: headless surfaces from
+Subject: [PATCH 40/50] PS4: Vulkan in wineps4.drv: headless surfaces from
  ps4-kit's window system, each presented frame sent to the desktop as the
  window's pixels (R8G8B8A8 flagged); D3DKMT gets no Vulkan instance (it would
  open the GPU in every process that asks)
@@ -5823,7 +5823,7 @@ index 0000000..cb6ef6f
 From 8f81fe8f900ec5afd5ca0f5a7c4013318c353c29 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Thu, 5 Nov 2026 23:20:58 +0300
-Subject: [PATCH 41/49] PS4: Steam's error reporter and hardware updater left
+Subject: [PATCH 41/50] PS4: Steam's error reporter and hardware updater left
  out, Chromium as on a low-end device; the desktop's input to the server never
  blocks (a server that stopped reading froze the whole app): dropped and
  reported
@@ -5940,7 +5940,7 @@ index cf8302b..bb5b2aa 100755
 From 35e7b97d1bdf7568ae2094eb31a5ca587d60c696 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Fri, 6 Nov 2026 00:24:23 +0300
-Subject: [PATCH 42/49] PS4: shared sections of an image copied into shared
+Subject: [PATCH 42/50] PS4: shared sections of an image copied into shared
  memory through a mapping (the kernel takes no pwrite on it, Iron Snout failed
  as for another platform), a private copy where one shares a 16 KiB page;
  wineps4.drv is also the audio driver (mmdevapi streams to the desktop mixer);
@@ -7968,7 +7968,7 @@ index 44a8965..a0f678f 100644
 From ef060f4bb66a4f8960e0bffc308e1ecb61771fcd Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Fri, 6 Nov 2026 02:31:17 +0300
-Subject: [PATCH 43/49] PS4: a 32-bit process's placed memory map reserves its
+Subject: [PATCH 43/50] PS4: a 32-bit process's placed memory map reserves its
  address range instead of committing it (committed pages are backed with
  direct memory at once, which the driver's mapping then covers)
 
@@ -8004,7 +8004,7 @@ index 3c9bc02..c1da066 100644
 From f30fc4a7037c3f69dc2010e2c3f588be37e99a67 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Fri, 6 Nov 2026 04:06:56 +0300
-Subject: [PATCH 44/49] PS4: 32-bit programs large address aware by default, as
+Subject: [PATCH 44/50] PS4: 32-bit programs large address aware by default, as
  Proton has them (WINEPS4_LARGE_ADDRESS_AWARE=0: the 2 GiB their header asks
  for); wineserver says where its thread is (waiting for its programs, a
  request and the process that made it, a file's event, its timers) for the
@@ -8137,7 +8137,7 @@ index 8f0f622..e82a9f2 100644
 From cff9836c6c4376d73c439f1c9d771d417626f12f Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Fri, 6 Nov 2026 08:04:14 +0300
-Subject: [PATCH 45/49] PS4: a crash's trace in wine.log (the module and offset
+Subject: [PATCH 45/50] PS4: a crash's trace in wine.log (the module and offset
  of the fault, the registers, the calls by unwind data on x64 and frame
  pointers on x86) and the program ends at once, instead of Wine's debugger,
  whose winedbg.exe and console took two of the PS4's 7 processes and much of
@@ -8315,7 +8315,7 @@ index d3f2243..b2c75c4 100644
 From 8c96b8673b1862759b87d72d2a47897f7a928c8b Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Fri, 6 Nov 2026 10:50:14 +0300
-Subject: [PATCH 46/49] PS4: an unnamed section of a program among the 7 in the
+Subject: [PATCH 46/50] PS4: an unnamed section of a program among the 7 in the
  desktop's direct memory, out of the flexible memory the app's processes
  share: wineserver allocates and zeroes it and gives it back 2 s after its fd
  ends, get_mapping_info says where (protocol 931), ntdll maps a view from
@@ -8680,7 +8680,7 @@ index ec36688..50660f2 100644
 From 8185fa622cf31df270c6d38dbce604299bca130d Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Mon, 30 Nov 2026 22:49:44 +0300
-Subject: [PATCH 47/49] PS4: the PS4's controllers as Xbox 360 controllers for
+Subject: [PATCH 47/50] PS4: the PS4's controllers as Xbox 360 controllers for
  programs: winebus's PS4 bus (bus_ps4.c, in SDL's place in the unix call
  table) gets each controller's state from the WinePS4 desktop over
  /data/WinePS4/.pad and makes it an XInput-compatible HID gamepad (045e:028e,
@@ -9215,7 +9215,7 @@ index bd4351f..785bf89 100644
 From c86547797d5db42b8a56201b01a18a2ce1876761 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Mon, 30 Nov 2026 22:49:44 +0300
-Subject: [PATCH 48/49] PS4: programs' cursors and the mouse in games:
+Subject: [PATCH 48/50] PS4: programs' cursors and the mouse in games:
  wineps4.drv sends the cursor a program sets (hidden, one of Windows' own by
  its OCR_ number, or its picture once per cursor: wineandroid's helpers); the
  wineserver keeps the cursor's position, ClipCursor's rect and its
@@ -9776,7 +9776,7 @@ index 3048ccf..ee974fe 100644
 From 9aedd396d190b57ff69fa234e3b7b99d6e0fb393 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Mon, 30 Nov 2026 22:49:44 +0300
-Subject: [PATCH 49/49] PS4: a process that opens a game controller (\??\HID#
+Subject: [PATCH 49/50] PS4: a process that opens a game controller (\??\HID#
  or \??\WINEXINPUT#) says so to the WinePS4 desktop (ps4_controller_opened),
  which gives it the PS4's controllers while its window is in front
 
@@ -9824,6 +9824,419 @@ index 42c8253..8f1aad0 100644
  
      if (alloc_size) FIXME( "alloc_size not supported\n" );
  
+-- 
+2.53.0
+
+
+From 3de53b818435b271b2272cfc54c428d7ff0ba006 Mon Sep 17 00:00:00 2001
+From: iHaiDeeZ <ihaideezi@gmail.com>
+Date: Tue, 1 Dec 2026 02:44:25 +0300
+Subject: [PATCH 50/50] PS4: OpenGL in wineps4.drv on win32u's EGL driver:
+ Mesa's surfaceless platform (Zink on RADV, linked into WinePS4's image), a
+ window's surface an EGL pbuffer of its client area (made again when it
+ changes size), each SwapBuffers reads the frame back and sends it to the
+ desktop as the window's pixels (vulkan.c's ps4drv_present_pixels); a swap
+ interval paces it to 60 frames a second. Before, GLUT programs failed with
+ ERROR_INVALID_HANDLE
+
+---
+ dlls/wineps4.drv/Makefile.in   |   1 +
+ dlls/wineps4.drv/opengl.c      | 302 +++++++++++++++++++++++++++++++++
+ dlls/wineps4.drv/ps4drv.h      |   8 +
+ dlls/wineps4.drv/ps4drv_main.c |   1 +
+ dlls/wineps4.drv/vulkan.c      |  19 ++-
+ 5 files changed, 326 insertions(+), 5 deletions(-)
+ create mode 100644 dlls/wineps4.drv/opengl.c
+
+diff --git a/dlls/wineps4.drv/Makefile.in b/dlls/wineps4.drv/Makefile.in
+index c664bae..ec36a6a 100644
+--- a/dlls/wineps4.drv/Makefile.in
++++ b/dlls/wineps4.drv/Makefile.in
+@@ -8,6 +8,7 @@ SOURCES = \
+ 	cursor.c \
+ 	dllmain.c \
+ 	display.c \
++	opengl.c \
+ 	ps4drv_main.c \
+ 	vulkan.c \
+ 	window.c
+diff --git a/dlls/wineps4.drv/opengl.c b/dlls/wineps4.drv/opengl.c
+new file mode 100644
+index 0000000..836e6da
+--- /dev/null
++++ b/dlls/wineps4.drv/opengl.c
+@@ -0,0 +1,302 @@
++/*
++ * wineps4.drv's OpenGL (WinePS4): programs' OpenGL on the PS4's GPU through Mesa's Zink (OpenGL on Vulkan) on RADV,
++ * both linked into the app (wineps4.bin; wineps4-lite.bin has neither), shown in their windows on the desktop
++ *
++ * This library is free software; you can redistribute it and/or
++ * modify it under the terms of the GNU Lesser General Public
++ * License as published by the Free Software Foundation; either
++ * version 2.1 of the License, or (at your option) any later version.
++ *
++ * win32u does the OpenGL itself on EGL (dlls/win32u/opengl.c): pixel formats from the EGL configs, contexts,
++ * pbuffers. This driver gives it a platform and window surfaces. A program's process has no screen of its own, so
++ * the platform is Mesa's surfaceless one (EGL_PLATFORM_SURFACELESS_MESA: OrbisWeb's patch has it find Zink when the
++ * PS4 has no DRM device), and a window's surface is an EGL pbuffer the size of its client area; each SwapBuffers
++ * reads the finished frame back and sends it to the desktop as the window's pixels, as vulkan.c does for Vulkan
++ * swapchains. Before v00.74 there was no driver: GLUT and other OpenGL programs failed to make a context, and
++ * Windows told them "The handle is invalid" (Worms Ultimate Mayhem's launcher).
++ */
++
++#if 0
++#pragma makedep unix
++#endif
++
++#include "config.h"
++
++#include <stdarg.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include <time.h>
++
++#include "ntstatus.h"
++#define WIN32_NO_STATUS
++#include "ps4drv.h"
++#include "wine/debug.h"
++#include "wine/opengl_driver.h"
++
++WINE_DEFAULT_DEBUG_CHANNEL(wgl);
++
++#ifdef SONAME_LIBEGL
++
++static const struct egl_platform *egl;
++static const struct opengl_funcs *funcs;
++static const struct opengl_drawable_funcs ps4drv_drawable_funcs;
++
++struct ps4_gl_drawable
++{
++    struct opengl_drawable base;
++    int                    width, height;  /* the pbuffer's */
++    unsigned char         *pixels;         /* the frame read back (rows bottom-up, as OpenGL has them) */
++    size_t                 pixels_size;
++    unsigned char         *row;            /* one row, for turning the frame upright */
++    struct timespec        last_swap;      /* (pacing to 60 frames a second with a swap interval) */
++};
++
++static struct ps4_gl_drawable *impl_from_opengl_drawable( struct opengl_drawable *base )
++{
++    return CONTAINING_RECORD( base, struct ps4_gl_drawable, base );
++}
++
++static EGLConfig egl_config_for_format( int format )
++{
++    return egl->configs[(format - 1) % egl->config_count];
++}
++
++/* the window's client area, at least 1 x 1 */
++static void client_size( HWND hwnd, int *width, int *height )
++{
++    RECT rect = {0};
++
++    NtUserGetClientRect( hwnd, &rect, NtUserGetDpiForWindow( hwnd ) );
++    *width = max( rect.right - rect.left, 1 );
++    *height = max( rect.bottom - rect.top, 1 );
++}
++
++static EGLSurface create_pbuffer( int format, int width, int height )
++{
++    const EGLint attribs[] = { EGL_WIDTH, width, EGL_HEIGHT, height, EGL_NONE };
++    EGLSurface surface = funcs->p_eglCreatePbufferSurface( egl->display, egl_config_for_format( format ), attribs );
++
++    if (!surface) ERR( "no %dx%d pbuffer for format %d (EGL error %#x)\n", width, height, format, funcs->p_eglGetError() );
++    return surface;
++}
++
++/* --- the window's client surface: the frames go to the desktop in swap, nothing to do here --------- */
++
++static void ps4drv_gl_client_destroy( struct client_surface *client ) {}
++static void ps4drv_gl_client_detach( struct client_surface *client ) {}
++static void ps4drv_gl_client_update( struct client_surface *client ) {}
++static void ps4drv_gl_client_present( struct client_surface *client, HDC hdc ) {}
++
++static const struct client_surface_funcs ps4drv_gl_client_funcs =
++{
++    .destroy = ps4drv_gl_client_destroy,
++    .detach = ps4drv_gl_client_detach,
++    .update = ps4drv_gl_client_update,
++    .present = ps4drv_gl_client_present,
++};
++
++/* --- window drawables --------------------------------------------------------------------------- */
++
++static void ps4drv_drawable_destroy( struct opengl_drawable *base )
++{
++    struct ps4_gl_drawable *gl = impl_from_opengl_drawable( base );
++
++    TRACE( "%s\n", debugstr_opengl_drawable( base ) );
++    free( gl->pixels );
++    free( gl->row );
++}
++
++/* the window's size changed: a new pbuffer of the new size, current where the old one was */
++static void ps4drv_drawable_resize( struct ps4_gl_drawable *gl )
++{
++    EGLSurface old = gl->base.surface, surface;
++    int width, height;
++    EGLContext context;
++
++    client_size( gl->base.client->hwnd, &width, &height );
++    if (width == gl->width && height == gl->height) return;
++    if (!(surface = create_pbuffer( gl->base.format, width, height ))) return;
++
++    TRACE( "%s: %dx%d -> %dx%d\n", debugstr_opengl_drawable( &gl->base ), gl->width, gl->height, width, height );
++    context = funcs->p_eglGetCurrentContext();
++    if (context && (funcs->p_eglGetCurrentSurface( EGL_DRAW ) == old || funcs->p_eglGetCurrentSurface( EGL_READ ) == old))
++    {
++        EGLSurface draw = funcs->p_eglGetCurrentSurface( EGL_DRAW ), read = funcs->p_eglGetCurrentSurface( EGL_READ );
++        if (draw == old) draw = surface;
++        if (read == old) read = surface;
++        funcs->p_eglMakeCurrent( egl->display, draw, read, context );
++    }
++    gl->base.surface = surface;
++    gl->width = width;
++    gl->height = height;
++    if (old) funcs->p_eglDestroySurface( egl->display, old );
++}
++
++static void ps4drv_drawable_flush( struct opengl_drawable *base, UINT flags )
++{
++    struct ps4_gl_drawable *gl = impl_from_opengl_drawable( base );
++
++    TRACE( "%s, flags %#x\n", debugstr_opengl_drawable( base ), flags );
++    if (flags & GL_FLUSH_UPDATED) ps4drv_drawable_resize( gl );
++}
++
++/* the frame drawn into the pbuffer, read back (the default framebuffer, whatever the program left bound) and sent
++ * to the desktop upright */
++static BOOL ps4drv_drawable_swap( struct opengl_drawable *base )
++{
++    struct ps4_gl_drawable *gl = impl_from_opengl_drawable( base );
++    const size_t row_bytes = (size_t)gl->width * 4, size = row_bytes * gl->height;
++    GLint read_fbo = 0, pack_buffer = 0, alignment = 4, row_length = 0, skip_rows = 0, skip_pixels = 0, read_buffer = 0;
++    int y;
++
++    if (!gl->width || !gl->height) return TRUE;
++    if (gl->pixels_size < size)
++    {
++        unsigned char *pixels = realloc( gl->pixels, size ), *row = realloc( gl->row, row_bytes );
++        if (pixels) gl->pixels = pixels;
++        if (row) gl->row = row;
++        if (!pixels || !row) return TRUE;
++        gl->pixels_size = size;
++    }
++
++    funcs->p_glGetIntegerv( GL_READ_FRAMEBUFFER_BINDING, &read_fbo );
++    funcs->p_glGetIntegerv( GL_PIXEL_PACK_BUFFER_BINDING, &pack_buffer );
++    funcs->p_glGetIntegerv( GL_PACK_ALIGNMENT, &alignment );
++    funcs->p_glGetIntegerv( GL_PACK_ROW_LENGTH, &row_length );
++    funcs->p_glGetIntegerv( GL_PACK_SKIP_ROWS, &skip_rows );
++    funcs->p_glGetIntegerv( GL_PACK_SKIP_PIXELS, &skip_pixels );
++    funcs->p_glGetIntegerv( GL_READ_BUFFER, &read_buffer );
++    if (read_fbo) funcs->p_glBindFramebuffer( GL_READ_FRAMEBUFFER, 0 );
++    if (pack_buffer) funcs->p_glBindBuffer( GL_PIXEL_PACK_BUFFER, 0 );
++    funcs->p_glPixelStorei( GL_PACK_ALIGNMENT, 4 );
++    funcs->p_glPixelStorei( GL_PACK_ROW_LENGTH, 0 );
++    funcs->p_glPixelStorei( GL_PACK_SKIP_ROWS, 0 );
++    funcs->p_glPixelStorei( GL_PACK_SKIP_PIXELS, 0 );
++    funcs->p_glReadBuffer( GL_BACK );
++    funcs->p_glReadPixels( 0, 0, gl->width, gl->height, GL_BGRA, GL_UNSIGNED_BYTE, gl->pixels );
++    funcs->p_glReadBuffer( read_buffer );
++    funcs->p_glPixelStorei( GL_PACK_ALIGNMENT, alignment );
++    funcs->p_glPixelStorei( GL_PACK_ROW_LENGTH, row_length );
++    funcs->p_glPixelStorei( GL_PACK_SKIP_ROWS, skip_rows );
++    funcs->p_glPixelStorei( GL_PACK_SKIP_PIXELS, skip_pixels );
++    if (pack_buffer) funcs->p_glBindBuffer( GL_PIXEL_PACK_BUFFER, pack_buffer );
++    if (read_fbo) funcs->p_glBindFramebuffer( GL_READ_FRAMEBUFFER, read_fbo );
++
++    for (y = 0; y < gl->height / 2; y++)  /* (OpenGL's rows are bottom-up) */
++    {
++        unsigned char *top = gl->pixels + (size_t)y * row_bytes, *bottom = gl->pixels + (size_t)(gl->height - 1 - y) * row_bytes;
++        memcpy( gl->row, top, row_bytes );
++        memcpy( top, bottom, row_bytes );
++        memcpy( bottom, gl->row, row_bytes );
++    }
++    ps4drv_present_pixels( base->client->hwnd, gl->pixels, gl->width, gl->height, row_bytes, 1 /* BGRA */ );
++
++    /* a swap interval: no faster than the desktop's 60 frames a second (the pbuffer has no vertical blank) */
++    if (base->interval)
++    {
++        struct timespec now, wait = { 0, 0 };
++        long long since;
++
++        clock_gettime( CLOCK_MONOTONIC, &now );
++        since = (now.tv_sec - gl->last_swap.tv_sec) * 1000000000ll + (now.tv_nsec - gl->last_swap.tv_nsec);
++        if (since >= 0 && since < 16666667)
++        {
++            wait.tv_nsec = 16666667 - since;
++            nanosleep( &wait, NULL );
++            clock_gettime( CLOCK_MONOTONIC, &now );
++        }
++        gl->last_swap = now;
++    }
++    return TRUE;
++}
++
++static const struct opengl_drawable_funcs ps4drv_drawable_funcs =
++{
++    .destroy = ps4drv_drawable_destroy,
++    .flush = ps4drv_drawable_flush,
++    .swap = ps4drv_drawable_swap,
++};
++
++static BOOL ps4drv_surface_create( HWND hwnd, int format, struct opengl_drawable **drawable )
++{
++    struct opengl_drawable *previous;
++    struct client_surface *client;
++    struct ps4_gl_drawable *gl;
++
++    TRACE( "hwnd %p, format %d\n", hwnd, format );
++
++    if ((previous = *drawable) && previous->format == format) return TRUE;
++
++    if (!(client = client_surface_create( sizeof(*client), &ps4drv_gl_client_funcs, hwnd ))) return FALSE;
++    gl = opengl_drawable_create( sizeof(*gl), &ps4drv_drawable_funcs, format, client );
++    client_surface_release( client );
++    if (!gl) return FALSE;
++    /* (a pbuffer has its back buffer only: the front one is it too) */
++    gl->base.buffer_map[0] = GL_BACK_LEFT;
++    gl->base.buffer_map[1] = GL_BACK_RIGHT;
++    gl->base.buffer_map[GL_FRONT - GL_FRONT_LEFT] = GL_BACK;
++    gl->base.buffer_map[GL_FRONT_AND_BACK - GL_FRONT_LEFT] = GL_BACK;
++
++    client_size( hwnd, &gl->width, &gl->height );
++    if (!(gl->base.surface = create_pbuffer( format, gl->width, gl->height )))
++    {
++        opengl_drawable_release( &gl->base );
++        return FALSE;
++    }
++
++    TRACE( "created %s, a %dx%d pbuffer %p\n", debugstr_opengl_drawable( &gl->base ), gl->width, gl->height, gl->base.surface );
++    if (previous) opengl_drawable_release( previous );
++    *drawable = &gl->base;
++    return TRUE;
++}
++
++static void ps4drv_init_egl_platform( struct egl_platform *platform )
++{
++    platform->type = EGL_PLATFORM_SURFACELESS_MESA;
++    platform->native_display = 0;
++    platform->force_pbuffer_formats = TRUE;
++    egl = platform;
++}
++
++static struct opengl_driver_funcs ps4drv_driver_funcs =
++{
++    .p_init_egl_platform = ps4drv_init_egl_platform,
++    .p_surface_create = ps4drv_surface_create,
++};
++
++UINT PS4DRV_OpenGLInit( UINT version, const struct opengl_funcs *opengl_funcs, const struct opengl_driver_funcs **driver_funcs )
++{
++    if (version != WINE_OPENGL_DRIVER_VERSION)
++    {
++        ERR( "version mismatch, opengl32 wants %u but driver has %u\n", version, WINE_OPENGL_DRIVER_VERSION );
++        return STATUS_INVALID_PARAMETER;
++    }
++    /* (no EGL: wineps4-lite.bin, or Mesa did not start) */
++    if (!opengl_funcs->egl_handle) return STATUS_NOT_SUPPORTED;
++    funcs = opengl_funcs;
++
++    /* the rest is win32u's own EGL driver: pixel formats, contexts, pbuffers */
++    ps4drv_driver_funcs.p_get_proc_address = (*driver_funcs)->p_get_proc_address;
++    ps4drv_driver_funcs.p_init_pixel_formats = (*driver_funcs)->p_init_pixel_formats;
++    ps4drv_driver_funcs.p_describe_pixel_format = (*driver_funcs)->p_describe_pixel_format;
++    ps4drv_driver_funcs.p_init_wgl_extensions = (*driver_funcs)->p_init_wgl_extensions;
++    ps4drv_driver_funcs.p_pbuffer_create = (*driver_funcs)->p_pbuffer_create;
++    ps4drv_driver_funcs.p_pbuffer_updated = (*driver_funcs)->p_pbuffer_updated;
++    ps4drv_driver_funcs.p_pbuffer_bind = (*driver_funcs)->p_pbuffer_bind;
++    ps4drv_driver_funcs.p_context_create = (*driver_funcs)->p_context_create;
++    ps4drv_driver_funcs.p_context_destroy = (*driver_funcs)->p_context_destroy;
++    ps4drv_driver_funcs.p_make_current = (*driver_funcs)->p_make_current;
++
++    *driver_funcs = &ps4drv_driver_funcs;
++    return STATUS_SUCCESS;
++}
++
++#else /* SONAME_LIBEGL */
++
++UINT PS4DRV_OpenGLInit( UINT version, const struct opengl_funcs *opengl_funcs, const struct opengl_driver_funcs **driver_funcs )
++{
++    return STATUS_NOT_IMPLEMENTED;
++}
++
++#endif /* SONAME_LIBEGL */
+diff --git a/dlls/wineps4.drv/ps4drv.h b/dlls/wineps4.drv/ps4drv.h
+index 138589f..55e24bb 100644
+--- a/dlls/wineps4.drv/ps4drv.h
++++ b/dlls/wineps4.drv/ps4drv.h
+@@ -46,6 +46,14 @@ extern void PS4DRV_NotifyIMEStatus( HWND hwnd, UINT status );
+ /* vulkan.c */
+ struct vulkan_driver_funcs;
+ extern UINT PS4DRV_VulkanInit( UINT version, void *vulkan_handle, const struct vulkan_driver_funcs **driver_funcs );
++extern void ps4drv_present_pixels( HWND hwnd, const void *pixels, unsigned width, unsigned height, unsigned row_bytes,
++                                   int bgra );
++
++/* opengl.c */
++struct opengl_funcs;
++struct opengl_driver_funcs;
++extern UINT PS4DRV_OpenGLInit( UINT version, const struct opengl_funcs *opengl_funcs,
++                               const struct opengl_driver_funcs **driver_funcs );
+ 
+ /* ps4drv_main.c: the desktop's socket */
+ extern BOOL ps4drv_send( const struct ps4_display_header *header, const void *data, UINT data_size );
+diff --git a/dlls/wineps4.drv/ps4drv_main.c b/dlls/wineps4.drv/ps4drv_main.c
+index 473b60b..7f52a28 100644
+--- a/dlls/wineps4.drv/ps4drv_main.c
++++ b/dlls/wineps4.drv/ps4drv_main.c
+@@ -157,6 +157,7 @@ static const struct user_driver_funcs ps4drv_funcs =
+     .pDestroyCursorIcon = PS4DRV_DestroyCursorIcon,
+     .pDestroyWindow = PS4DRV_DestroyWindow,
+     .pNotifyIMEStatus = PS4DRV_NotifyIMEStatus,
++    .pOpenGLInit = PS4DRV_OpenGLInit,
+     .pSetCursor = PS4DRV_SetCursor,
+     .pSetIMECompositionRect = PS4DRV_SetIMECompositionRect,
+     .pSetWindowText = PS4DRV_SetWindowText,
+diff --git a/dlls/wineps4.drv/vulkan.c b/dlls/wineps4.drv/vulkan.c
+index daaf41c..c1da48c 100644
+--- a/dlls/wineps4.drv/vulkan.c
++++ b/dlls/wineps4.drv/vulkan.c
+@@ -94,11 +94,8 @@ static const struct client_surface_funcs ps4drv_client_surface_funcs =
+ static void present_frame( unsigned long long host, const void *pixels, unsigned width, unsigned height,
+                            unsigned row_bytes, int bgra )
+ {
+-    struct ps4_display_header msg = { .type = PS4_DISPLAY_PIXELS };
+     struct ps4_client_surface *surface;
+-    RECT window, client;
+-    HWND hwnd = 0, top;
+-    UINT dpi;
++    HWND hwnd = 0;
+ 
+     pthread_mutex_lock( &surfaces_lock );
+     LIST_FOR_EACH_ENTRY( surface, &surfaces, struct ps4_client_surface, entry )
+@@ -108,7 +105,19 @@ static void present_frame( unsigned long long host, const void *pixels, unsigned
+             break;
+         }
+     pthread_mutex_unlock( &surfaces_lock );
+-    if (!hwnd || !(top = NtUserGetAncestor( hwnd, GA_ROOT ))) return;
++    if (hwnd) ps4drv_present_pixels( hwnd, pixels, width, height, row_bytes, bgra );
++}
++
++/* A frame for a window's client area (Vulkan's above, OpenGL's: opengl.c), sent to the desktop as pixels of the
++ * top-level window it is in; rows top-down, row_bytes apart */
++void ps4drv_present_pixels( HWND hwnd, const void *pixels, unsigned width, unsigned height, unsigned row_bytes, int bgra )
++{
++    struct ps4_display_header msg = { .type = PS4_DISPLAY_PIXELS };
++    RECT window, client;
++    HWND top;
++    UINT dpi;
++
++    if (!(top = NtUserGetAncestor( hwnd, GA_ROOT ))) return;
+ 
+     /* where its client area is in the top-level window's surface (its whole window: wineps4.drv's surfaces are) */
+     dpi = NtUserGetDpiForWindow( hwnd );
 -- 
 2.53.0
 

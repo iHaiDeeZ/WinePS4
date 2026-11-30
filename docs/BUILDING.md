@@ -34,6 +34,12 @@ Everything runs in WSL (Ubuntu), with this repository at `~/wineps4` and ps4-kit
 4. **The PS4's libraries** in `~/wineps4-build`: FreeType 2.13.3, static, in `freetype/` (built with ps4-kit's
    toolchain), and FFmpeg's image decoders in `ffmpeg-img/` (`scripts/build-ffmpeg-img.sh`).
 
+   **Mesa with OpenGL** (v00.74 on): RADV and EGL + desktop OpenGL on Zink, static, in `build/mesa-gl`
+   (`scripts/build-mesa-gl.sh`). Its source is a worktree of ps4-kit's Mesa on a branch of its own: the kit's
+   `ps4-kit` branch, the Zink commits of OrbisWeb's `wisp-egl` branch, and one commit with OrbisWeb's static EGL
+   changes (`git -C ~/ps4kit-build/src/mesa worktree add -b wineps4-gl ~/wineps4-build/src/mesa-gl ps4-kit`, then
+   `git cherry-pick ps4-kit..wisp-egl` and that commit). `wineps4.bin` links it in place of the kit's Mesa build.
+
 5. **DXVK 3.1.1**: its release from [github.com/doitsujin/dxvk](https://github.com/doitsujin/dxvk/releases),
    unpacked to `~/wineps4-build/dxvk-3.1.1`.
 

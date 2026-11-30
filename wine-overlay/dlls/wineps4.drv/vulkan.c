@@ -94,11 +94,8 @@ static const struct client_surface_funcs ps4drv_client_surface_funcs =
 static void present_frame( unsigned long long host, const void *pixels, unsigned width, unsigned height,
                            unsigned row_bytes, int bgra )
 {
-    struct ps4_display_header msg = { .type = PS4_DISPLAY_PIXELS };
     struct ps4_client_surface *surface;
-    RECT window, client;
-    HWND hwnd = 0, top;
-    UINT dpi;
+    HWND hwnd = 0;
 
     pthread_mutex_lock( &surfaces_lock );
     LIST_FOR_EACH_ENTRY( surface, &surfaces, struct ps4_client_surface, entry )
@@ -108,7 +105,19 @@ static void present_frame( unsigned long long host, const void *pixels, unsigned
             break;
         }
     pthread_mutex_unlock( &surfaces_lock );
-    if (!hwnd || !(top = NtUserGetAncestor( hwnd, GA_ROOT ))) return;
+    if (hwnd) ps4drv_present_pixels( hwnd, pixels, width, height, row_bytes, bgra );
+}
+
+/* A frame for a window's client area (Vulkan's above, OpenGL's: opengl.c), sent to the desktop as pixels of the
+ * top-level window it is in; rows top-down, row_bytes apart */
+void ps4drv_present_pixels( HWND hwnd, const void *pixels, unsigned width, unsigned height, unsigned row_bytes, int bgra )
+{
+    struct ps4_display_header msg = { .type = PS4_DISPLAY_PIXELS };
+    RECT window, client;
+    HWND top;
+    UINT dpi;
+
+    if (!(top = NtUserGetAncestor( hwnd, GA_ROOT ))) return;
 
     /* where its client area is in the top-level window's surface (its whole window: wineps4.drv's surfaces are) */
     dpi = NtUserGetDpiForWindow( hwnd );

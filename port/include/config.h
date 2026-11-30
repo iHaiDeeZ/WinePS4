@@ -57,6 +57,9 @@
 #define SONAME_LIBFREETYPE "libfreetype.so.6"
 /* Vulkan too: RADV and ps4-kit's window system, linked into the app (ps4_unixlibs.c's libvulkan.so.1) */
 #define SONAME_LIBVULKAN "libvulkan.so.1"
+/* and OpenGL: Mesa's EGL on Zink (ps4_unixlibs.c's libEGL.so.1, v00.74); wineps4-lite.bin has no table entry for it,
+ * so its processes have no OpenGL */
+#define SONAME_LIBEGL "libEGL.so.1"
 
 #define PACKAGE_BUGREPORT "wine-devel@winehq.org"
 #define PACKAGE_NAME "Wine"

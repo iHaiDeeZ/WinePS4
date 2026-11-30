@@ -1514,9 +1514,17 @@ static void gpu_environment( void )
 {
     const char *dxvk = getenv( "WINEPS4_DXVK" );
 
+    const char *gl_log = getenv( "WINEPS4_VULKAN_LOG" );
+
     mkdir( DATA_DIR "/shadercache", 0777 );
     setenv( "MESA_SHADER_CACHE_DIR", DATA_DIR "/shadercache", 0 );
     if (dxvk && !strcmp( dxvk, "0" )) setenv( "WINEDLLOVERRIDES", "d3d8,d3d9,d3d10core,d3d11,dxgi=b", 0 );
+    /* OpenGL (v00.74, wineps4.drv's opengl.c): Mesa's surfaceless EGL on Zink, which runs on RADV without a DRM
+     * device through Kopper (OrbisWeb's Mesa patch); EGL says how its start went (Settings > Diagnostics >
+     * Vulkan log: debug lines, else warnings) and Zink when its guards catch a freed buffer */
+    setenv( "MESA_LOADER_DRIVER_OVERRIDE", "zink", 0 );
+    setenv( "EGL_LOG_LEVEL", gl_log && !strcmp( gl_log, "0" ) ? "warning" : "info", 0 );
+    setenv( "WISP_ZINK_LOG", gl_log && !strcmp( gl_log, "0" ) ? "0" : "1", 0 );
 }
 
 /* Chromium's browsers (Steam's web helper among them) are told of the app's free memory less 1 GiB

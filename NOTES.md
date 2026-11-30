@@ -917,3 +917,31 @@ v00.73:
   most of Wine's memory ends (its launcher starts it again), once in 30 s.
 - To check: the end lines' two figures (lost or cut in pieces); the give-back lines; no "bus connected" after the
   first; Steam surviving a game's end.
+
+## OpenGL (v00.74, 2026-12-01)
+
+User: "Yes, start OpenGL" (after Worms Ultimate Mayhem's GLUT launcher said "invalid handle").
+- Wine 11's win32u has an EGL driver of its own (dlls/win32u/opengl.c: pixel formats from EGL configs, contexts,
+  pbuffers, framebuffer emulation); a display driver gives it a platform and window surfaces (winewayland's way).
+  Its own fallback renders windows into FBOs that are never shown.
+- Mesa: ~/wineps4-build/src/mesa-gl, branch wineps4-gl = the kit's ps4-kit (4f1149a: tessellation, flight recorder)
+  + OrbisWeb's six Zink commits (Etterna/OpenCE Halo: Zink's Vulkan entry zink_ps4_vk_get_instance_proc_addr, a
+  headless kopper surface, glthread cores, the tc fence-lock leak) + 26770d8 (OrbisWeb's uncommitted wisp-egl
+  changes: surfaceless EGL falls back to Zink when there is no DRM device, static EGL and Gallium DRI, one RADV
+  device per process, submitDone owed after the last submission, Zink use-after-free guards, Mesa thread stacks).
+  scripts/build-mesa-gl.sh: -Dopengl=true -Degl=enabled -Dgallium-drivers=zink -Dvulkan-drivers=amd, static.
+- wineps4.bin links that build's RADV + EGL/GL (as OrbisWeb's GPU web process: whole archives, libvulkan_util plain)
+  in place of the kit's Mesa: 55.0 MB in memory (was 44.2). wineps4-lite.bin has neither (no table entry for
+  libEGL.so.1: its processes have no OpenGL).
+- port/include/config.h SONAME_LIBEGL "libEGL.so.1"; ps4_unixlibs.c gives eglGetProcAddress and eglQueryString (the
+  rest through eglGetProcAddress); port/ps4_gl.c: zink_ps4_vk_get_instance_proc_addr (the kit's RADV), a
+  kmsro_drm_screen_create stub, the _ZTH23_mesa_glapi_tls_Context stub. Programs get MESA_LOADER_DRIVER_OVERRIDE=zink,
+  EGL_LOG_LEVEL=info and WISP_ZINK_LOG=1 (warning and 0 with Settings > Diagnostics > Vulkan log off).
+- Wine 3de53b8: dlls/wineps4.drv/opengl.c: EGL_PLATFORM_SURFACELESS_MESA with force_pbuffer_formats; a window's
+  drawable is an EGL pbuffer of its client area (made again on GL_FLUSH_UPDATED when the size changed, re-made
+  current), front buffer mapped to the back; SwapBuffers reads the default framebuffer back (GL_BGRA, the program's
+  read FBO, pack buffer and pack state saved and put back), turns it upright and sends it as the window's pixels
+  (vulkan.c's present code, now ps4drv_present_pixels); a swap interval paces it to 60 a second. The rest is
+  win32u's EGL driver.
+- To check: the EGL lines in wine.log (EGL_LOG_LEVEL=info: the display, "zink"), a GLUT program's window, frames a
+  second; wined3d (Direct3D through OpenGL, DXVK off) now has a GL too.

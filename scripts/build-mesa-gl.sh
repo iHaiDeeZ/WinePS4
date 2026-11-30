@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+# WinePS4: Mesa with OpenGL for Windows programs - EGL (surfaceless) + desktop OpenGL on Zink on the kit's RADV,
+# all static. Run in WSL.
+#
+#   scripts/build-mesa-gl.sh [setup]
+#
+# Source: ~/wineps4-build/src/mesa-gl, a worktree of the kit's Mesa (~/ps4kit-build/src/mesa) on branch
+# wineps4-gl: the kit's ps4-kit branch (RADV with every PS4 fix, tessellation included), OrbisWeb's Zink commits
+# (from Etterna and the OpenCE Halo port: Zink's Vulkan entry, a headless kopper surface, glthread cores, the tc
+# fence-lock leak) and OrbisWeb's static EGL changes (surfaceless EGL probes Zink when the PS4 has no DRM device,
+# one RADV device per process, Zink's use-after-free guards, Mesa's threads' stacks).
+#   git -C ~/ps4kit-build/src/mesa worktree add -b wineps4-gl ~/wineps4-build/src/mesa-gl ps4-kit
+#   (then the commits of OrbisWeb's wisp-egl branch and its uncommitted changes, see NOTES.md v00.74)
+# Output: ~/wineps4-build/build/mesa-gl. app/CMakeLists.txt links its RADV and GL libraries into wineps4.bin in
+# place of the kit's Mesa build (two RADVs would collide); wineps4-lite.bin has no Mesa at all.
+set -euo pipefail
+source "$HOME/ps4-kit/toolchain/env.sh"
+SRC="$HOME/wineps4-build/src/mesa-gl"
+B="$HOME/wineps4-build/build/mesa-gl"
+CROSS="$PSB/mesa-ps4-cross.ini"
+export PATH="$PSB/host-tools/bin:$PSB/mesa-venv/bin:$PATH"
+[ -d "$SRC" ] || { echo "no $SRC (see the top of this script)" >&2; exit 1; }
+
+BUILD_ID="$(git -C "$SRC" rev-parse HEAD | sha1sum | cut -c1-40)"
+[ "${1:-}" = setup ] && rm -rf "$B"
+mkdir -p "$(dirname "$B")"
+if [ ! -f "$B/build.ninja" ]; then
+    meson setup "$B" "$SRC" -Dbuildtype=release -Db_ndebug=true -Ddefault_library=static -Dvulkan-drivers=amd \
+        -Dgallium-drivers=zink -Dplatforms= -Dllvm=disabled -Damd-use-llvm=false -Dopengl=true -Dgles1=disabled \
+        -Dgles2=enabled -Dglx=disabled -Degl=enabled -Dgbm=disabled -Dglvnd=disabled -Dzstd=disabled \
+        -Dexpat=disabled -Dxmlconfig=disabled -Dvalgrind=disabled -Dlibunwind=disabled -Dlmsensors=disabled \
+        -Dbuild-tests=false -Dshader-cache=enabled -Dvulkan-layers= -Dtools= -Dvideo-codecs= \
+        -Dspirv-tools=disabled -Dperfetto=false -Dselinux=false -Dgallium-va=disabled -Dgallium-rusticl=false \
+        -Dgallium-extra-hud=false -Dps4-gl=false -Dradv-build-id="$BUILD_ID" --cross-file="$CROSS" \
+        > "$B.setup.log" 2>&1 || { tail -40 "$B.setup.log"; exit 1; }
+else
+    meson configure "$B" -Dradv-build-id="$BUILD_ID" > /dev/null
+fi
+
+ninja -C "$B" -t targets all 2>/dev/null | cut -d: -f1 | grep '\.a$' | sort > "$B/.targets"
+grep -v -e '/tests\?/' -e 'gtest' "$B/.targets" > "$B/.libs"
+ninja -C "$B" -j"${JOBS:-12}" $(cat "$B/.libs") > "$B.build.log" 2>&1 || { grep -E "error|FAILED" "$B.build.log" | head -30; exit 1; }
+echo "mesa-gl: $(git -C "$SRC" log --oneline ps4-kit..HEAD | wc -l) commits on the kit's Mesa, $(wc -l < "$B/.libs") libraries in $B"

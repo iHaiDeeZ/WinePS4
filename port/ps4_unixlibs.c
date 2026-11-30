@@ -96,6 +96,19 @@ static const struct ps4_symbol vulkan_symbols[] =
     { "vkGetDeviceProcAddr", (void *)ps4_vkGetDeviceProcAddr },
     { NULL, NULL }
 };
+
+/* libEGL.so.1, what win32u's opengl.c loads OpenGL from (v00.74): Mesa's EGL on Zink, linked into the app. win32u
+ * looks up these two and everything else, the GL functions too, through eglGetProcAddress
+ * (EGL_KHR_client_get_all_proc_addresses) */
+extern void *eglGetProcAddress( const char *name );
+extern const char *eglQueryString( void *display, int name );
+
+static const struct ps4_symbol egl_symbols[] =
+{
+    { "eglGetProcAddress", (void *)eglGetProcAddress },
+    { "eglQueryString", (void *)eglQueryString },
+    { NULL, NULL }
+};
 #endif
 
 #define FT(f) { #f, (void *)f }
@@ -137,6 +150,7 @@ const struct ps4_unixlib ps4_unixlibs[] =
     { "libfreetype.so.6", freetype_symbols },
 #ifndef WINEPS4_LITE
     { "libvulkan.so.1", vulkan_symbols },
+    { "libEGL.so.1", egl_symbols },
 #endif
     { NULL, NULL }
 };
