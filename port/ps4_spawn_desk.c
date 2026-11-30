@@ -790,10 +790,63 @@ static void guard_holders( struct ps4_line *l )
     if (n) ps4_line_str( l, ")" );
 }
 
+/* Direct memory too, once a second (v00.72): programs' Windows memory comes from it in 64 MiB chunks, and a
+ * chunk is refused once all of it free is under the app's 256 MiB plus one; the program's allocation then
+ * fails (Steam: "OUT OF MEMORY! attempted allocation size: 1035871", its fatal assert, and its service and web
+ * helper with it, 75 s after Iron Snout closed). Under GUARD_DIRECT_LOW the web helper holding the most
+ * (Wine's memory, by its last figures) ends, once in GUARD_PAUSE seconds: its launcher starts it again. */
+#define GUARD_DIRECT_LOW ((256ull + 256) << 20)
+extern unsigned long long ps4_vm_direct_total_free( void );
+
+static void direct_guard( time_t *last_end )
+{
+    const unsigned long long free_all = ps4_vm_direct_total_free();
+    uint64_t most = 0;
+    char name[40] = "";
+    struct ps4_line l;
+    struct timespec now;
+    int i, victim = -1;
+
+    if (free_all >= GUARD_DIRECT_LOW) return;
+    clock_gettime( CLOCK_MONOTONIC, &now );
+    if (*last_end && now.tv_sec - *last_end < GUARD_PAUSE) return;
+    pthread_mutex_lock( &locals_lock );
+    for (i = 0; i < local_count; i++)
+    {
+        if (locals[i].local_id < 0 || !ps4_is_web_helper( locals[i].image ) || locals[i].stats.memory < most) continue;
+        most = locals[i].stats.memory;
+        victim = locals[i].pid;
+        snprintf( name, sizeof(name), "%s", image_name( locals[i].image ) );
+    }
+    pthread_mutex_unlock( &locals_lock );
+    *last_end = now.tv_sec;
+    l.len = 0;
+    ps4_line_str( &l, "wineps4: memory guard: " );
+    ps4_line_num( &l, (long long)(free_all >> 20) );
+    ps4_line_str( &l, " MiB of the app's direct memory free" );
+    if (victim < 0)
+    {
+        ps4_line_str( &l, ", and no web helper to end: programs' next allocations may fail" );
+        guard_log( &l );
+        return;
+    }
+    ps4_local_kill( victim );
+    ps4_line_str( &l, ": " );
+    ps4_line_str( &l, name );
+    ps4_line_str( &l, " (process " );
+    ps4_line_num( &l, victim );
+    ps4_line_str( &l, ", " );
+    ps4_line_num( &l, (long long)(most >> 20) );
+    ps4_line_str( &l, " MiB of Wine's memory) ended, its launcher starts it again" );
+    guard_log( &l );
+    ps4_shell_notice( "Memory for programs was nearly used up: the launcher's window was restarted to free it" );
+}
+
 static void *memory_guard( void *arg )
 {
     const struct timespec tick = { 0, 250000000 };
     time_t last_end = 0;
+    unsigned int direct_tick = 0;
     int warned = 0;
     sigset_t set;
 
@@ -811,6 +864,7 @@ static void *memory_guard( void *arg )
         struct timespec now;
 
         nanosleep( &tick, NULL );
+        if (!(++direct_tick % 4)) direct_guard( &last_end );
         if (sceKernelAvailableFlexibleMemorySize( &free_size )) continue;
         if (free_size >= GUARD_WARN)
         {

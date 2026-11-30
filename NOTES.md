@@ -880,3 +880,40 @@ v00.72:
 - Not changed, needs a log: LEGO Batman 2 (#12): its main thread spins in LEGOBatman2.exe+0x3E5293 while a thread
   made suspended around xaudio2's start (wait_suspend) never ran; the critical section messages are its idle job
   pool. Needs a run with WINEDEBUG=+seh,+loaddll,+server.
+
+## v00.72's run: Steam out of memory, the controller bus reconnecting, no OpenGL (v00.73, 2026-12-01)
+
+v00.72 RAN on .90 (logs/v00.72, v00.72b and Steam's logs in steam/; env.txt still had WINEDEBUG=+seh,+loaddll,+process
+from 2026-11-01: wine.log 94 MB). User: "why did Steam close by itself", "why I get invalid handle".
+- Steam closed: its console_log says "OUT OF MEMORY! attempted allocation size: 1035871 ... Fatal assert" 75 s
+  after Iron Snout closed (steam.exe exit 1 at 1607 s, its service and web helper with it). wine.log: "direct
+  memory used up (304 MiB left, 256 MiB kept for the app)" 17 times just before. The figure is
+  sceKernelAvailableDirectMemorySize's: the LARGEST FREE RUN, not all that is free. It fell from 3376 MiB (desktop
+  and explorer, at 20 s) to 2112 MiB with the same two running after Steam died: 1264 MiB less, in 64 MiB steps
+  (the early processes 512, Iron Snout 320, Steam's 432); unknown yet whether lost (allocated and unmapped as a
+  process ended) or only cut in pieces by a long-lived process's chunk. Steam itself takes ~1.6-2 GiB of it (as in
+  v00.66-v00.70), Iron Snout ~730 MiB at its peak.
+- "Invalid handle": Worms Ultimate Mayhem's Launcher.exe (AppID 70600) is a GLUT (OpenGL) program and WinePS4 has
+  no OpenGL driver: Wine's wgl sets ERROR_INVALID_HANDLE when a DC has no GL driver; it exited with 1 in 4 s.
+  Steam's own wined3d says "Failed to find a suitable pixel format". OpenGL would need a GL driver in wineps4.drv
+  (Mesa's Zink over RADV, as OrbisWeb's WebGL does with EGL).
+- The controller bus: "process 900's bus connected / left" every second, 2514 times: gamepad.cpp set O_NONBLOCK on
+  the socket for the desktop's writes, and its reader thread's read then failed at once (EAGAIN), so the desktop
+  dropped the bus; each time winebus removed and made the controllers again ("Failed to create child PDO,
+  status 0xc0000035"). Steam still saw a controller (controller.txt "Opted-in Controller Mask ... 1000").
+
+v00.73:
+- gamepad.cpp writes with FreeBSD's MSG_DONTWAIT (0x80; OpenOrbis' MSG_DONTWAIT is Linux's 0x40 = FreeBSD's
+  MSG_WAITALL) and leaves the socket blocking for its reader.
+- ps4_vm_direct_total_free (port/ps4_wine_vm.c): all the app's free direct memory, from sceKernelDirectMemoryQuery
+  (FIND_NEXT) over its allocations. A chunk is taken when a 64 MiB run is free and all that's free is over the
+  chunk and the 256 MiB the app keeps (before: the largest run had to be). The Performance log and Task Manager show
+  all of it free, the log the largest run too; each process's end says both ("direct memory N MiB free, the largest
+  run M MiB").
+- ps4_vm_give_back: as a program process ends (ps4_wine_exit, ps4_process_exit_now), the direct memory it holds and
+  maps no more (pages Wine gave back, its last chunk's rest) is released (sceKernelReleaseDirectMemory per run):
+  "wineps4 vm: process N gives back X MiB ..." (or that the kernel refused part).
+- The memory guard watches direct memory too (once a second): under 512 MiB free in all, the web helper with the
+  most of Wine's memory ends (its launcher starts it again), once in 30 s.
+- To check: the end lines' two figures (lost or cut in pieces); the give-back lines; no "bus connected" after the
+  first; Steam surviving a game's end.

@@ -54,7 +54,40 @@ int32_t sceKernelAvailableDirectMemorySize( off_t start, off_t end, size_t align
                                             size_t *size_out );
 int32_t sceKernelMapDirectMemory( void **addr, size_t len, int32_t prot, int32_t flags, off_t phys,
                                   size_t align );
+int32_t sceKernelReleaseDirectMemory( off_t start, size_t len );
+int32_t sceKernelDirectMemoryQuery( off_t offset, int32_t flags, void *info, size_t size );
 void *__real_mmap( void *addr, size_t len, int prot, int flags, int fd, off_t offset );
+
+/* All of the app's free direct memory. sceKernelAvailableDirectMemorySize says only the largest free run:
+ * v00.72's figures fell by 1.2 GiB over a session with the same programs running, and a program's next
+ * chunk was refused at "304 MiB left" with more free elsewhere. The allocations, one by one
+ * (sceKernelDirectMemoryQuery with FIND_NEXT: shadPS4's OrbisQueryInfo), from the app's total. */
+struct dmem_query_info
+{
+    off_t start, end;
+    int32_t type;
+};
+
+unsigned long long ps4_vm_direct_total_free( void )
+{
+    const off_t total = (off_t)sceKernelGetDirectMemorySize();
+    unsigned long long used = 0;
+    struct dmem_query_info q;
+    off_t at = 0;
+    int n = 0;
+
+    while (at < total && n++ < 65536)
+    {
+        memset( &q, 0, sizeof(q) );
+        if (sceKernelDirectMemoryQuery( at, 1 /* FIND_NEXT */, &q, sizeof(q) )) break;  /* (none at or after it) */
+        if (q.end <= at || q.end <= q.start) break;
+        if (q.start < at) q.start = at;
+        if (q.end > total) q.end = total;
+        used += (unsigned long long)(q.end - q.start);
+        at = q.end;
+    }
+    return used < (unsigned long long)total ? (unsigned long long)total - used : 0;
+}
 
 #define HOST_PAGE    0x4000
 #define PAGE_SHIFT   14
@@ -171,11 +204,14 @@ static int new_chunk( void )
     size_t size = 0;
 
     if (chunk_count == MAX_CHUNKS) return 0;
+    /* a chunk needs a free run of its size, and the app keeps direct_reserve free in all (v00.72 asked the
+     * largest run for both: once the app's memory was cut in pieces, chunks were refused with more free) */
     if (sceKernelAvailableDirectMemorySize( 0, sceKernelGetDirectMemorySize(), HOST_PAGE, &start, &size ) ||
-        size < (size_t)CHUNK_PAGES * HOST_PAGE + direct_reserve)
+        size < (size_t)CHUNK_PAGES * HOST_PAGE ||
+        ps4_vm_direct_total_free() < (size_t)CHUNK_PAGES * HOST_PAGE + direct_reserve)
     {
-        fprintf( stderr, "wineps4 vm: direct memory used up (%zu MiB left, %zu MiB kept for the app)\n",
-                 size >> 20, direct_reserve >> 20 );
+        fprintf( stderr, "wineps4 vm: direct memory used up (%llu MiB free in all, the largest run %zu MiB; %zu MiB kept "
+                 "for the app)\n", ps4_vm_direct_total_free() >> 20, size >> 20, direct_reserve >> 20 );
         return 0;
     }
     if (sceKernelAllocateDirectMemory( 0, sceKernelGetDirectMemorySize(), (size_t)CHUNK_PAGES * HOST_PAGE,
@@ -574,6 +610,46 @@ void ps4_vm_set_memory_margin( unsigned long long margin )
     memory_margin = margin;
 }
 
+static int page_order( const void *a, const void *b )
+{
+    const uint32_t x = *(const uint32_t *)a, y = *(const uint32_t *)b;
+    return x < y ? -1 : x > y;
+}
+
+/* As a program process ends: the direct memory it took and maps no more (the pages Wine gave back, the rest
+ * of its last chunk) back to the app. The PS4 is expected to take a process's mapped direct memory back
+ * when it ends; what is allocated and not mapped then may stay the app's (v00.72's 27-minute session
+ * ended with 1.2 GiB less free than it started with, the same programs running). Bytes given back; how
+ * many releases the kernel refused in *refused. No allocation, no stdio: the caller is ending. */
+unsigned long long ps4_vm_give_back( unsigned int *refused )
+{
+    unsigned long long pages = 0;
+    unsigned int i, n;
+
+    *refused = 0;
+    if (!chunk_count || pthread_mutex_trylock( &vm_lock )) return 0;
+    qsort( free_pages, free_count, sizeof(free_pages[0]), page_order );
+    for (i = 0; i < free_count; i += n)
+    {
+        const uint32_t first = free_pages[i];
+
+        for (n = 1; i + n < free_count && free_pages[i + n] == first + n && (first + n) % CHUNK_PAGES; n++) ;
+        if (sceKernelReleaseDirectMemory( direct_phys( first ), (size_t)n * HOST_PAGE )) (*refused)++;
+        else pages += n;
+    }
+    free_count = 0;
+    if (chunk_used < CHUNK_PAGES)
+    {
+        n = CHUNK_PAGES - chunk_used;
+        if (sceKernelReleaseDirectMemory( direct_phys( (chunk_count - 1) * CHUNK_PAGES + chunk_used ), (size_t)n * HOST_PAGE ))
+            (*refused)++;
+        else pages += n;
+        chunk_used = CHUNK_PAGES;  /* (none handed out of it any more) */
+    }
+    pthread_mutex_unlock( &vm_lock );
+    return pages * HOST_PAGE;
+}
+
 /* the largest free run of the app's direct memory, less what's kept for the app: for the desktop's choice
  * of where a new process runs (port/ps4_spawn_desk.c) */
 unsigned long long ps4_vm_direct_free( void )
@@ -767,7 +843,6 @@ static int vm_madvise( void *addr, size_t len, int advice )
 
 extern int ps4_pid_local( int pid );  /* (port/ps4_spawn_desk.c) */
 int32_t sceKernelEnableDmemAliasing( void );
-int32_t sceKernelReleaseDirectMemory( off_t start, size_t len );
 
 static volatile uint64_t *section_probe;  /* the desktop: the token, then what a local process wrote back */
 static int sections_mappable;             /* a local process: it read the token */

@@ -53,8 +53,13 @@ ps4_pad_message message_of(int index, const PadState &s) {
 
 // (lock held) one message to a bus; a bus that can't take it (stands, or a part of a message would be
 // left in its socket) is dropped: it connects again, and gets every controller then
+// (FreeBSD's MSG_DONTWAIT, this write only: OpenOrbis' header has Linux's 0x40, FreeBSD's MSG_WAITALL. v00.72 set
+// O_NONBLOCK on the socket instead, which made its reader's read fail at once too: the bus was dropped and
+// connected again every second, 2514 times in a session, its controllers removed and made again each time)
+constexpr int BSD_MSG_DONTWAIT = 0x80;
+
 bool send_to(int fd, const ps4_pad_message &m) {
-    const ssize_t sent = send(fd, &m, sizeof(m), 0);
+    const ssize_t sent = send(fd, &m, sizeof(m), BSD_MSG_DONTWAIT);
     return sent == static_cast<ssize_t>(sizeof(m));
 }
 
@@ -87,9 +92,7 @@ void *client_thread(void *arg) {
             pid = m.value;
             std::fprintf(stderr, "shell: controllers: process %d's bus connected\n", pid);
             std::lock_guard guard(lock);
-            const int flags = fcntl(fd, F_GETFL);
-            fcntl(fd, F_SETFL, flags | O_NONBLOCK);  // (the desktop's loop never waits for a program)
-            clients.push_back(fd);
+            clients.push_back(fd);  // (written without waiting: send_to; this thread's reads wait)
             for (int i = 0; i < PS4_PAD_COUNT; i++)
                 if (states[i].connected && !send_to(fd, message_of(i, states[i]))) {
                     drop(fd);

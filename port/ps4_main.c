@@ -624,14 +624,25 @@ static void process_gone( int pid, int code )
     else ps4_shell_program_exited( pid, code );
 }
 
-/* a local process has ended, with its exit code (-1: it ended without telling one) */
+/* a local process has ended, with its exit code (-1: it ended without telling one); with the app's direct memory
+ * free then, in all and its largest run (v00.72's session: whether what programs leave is lost or only cut
+ * in pieces) */
+extern unsigned long long ps4_vm_direct_total_free( void );
+int32_t sceKernelAvailableDirectMemorySize( off_t start, off_t end, size_t align, off_t *start_out, size_t *size_out );
+size_t sceKernelGetDirectMemorySize( void );
+
 void ps4_process_ended( int pid, int code )
 {
-    char name[32], what[48] = "";
+    char name[32], what[48] = "", memory[96] = "";
+    size_t run = 0;
+    off_t at = 0;
 
     if (ps4_child_name( pid, name, sizeof(name) ) && name[0]) snprintf( what, sizeof(what), " (%s)", name );
-    if (code == -1) logf_( "wineps4: process %d%s ended (no exit code)\n", pid, what );
-    else logf_( "wineps4: process %d%s ended (exit code %d)\n", pid, what, code );
+    if (!sceKernelAvailableDirectMemorySize( 0, sceKernelGetDirectMemorySize(), 0x4000, &at, &run ))
+        snprintf( memory, sizeof(memory), "; direct memory %llu MiB free, the largest run %zu MiB",
+                  ps4_vm_direct_total_free() >> 20, run >> 20 );
+    if (code == -1) logf_( "wineps4: process %d%s ended (no exit code)%s\n", pid, what, memory );
+    else logf_( "wineps4: process %d%s ended (exit code %d)%s\n", pid, what, code, memory );
     process_gone( pid, code );
 }
 

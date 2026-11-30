@@ -293,9 +293,27 @@ static void tell_exit( int status )
     if (ps4_control_fd >= 0) raw_syscall3( 4 /* SYS_write */, ps4_control_fd, (long)&msg, sizeof(msg) );
 }
 
+/* a program process's direct memory it no longer maps, back to the app as it ends (port/ps4_wine_vm.c), and a
+ * line saying how much: snprintf on the stack and one write, nothing that locks */
+extern unsigned long long ps4_vm_give_back( unsigned int *refused );
+
+static void give_back_memory( void )
+{
+    unsigned int refused = 0;
+    const unsigned long long bytes = ps4_vm_give_back( &refused );
+    char line[160];
+    int len;
+
+    if (!bytes && !refused) return;
+    len = snprintf( line, sizeof(line), "wineps4 vm: process %d gives back %llu MiB of direct memory it no longer maps%s\n",
+                    (int)getpid(), bytes >> 20, refused ? " (the kernel refused part of it)" : "" );
+    if (len > 0) raw_syscall3( 4 /* SYS_write */, 2, (long)line, len < (int)sizeof(line) ? len : (int)sizeof(line) - 1 );
+}
+
 /* ends this process now, with no flush and no lock (a program process only) */
 void ps4_process_exit_now( int status )
 {
+    give_back_memory();
     tell_exit( status );
     for (;;) raw_syscall3( 1 /* SYS_exit */, status, 0, 0 );
 }
@@ -306,6 +324,7 @@ void ps4_wine_exit( int status )
     if (ps4_program_process)
     {
         fflush( NULL );
+        give_back_memory();
         tell_exit( status );
         for (;;) raw_syscall3( 1 /* SYS_exit */, status, 0, 0 );
     }

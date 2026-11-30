@@ -58,6 +58,7 @@ int32_t sceKernelAvailableFlexibleMemorySize(size_t *size);
 int32_t sceKernelIsNeoMode(void);
 int ps4_memory_census(uint64_t *flexible, uint64_t *shared);  // (port/ps4_kstate.c)
 unsigned long long ps4_sections_direct(unsigned long long *bytes);  // (port/ps4_wine_vm.c)
+unsigned long long ps4_vm_direct_total_free(void);                  // (port/ps4_wine_vm.c: all of it, not its largest run)
 }
 
 using namespace ps4ui;
@@ -1703,7 +1704,7 @@ std::vector<ProcessView> process_views;
 std::map<int, double> last_cpu;  // pid: CPU seconds at the last look
 double processes_when = -10, desktop_cpu = 0;
 float desktop_cpu_percent = 0, cpu_history[60] = {}, memory_history[60] = {};
-unsigned long long memory_total = 0, memory_free = 0;
+unsigned long long memory_total = 0, memory_free = 0, memory_run = 0;  // (memory_run: the largest free run)
 constexpr int APP_CORES = 7;
 
 double process_cpu_seconds() {
@@ -1754,7 +1755,8 @@ void refresh_processes(bool force = false) {
     off_t start = 0;
     size_t free_size = 0;
     if (sceKernelAvailableDirectMemorySize(0, static_cast<off_t>(memory_total), 0x4000, &start, &free_size) == 0)
-        memory_free = free_size;
+        memory_run = free_size;
+    memory_free = ps4_vm_direct_total_free();  // (all of it: the largest run alone shrank as memory got cut in pieces)
     std::memmove(cpu_history, cpu_history + 1, sizeof(cpu_history) - sizeof(cpu_history[0]));
     std::memmove(memory_history, memory_history + 1, sizeof(memory_history) - sizeof(memory_history[0]));
     cpu_history[59] = std::min(total, 100.f);
@@ -1802,6 +1804,9 @@ void perf_tick(double t) {
         std::snprintf(text, sizeof text, " of the app's 7 cores; the desktop drew %d frames (%d quick), %.1f ms each, the longest "
                       "%.0f ms; direct memory %llu MiB free", perf.frames, perf.quick, perf.frames ? perf.drawing * 1000 / perf.frames : 0.0,
                       perf.longest * 1000, memory_free >> 20);
+        line += text;
+        // (its largest free run: what a 64 MiB chunk or a new process's heap needs; the figure until v00.72)
+        std::snprintf(text, sizeof text, " (the largest run %llu MiB)", memory_run >> 20);
         line += text;
         unsigned long long section_bytes = 0;
         if (const unsigned long long sections = ps4_sections_direct(&section_bytes)) {
