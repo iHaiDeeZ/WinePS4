@@ -86,6 +86,8 @@ PKG="$(NO_RIGHT_SPRX=1 SFO_ATTRIBUTE=0x800002 bash "$PS4_KIT/scripts/make-pkg.sh
 mkdir -p "$ROOT/out"
 NAME="WinePS4-v$VERSION.pkg"
 cp "$PKG" "$ROOT/out/$NAME"
+# (the copy onto the Windows drive can fail partway with ENOMEM under WSL: v00.73's first was 1.15 of 1.58 GB)
+[ "$(stat -c %s "$PKG")" = "$(stat -c %s "$ROOT/out/$NAME")" ] || { echo "the package's copy in out/ is short: copy $PKG again" >&2; exit 1; }
 mkdir -p "$PSB/oelf"
 cp "$B/wineps4_eboot/wineps4.oelf" "$PSB/oelf/wineps4-v$VERSION.oelf"
 cp "$B/wineps4" "$PSB/oelf/wineps4-v$VERSION.elf"
