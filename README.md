@@ -214,8 +214,8 @@ or media player.
 
 - **Chromium programs in one process**: Steam's, Chrome's, Edge's and Discord's windows each in one process, as the
   PS4 runs seven for the app.
-- **Leave out helpers that only take processes**: Steam's start-up probes, install scripts, overlay window, error
-  reporter and hardware updater.
+- **Leave out helpers that only take processes**: Steam's start-up probes, overlay window, error reporter and
+  hardware updater. (A game's install script, its DirectX and other redistributables, runs.)
 - **More than 7 processes (test)**: Windows' services and helpers run outside the PS4's seven, which stay for
   programs and games.
 - **3D games on the PS4's GPU (DXVK)**: Direct3D 8 to 11 through DXVK and Vulkan. Off, Wine's own Direct3D draws

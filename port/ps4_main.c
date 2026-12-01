@@ -1004,6 +1004,15 @@ static const struct reg_default user_defaults[] =
     { WEB_DLLS, "d3d11", "builtin" },
     { WEB_DLLS, "dxgi", "builtin" },
     { DRIVERS, "Audio", "ps4" },
+    /* (v00.76) Wine's XInput only: a game's install script runs DirectX's redistributable (DXSETUP), which can put
+     * Microsoft's xinput1_3.dll in system32, and that one talks to a real Xbox controller's driver: the PS4's
+     * controllers reach games as HID gamepads through winebus (dlls/winebus.sys/bus_ps4.c), which only Wine's
+     * xinput reads */
+    { DLL_OVERRIDES, "xinput1_1", "builtin" },
+    { DLL_OVERRIDES, "xinput1_2", "builtin" },
+    { DLL_OVERRIDES, "xinput1_3", "builtin" },
+    { DLL_OVERRIDES, "xinput1_4", "builtin" },
+    { DLL_OVERRIDES, "xinput9_1_0", "builtin" },
 };
 
 /* the registry file's text with one value added to a key (made if missing), or the same text when the key

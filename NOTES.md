@@ -956,3 +956,16 @@ sceKernelAvailableDirectMemorySize alone, asked again on both sides of each run 
 on the PC against a simulated pool, 2000 random layouts of up to 450 allocations), and new_chunk never takes a
 total smaller than the largest run. package.sh refuses an eboot older than the build's version (a failed build had
 left v00.74's eboot, packaged as v00.75).
+
+## Worms stood at "Running install script" (v00.76, 2026-12-01)
+
+v00.75 RAN on .90 (logs/v00.75; user: "it says launching running install script but nothing happens"): Steam's
+console_log stays at "LaunchApp changed task to RunningInstallScript" from 01:45:03; wine.log: "SteamService.exe left
+out (it would take one of the PS4's 7 processes)" for "SteamService.exe /installscript ...WormsXHD\runasadmin.vdf
+70600" (the v00.50 rule). In v00.72's run Steam gave up on it after 20 s and launched the game; this time Steam's
+service was running (steamservice.exe outside the 7 since 179 s) and the launch stood. Also seen: Steam lists our
+controller ("Controller 0 ... ProductID 654", 0x028e: winebus's PS4 bus reaches it).
+v00.76 (Wine commit after 3de53b8): the install-script runner runs (outside the 7: steamservice.exe is a background
+program, small image). user.reg: xinput1_1..1_4 and xinput9_1_0 builtin (DirectX's redistributable can put
+Microsoft's xinput1_3.dll in system32, which talks to a real Xbox driver and would not see winebus's gamepad).
+Settings > Apps' text and the README no longer list install scripts as left out.
