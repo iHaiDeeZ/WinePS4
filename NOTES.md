@@ -1039,3 +1039,21 @@ it is alive and skips the second kill when its socket closes (ended_by_system); 
 the GPU: ended by the system (0x...)". Check: no "Game Close detected" when Launcher.exe ends, no trap.
 If the trap comes without "Game Close", the game's own GPU work is the suspect: test WormsMayhem.exe started
 without its launcher.
+
+## v00.79's run: the kill while alive changed nothing; the tessellation ring (v00.80, 2026-12-01)
+
+logs/v00.79/klog.txt: Launcher.exe (kernel pid 94) quiesced (GPU idle), the system killed it while alive
+("Kill process: 0x5e => 0", as Iron Snout in v00.69), and still, during its vmspace teardown right after map #0:
+"Game Close detected", "GnmCompositor Reset Sequence Start"; the game's RADV device; "Fatal trap 12".
+The one line every crashing run has and no earlier one: "radv/ps4: tessellation factor ring mapped at
+0xff0000000 (256 KiB, the system's fixed address)" - in every GPU process since v00.74 linked the kit's newer
+Mesa (4f1149a, for vig8-ps4: the PS4 ignores an app's VGT_TF_MEMORY_BASE). klogs v00.65/69/71: 0 tess lines,
+0 Game Close; v00.77/78/79: 2 and 1. A mapping at the system's fixed address makes the process "the game";
+its end is then a game closing for the PS4, which resets its compositor, and the next GPU process maps the same
+address in the GPU address space the app's processes share.
+v00.80 (Mesa wineps4-gl dd35bba): the ring is mapped at the first tessellated work (ac_ps4_tess_factor_ring,
+called only when RADV's queue has tessellation rings), not at device creation; klog says "the first
+tessellated work: mapping the tessellation factor ring" when it happens. Worms' GL launcher and D3D9 game
+never map it. Open: a game that tessellates still maps it, and its end is still a "game close" (harmless
+when no GPU process follows it; a game that starts another GPU program and ends would still trap).
+v00.79's end-by-the-system stays (it is what Iron Snout's clean end looked like).
