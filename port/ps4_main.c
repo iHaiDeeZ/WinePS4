@@ -1630,6 +1630,30 @@ static void program_priority( const char *image )
     }
 }
 
+/* A program the desktop starts (Files, Recent, run.txt) works in its own folder, as Windows' Explorer starts
+ * it: the file it was given (the .exe, or the .msi or .bat its helper runs) is the last argument that is an
+ * existing file's Unix path. Wine takes a program's working directory from the Unix one when no Windows
+ * program started it, and the app's is on no drive, so it was C:\windows: Worms (v00.80) looked for its
+ * Default.cfg and CG\*.cg there and stood 10 s on each shader with a blank window. A program that a Windows
+ * program starts is given its parent's choice by Wine, whatever this one is. */
+static void program_folder( int argc, char **argv )
+{
+    struct stat st;
+    char folder[1024], *slash;
+    int i;
+
+    for (i = argc - 1; i >= 1; i--)
+    {
+        if (argv[i][0] != '/' || strlen( argv[i] ) >= sizeof(folder)) continue;
+        if (stat( argv[i], &st ) || !S_ISREG( st.st_mode )) continue;
+        strcpy( folder, argv[i] );
+        if (!(slash = strrchr( folder, '/' ))) return;
+        slash[slash == folder] = 0;
+        if (chdir( folder )) logf_( "wineps4: process %d: could not work in %s (%d)\n", (int)getpid(), folder, errno );
+        return;
+    }
+}
+
 static int program_main( int argc, char **argv )
 {
     ps4_program_process = 1;
@@ -1650,6 +1674,7 @@ static int program_main( int argc, char **argv )
     gpu_environment();
     chromium_memory_margin( argv[1] );
     program_priority( argv[1] );
+    program_folder( argc, argv );
     __wine_main( argc, argv );
     ps4_process_exit_now( 0 );  /* (returning from main would be ps4-kit's exit: the whole app) */
 }

@@ -1057,3 +1057,16 @@ tessellated work: mapping the tessellation factor ring" when it happens. Worms' 
 never map it. Open: a game that tessellates still maps it, and its end is still a "game close" (harmless
 when no GPU process follows it; a game that starts another GPU program and ends would still trap).
 v00.79's end-by-the-system stays (it is what Iron Snout's clean end looked like).
+
+## WormsMayhem.exe without its launcher: a blank window, its working directory (v00.81, 2026-12-01)
+
+logs/v00.80b: started from Files, the game ran (no kernel fault, no Game Close: one GPU program) but its window
+stayed blank. It is OpenGL (Team17's XSOgl on cg.dll/cgGL.dll), not D3D9. Its own log said "Unable to open
+file! (Default.cfg)" and, for each fixed-function shader, "Failed to open file CG/FixedFunction.cg for read
+after 10 attempts" (10 s each); its XOM0-PS4-*.log never reached the game folder. Files starts a program with
+its Unix path and Wine took the working directory from the app's Unix one, which is on no drive: C:\windows.
+The launcher starts it in its folder, so that run found its files.
+v00.81: program_main (port/ps4_main.c) changes to the folder of the last argument that is an existing file's
+Unix path before Wine starts, as Explorer does; a program a Windows program starts gets its parent's choice
+from Wine. Next: the game from Files with its files found, which also says whether the trap is the handover
+(launcher -> game) or the game's own drawing.
