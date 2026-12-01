@@ -24,6 +24,9 @@ B="$PSB/build/wineps4"
 HOSTWINE="$HOME/wine-ps4-build/install/wine-wow64"
 PREFIX="$HOME/wine-ps4-build/prefix-wow64"
 [ -f "$B/wineps4_eboot/eboot.bin" ] || { echo "build first: app/build.sh all" >&2; exit 1; }
+# (the eboot must be this version's: a failed build left v00.74's in place and the package said v00.75)
+grep -q "^WINEPS4_VERSION:STRING=$VERSION\$" "$B/CMakeCache.txt" && [ "$B/wineps4_eboot/eboot.bin" -nt "$B/CMakeCache.txt" ] \
+    || { echo "the built eboot isn't v$VERSION's: app/build.sh first (did it fail?)" >&2; exit 1; }
 [ -f "$PREFIX/system.reg" ] || { echo "no prefix at $PREFIX" >&2; exit 1; }
 
 STAGE="$B/stage"

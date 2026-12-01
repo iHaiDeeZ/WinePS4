@@ -945,3 +945,14 @@ User: "Yes, start OpenGL" (after Worms Ultimate Mayhem's GLUT launcher said "inv
   win32u's EGL driver.
 - To check: the EGL lines in wine.log (EGL_LOG_LEVEL=info: the display, "zink"), a GLUT program's window, frames a
   second; wined3d (Direct3D through OpenGL, DXVK off) now has a GL too.
+
+## v00.73/v00.74 stopped every program (v00.75, 2026-12-01)
+
+v00.74 RAN on .90 (logs/v00.74; user: "steam gives error -1"): "direct memory used up (0 MiB free in all, the largest
+run 4144 MiB)" for wineboot, explorer and steam.exe at their first allocation; each ended with no exit code. v00.73's
+ps4_vm_direct_total_free summed sceKernelDirectMemoryQuery(FIND_NEXT) records and came to the whole of it: on the
+PS4 the query lists free ranges too (or its record differs from shadPS4's). v00.75: the total from
+sceKernelAvailableDirectMemorySize alone, asked again on both sides of each run found (at most 1024 asks; tested
+on the PC against a simulated pool, 2000 random layouts of up to 450 allocations), and new_chunk never takes a
+total smaller than the largest run. package.sh refuses an eboot older than the build's version (a failed build had
+left v00.74's eboot, packaged as v00.75).

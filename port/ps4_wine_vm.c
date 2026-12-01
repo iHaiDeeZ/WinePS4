@@ -55,38 +55,43 @@ int32_t sceKernelAvailableDirectMemorySize( off_t start, off_t end, size_t align
 int32_t sceKernelMapDirectMemory( void **addr, size_t len, int32_t prot, int32_t flags, off_t phys,
                                   size_t align );
 int32_t sceKernelReleaseDirectMemory( off_t start, size_t len );
-int32_t sceKernelDirectMemoryQuery( off_t offset, int32_t flags, void *info, size_t size );
 void *__real_mmap( void *addr, size_t len, int prot, int flags, int fd, off_t offset );
 
-/* All of the app's free direct memory. sceKernelAvailableDirectMemorySize says only the largest free run:
- * v00.72's figures fell by 1.2 GiB over a session with the same programs running, and a program's next
- * chunk was refused at "304 MiB left" with more free elsewhere. The allocations, one by one
- * (sceKernelDirectMemoryQuery with FIND_NEXT: shadPS4's OrbisQueryInfo), from the app's total. */
-struct dmem_query_info
-{
-    off_t start, end;
-    int32_t type;
-};
-
+/* All of the app's free direct memory. sceKernelAvailableDirectMemorySize says only the largest free run in a
+ * range: v00.72's figures fell by 1.2 GiB over a session with the same programs running, and a program's next
+ * chunk was refused at "304 MiB left" with more free elsewhere. So each run is found by asking it again on both
+ * sides of the last one (at most 1024 asks). v00.73 summed sceKernelDirectMemoryQuery's allocations instead: on the
+ * console that came to 0 free with 4 GiB free (it lists free ranges too), every chunk was refused, and every
+ * program died at its first allocation (v00.74: Steam's "error -1"). */
 unsigned long long ps4_vm_direct_total_free( void )
 {
-    const off_t total = (off_t)sceKernelGetDirectMemorySize();
-    unsigned long long used = 0;
-    struct dmem_query_info q;
-    off_t at = 0;
-    int n = 0;
+    struct { off_t lo, hi; } todo[256];
+    unsigned long long total = 0;
+    int depth = 0, asks = 0;
 
-    while (at < total && n++ < 65536)
+    todo[depth].lo = 0;
+    todo[depth].hi = (off_t)sceKernelGetDirectMemorySize();
+    depth++;
+    while (depth && asks < 1024)
     {
-        memset( &q, 0, sizeof(q) );
-        if (sceKernelDirectMemoryQuery( at, 1 /* FIND_NEXT */, &q, sizeof(q) )) break;  /* (none at or after it) */
-        if (q.end <= at || q.end <= q.start) break;
-        if (q.start < at) q.start = at;
-        if (q.end > total) q.end = total;
-        used += (unsigned long long)(q.end - q.start);
-        at = q.end;
+        const off_t lo = todo[depth - 1].lo, hi = todo[depth - 1].hi;
+        off_t start = 0, run_lo, run_hi;
+        size_t size = 0;
+
+        depth--;
+        if (hi - lo < 0x4000) continue;  /* (16 KiB: the host page, defined below) */
+        asks++;
+        if (sceKernelAvailableDirectMemorySize( lo, hi, 0x4000, &start, &size ) || !size) continue;
+        /* (the part of it in the range asked about) */
+        run_lo = start > lo ? start : lo;
+        run_hi = start + (off_t)size < hi ? start + (off_t)size : hi;
+        if (run_hi <= run_lo) continue;
+        total += (unsigned long long)(run_hi - run_lo);
+        if (depth + 2 > (int)(sizeof(todo) / sizeof(todo[0]))) continue;
+        todo[depth].lo = lo, todo[depth].hi = run_lo, depth++;
+        todo[depth].lo = run_hi, todo[depth].hi = hi, depth++;
     }
-    return used < (unsigned long long)total ? (unsigned long long)total - used : 0;
+    return total;
 }
 
 #define HOST_PAGE    0x4000
@@ -206,9 +211,10 @@ static int new_chunk( void )
     if (chunk_count == MAX_CHUNKS) return 0;
     /* a chunk needs a free run of its size, and the app keeps direct_reserve free in all (v00.72 asked the
      * largest run for both: once the app's memory was cut in pieces, chunks were refused with more free) */
+    /* (never less than the largest run: a total that came out wrong must not stop every program, as v00.73's did) */
     if (sceKernelAvailableDirectMemorySize( 0, sceKernelGetDirectMemorySize(), HOST_PAGE, &start, &size ) ||
         size < (size_t)CHUNK_PAGES * HOST_PAGE ||
-        ps4_vm_direct_total_free() < (size_t)CHUNK_PAGES * HOST_PAGE + direct_reserve)
+        (ps4_vm_direct_total_free() > size ? ps4_vm_direct_total_free() : size) < (size_t)CHUNK_PAGES * HOST_PAGE + direct_reserve)
     {
         fprintf( stderr, "wineps4 vm: direct memory used up (%llu MiB free in all, the largest run %zu MiB; %zu MiB kept "
                  "for the app)\n", ps4_vm_direct_total_free() >> 20, size >> 20, direct_reserve >> 20 );
