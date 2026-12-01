@@ -1022,3 +1022,20 @@ steamservice.exe 130 ('wine' 50-70 of each). The pool: 655 MiB at services' star
   by hand kept 2.4 of 4.0 MB).
 Check on the next run with Worms: klog's "the process ends: GPU idle" for Launcher.exe, no "Game Close detected"
 or "GnmCompositor Reset" as it ends, no Fatal trap.
+
+## v00.78's run: the same trap; the system ends GPU programs (v00.79, 2026-12-01)
+
+logs/v00.78 (klog.txt read while the app stood; wine.log to 441 s: the 3 s fsync kept it). vcredist 100-206 s
+(its error box), DXSETUP, Launcher.exe 220.5 s, WormsMayhem.exe 227.1 s, Launcher ended 227.6 s; the game's
+sound opened at 243.7 s, then the desktop drew ~nothing from ~245 s (log thread and Steam still ran). klog:
+"radv/ps4: the process ends: GPU idle in 0 ms (submitted 3, completed 3, 0 queued), sceGnmSubmitDone made"
+then the launcher's vmspace exit, the desktop's sceApplicationLocalProcessKill2 (=> 0x80020003: already gone),
+"Game Close detected", "GnmCompositor Reset Sequence Start", the game's RADV device, "Fatal trap 12". So an
+owed submitDone or GPU work in flight was not it. Iron Snout's clean end (v00.69): the desktop's kill came
+while the process was alive ("Kill process: 0x332 => 0", then num clients 1, then its vmspace exit).
+v00.79: a local process that used the GPU (ac_ps4_quiesce found a device) sends "NDME" (with its exit code)
+after EXIT and waits up to 5 s (raw nanosleep); the desktop then calls sceSystemServiceKillLocalProcess while
+it is alive and skips the second kill when its socket closes (ended_by_system); wine.log says "process N used
+the GPU: ended by the system (0x...)". Check: no "Game Close detected" when Launcher.exe ends, no trap.
+If the trap comes without "Game Close", the game's own GPU work is the suspect: test WormsMayhem.exe started
+without its launcher.

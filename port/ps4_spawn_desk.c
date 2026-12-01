@@ -113,6 +113,8 @@ static void socket_address( struct sockaddr_un *addr )
 #define MSG_READY        0x59444552         /* "REDY" */
 #define MSG_EXIT         0x54495845         /* "EXIT", the exit code (port/ps4_wine_port.c) */
 #define MSG_STATS        0x54415453         /* "STAT", then struct local_stats: every second, for Task Manager */
+#define MSG_END_ME       0x454d444e         /* "NDME", the exit code: a program that used the GPU, waiting to be
+                                               ended by the system (port/ps4_wine_port.c, v00.79) */
 #define MAX_PROCS        48                 /* local (SCE_LNC_UTIL_MAX_LOCAL_PROCESS_NUM: 16) and outside */
 #define LOCAL_TIMEOUT_MS 15000
 
@@ -166,6 +168,7 @@ static pthread_mutex_t locals_lock = PTHREAD_MUTEX_INITIALIZER;
 static struct
 {
     int local_id, pid, control, code;  /* local_id -1: a process outside the PS4's 7 */
+    int ended_by_system;         /* MSG_END_ME: the system was asked to end it (no second kill at its end) */
     char image[260];             /* the program (argv[1]: a Windows or Unix path) */
     struct local_stats stats;    /* the last it sent */
 } locals[MAX_PROCS];
@@ -198,7 +201,7 @@ static void control_event( int fd )
     struct local_stats stats;
     unsigned long long memory;
     ssize_t got;
-    int i, pid, code, local_id, have_stats = 0;
+    int i, pid, code, local_id, have_stats = 0, end_id = -1, ended_by_system;
 
     while ((got = read( fd, &msg, sizeof(msg) )) == -1 && errno == EINTR) ;
     if (got > 0 && got < (ssize_t)sizeof(msg) && read_all( fd, (char *)&msg + got, sizeof(msg) - got )) got = sizeof(msg);
@@ -208,22 +211,44 @@ static void control_event( int fd )
     if (i == local_count || got > 0)
     {
         if (i < local_count && got == sizeof(msg) && msg.magic == MSG_EXIT) locals[i].code = msg.value;
+        /* A program that used the GPU ends by the system's hand, while it is alive (v00.79): one that ended by
+         * itself, the system's kill (below) coming after it, made the PS4 log "Game Close detected" and reset
+         * its compositor under the GPU address space all the app's processes share; the game Worms' OpenGL
+         * launcher had just started was drawing in it, and the kernel faulted (v00.77, v00.78). Iron Snout,
+         * killed while alive in v00.69, ended cleanly. */
+        if (i < local_count && got == sizeof(msg) && msg.magic == MSG_END_ME)
+        {
+            locals[i].code = msg.value;
+            if (locals[i].local_id >= 0 && !locals[i].ended_by_system)
+            {
+                locals[i].ended_by_system = 1;
+                end_id = locals[i].local_id;
+                pid = locals[i].pid;
+            }
+        }
         if (i < local_count && have_stats)
         {
             locals[i].stats = stats;
             if (locals[i].local_id < 0 && stats.pool) outside_pool = stats.pool;
         }
         pthread_mutex_unlock( &locals_lock );
+        if (end_id >= 0)
+        {
+            const int r = sceSystemServiceKillLocalProcess( app_id, end_id );
+            fprintf( stderr, "wineps4: process %d used the GPU: ended by the system (%#x)\n", pid, r );
+        }
         return;
     }
     pid = locals[i].pid;
     code = locals[i].code;
     local_id = locals[i].local_id;
     memory = locals[i].stats.memory;
+    ended_by_system = locals[i].ended_by_system;
     close( fd );
     locals[i] = locals[--local_count];
     pthread_mutex_unlock( &locals_lock );
-    if (local_id >= 0) sceSystemServiceKillLocalProcess( app_id, local_id );  /* (its entry, if the system still has one) */
+    if (local_id >= 0 && !ended_by_system)
+        sceSystemServiceKillLocalProcess( app_id, local_id );  /* (its entry, if the system still has one) */
     else
     {
         kill( pid, SIGKILL );  /* (a socket closed early: what is left of it) */

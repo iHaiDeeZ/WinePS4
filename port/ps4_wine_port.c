@@ -318,12 +318,31 @@ static void give_back_memory( void )
 #ifndef WINEPS4_LITE
 extern int ac_ps4_quiesce( unsigned int timeout_ms );
 #endif
+extern int ps4_outside_process;  /* (port/ps4_main.c) */
+static int gpu_used;  /* end_gpu found a GPU device in this process */
 
 static void end_gpu( void )
 {
 #ifndef WINEPS4_LITE
-    ac_ps4_quiesce( 1500 );
+    gpu_used = ac_ps4_quiesce( 1500 ) >= 0;
 #endif
+}
+
+/* v00.78's end_gpu was not enough: Worms' launcher ended with its GPU idle and sceGnmSubmitDone made, and the
+ * PS4 still logged "Game Close detected" and reset its compositor, then the kernel faulted as the game drew.
+ * The difference from Iron Snout's clean end (v00.69): the system's kill reached Iron Snout while it was alive;
+ * the launcher had ended by itself first (the desktop kills a local process only once its socket closes). So
+ * a local process that used the GPU asks the desktop to have the system end it ("NDME", with its exit code:
+ * port/ps4_spawn_desk.c) and waits for that, 5 s at most, then ends itself. Raw system calls only. */
+static void end_by_the_system( int status )
+{
+    const struct { uint32_t magic; int32_t code; } msg = { 0x454d444e /* "NDME" */, status };
+    const struct timespec tenth = { 0, 100000000 };
+    int i;
+
+    if (!gpu_used || ps4_control_fd < 0 || ps4_outside_process) return;
+    if (raw_syscall3( 4 /* SYS_write */, ps4_control_fd, (long)&msg, sizeof(msg) ) != (long)sizeof(msg)) return;
+    for (i = 0; i < 50; i++) raw_syscall3( 240 /* SYS_nanosleep */, (long)&tenth, 0, 0 );
 }
 
 /* ends this process now, with no flush and no lock (a program process only) */
@@ -344,6 +363,7 @@ void ps4_wine_exit( int status )
         end_gpu();
         give_back_memory();
         tell_exit( status );
+        end_by_the_system( status );
         for (;;) raw_syscall3( 1 /* SYS_exit */, status, 0, 0 );
     }
     fprintf( stderr, "wineps4: wineserver ended (%d), exit from %p\n", status, __builtin_return_address( 0 ));
