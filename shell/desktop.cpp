@@ -1189,7 +1189,7 @@ const Toggle TOGGLES[] = {
     {"Socket option log", "The socket options the PS4's kernel refuses a program, each once, in wine.log", "WINEPS4_SOCKET_LOG", "", "0"},
     {"Vulkan log", "Programs' swapchains and frames a second (Vulkan, Direct3D through DXVK) in wine.log", "WINEPS4_VULKAN_LOG", "", "0"},
     {"Audio log", "Programs' sound streams in wine.log: their formats, and when one ran dry (the program wrote it late)", "WINEPS4_AUDIO_LOG", "", "0"},
-    {"Performance log", "Every 10 s in wine.log: each process's share of the CPU, the desktop's drawing time, free memory", "WINEPS4_PERF_LOG", "", "0"},
+    {"Performance log", "Every 10 s in wine.log: each process's share of the CPU, the desktop's drawing time, free memory and who holds it", "WINEPS4_PERF_LOG", "", "0"},
     {"Freeze report", "When the desktop stands still for 6 s: where each thread of the app is (the kernel's view too), in hang.log", "WINEPS4_FREEZE_REPORT", "", "0"},
     {"Memory guard", "When the memory programs share is nearly gone, restarts a launcher's web window (Steam's) instead of the app standing still", "WINEPS4_MEMORY_GUARD", "", "0"},
     {"Crash trace", "A program that crashes ends at once with where (its module and calls) in wine.log; off: Wine's debugger comes up, two more of the PS4's 7 processes", "WINEPS4_CRASH_TRACE", "", "0"},
@@ -1817,6 +1817,16 @@ void perf_tick(double t) {
         if (pool != ~0ull) {
             std::snprintf(text, sizeof text, ", the pool outside the 7 %llu MiB", pool >> 20);
             line += text;
+            // what each of those holds of it (v00.77: would Windows' background programs in one process
+            // give the pool back?)
+            std::string outside;
+            for (const ProcessView &v : process_views)
+                if (v.outside) {
+                    std::snprintf(text, sizeof text, "%s%s %llu+%llu", outside.empty() ? " (" : ", ", v.name.c_str(), v.flexible >> 20, v.shared >> 20);
+                    outside += text;
+                }
+            if (!outside.empty())
+                line += outside + ": their own flexible+shared)";
         }
         // the app's flexible memory, which its local processes share and which the app stood without
         // (v00.63 to v00.65), and its largest holders

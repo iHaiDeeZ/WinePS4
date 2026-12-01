@@ -949,6 +949,22 @@ extern void ps4_memory_breakdown( const char *who );
 /* a local process's program (its file name), for its own lines */
 static char program_name[64] = "a program";
 
+/* Outside the PS4's 7 (v00.77): what this process holds of the pool those share, into wine.log at 0 s
+ * (the hand-off done, Wine not started: the process's own cost), 15 s (with what its mappings are) and
+ * 60 s: would Windows' background programs in one process give the pool back? (Settings > Diagnostics >
+ * Performance log: WINEPS4_PERF_LOG=0 off) */
+static void outside_memory_line( unsigned int seconds, uint64_t flexible, uint64_t shared )
+{
+    size_t pool = 0;
+
+    if (sceKernelAvailableFlexibleMemorySize( &pool )) pool = 0;
+    fprintf( stderr, "wineps4: memory outside the 7: %s after %u s: its own mappings %llu KiB flexible and %llu KiB "
+             "shared, Wine's memory %llu KiB backed; the pool %llu KiB free\n", program_name, seconds,
+             (unsigned long long)(flexible >> 10), (unsigned long long)(shared >> 10),
+             (unsigned long long)(ps4_vm_backed_bytes() >> 10), (unsigned long long)(pool >> 10) );
+    if (seconds == 15) ps4_memory_breakdown( program_name );
+}
+
 /* the process's figures for the desktop's Task Manager, every second (one write each: they don't
  * mix with the exit code's), its mappings every 5 s, what they are once a minute while they are many
  * (BREAKDOWN_FLEXIBLE); and whether the desktop still beats (port/ps4_kstate.c: before the write,
@@ -959,6 +975,8 @@ static void *stats_thread( void *arg )
     const int sock = (int)(long)arg;
     uint64_t flexible = 0, shared = 0;
     unsigned int tick = 0, last_breakdown = 0;
+    const char *perf_log = getenv( "WINEPS4_PERF_LOG" );
+    const int outside_lines = ps4_outside_process && (!perf_log || strcmp( perf_log, "0" ));
     sigset_t all;
 
     sigfillset( &all );
@@ -971,6 +989,8 @@ static void *stats_thread( void *arg )
 
         ps4_heartbeat_check();
         if (!(tick++ % 5)) ps4_memory_census( &flexible, &shared );
+        if (outside_lines && (tick == 1 || tick == 16 || tick == 61))  /* (the census just taken) */
+            outside_memory_line( tick - 1, flexible, shared );
         if (flexible >= BREAKDOWN_FLEXIBLE && (!last_breakdown || tick - last_breakdown >= 60))
         {
             last_breakdown = tick;

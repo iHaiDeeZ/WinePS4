@@ -969,3 +969,19 @@ v00.76 (Wine commit after 3de53b8): the install-script runner runs (outside the 
 program, small image). user.reg: xinput1_1..1_4 and xinput9_1_0 builtin (DirectX's redistributable can put
 Microsoft's xinput1_3.dll in system32, which talks to a real Xbox driver and would not see winebus's gamepad).
 Settings > Apps' text and the README no longer list install scripts as left out.
+
+## What each process outside the 7 costs (v00.77, 2026-12-01)
+
+The user's idea: Windows' processes inside one PS4 process. For any program it would be a rewrite of Wine's
+core (every DLL's data twice, the Unix side's globals per program, 32-bit programs sharing the low 4 GiB, fixed
+image bases, one crash closing all), so not that; for Windows' own background programs it is what Windows does
+(svchost) and Wine supports (shared service processes, driver groups in one winedevice). Is it worth it? v00.75's
+log gave the pool those processes share only in total: 322 MiB with services.exe, two winedevice.exe and
+rpcss.exe, ~150 once steamservice.exe ran (and under 256 MiB new programs start among the 7 again,
+OUTSIDE_MIN_POOL). The kernel's FMEM table names every one of ours "wineps4.bin".
+v00.77 measures, under Settings > Diagnostics > Performance log: each process outside logs "memory outside the
+7: <program> after 0/15/60 s: its own mappings, Wine's memory, the pool free" (0 s = after the hand-off, before
+Wine: the process's own cost), and its mappings by kind at 15 s (ps4_memory_breakdown); the performance line
+lists each one outside with its flexible+shared. Next: if Windows' four cost far more than their mappings or
+than one would, merge (all drivers in one winedevice; rpcss and the services in one host); a stuck driver then
+holds the others (why winebus left MountMgr's group in v00.72).
