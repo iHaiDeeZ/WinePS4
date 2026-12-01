@@ -1007,3 +1007,18 @@ Measured (v00.77's lines): every process outside the 7 starts at 42.9 MiB of its
 outside heap 15 at 15 s); after 60 s services.exe 122 MiB, winedevice.exe 99 and 124, rpcss.exe 104,
 steamservice.exe 130 ('wine' 50-70 of each). The pool: 655 MiB at services' start, 364 when rpcss started,
 283 at 10 s, 72 at 86 s (programs then started among the 7, as designed). Windows' four cost ~400 MiB of it.
+
+## A GPU program's end, and wine.log on the disk (v00.78, 2026-12-01)
+
+- Mesa (wineps4-gl branch, after 26770d8): ac_ps4_quiesce( timeout_ms ) in src/amd/common/ac_ps4_drm.c: the
+  submission ring emptied (the submission thread is Mesa's own pthread, not ended with Wine's threads), the
+  fence at the last submitted sequence, then sceGnmSubmitDone, all without locks and bounded; klog line
+  "radv/ps4: the process ends: GPU idle/NOT idle in N ms (submitted, completed, queued)". The winsys owes a
+  sceGnmSubmitDone up to 2 ms after a burst (OrbisWeb v00.38: the PS4 won't suspend an app while one is owed).
+- port/ps4_wine_port.c end_gpu(): first in ps4_process_exit_now and ps4_wine_exit (program processes), 1.5 s at
+  most; not in wineps4-lite.bin (WINEPS4_LITE: no GPU driver). A program killed from outside (SIGKILL) still
+  ends without it.
+- port/ps4_main.c: a "log sync" thread fsyncs wine.log every 3 s when lines were written since (v00.77's restart
+  by hand kept 2.4 of 4.0 MB).
+Check on the next run with Worms: klog's "the process ends: GPU idle" for Launcher.exe, no "Game Close detected"
+or "GnmCompositor Reset" as it ends, no Fatal trap.

@@ -218,6 +218,27 @@ static unsigned int output_beats, desktop_beats;
 static volatile int output_state;
 static int output_read_fd = -1;
 
+/* wine.log onto the disk every 3 s while it grows (v00.78): v00.77's run ended in a kernel fault and a
+ * restart by hand, and the file kept only its first 110 s (4.0 MB written, 2.4 MB on the disk). Its own
+ * thread: a disk that stands holds it, never the log's writers. */
+static unsigned int log_writes;
+
+static void *log_sync_thread( void *arg )
+{
+    unsigned int synced = 0, now;
+
+    ps4_thread_name( "log sync" );
+    for (;;)
+    {
+        sleep( 3 );
+        now = __atomic_load_n( &log_writes, __ATOMIC_RELAXED );
+        if (now == synced || log_fd < 0) continue;
+        synced = now;
+        fsync( log_fd );
+    }
+    return NULL;
+}
+
 /* seconds since the app started */
 static double app_seconds( void )
 {
@@ -256,6 +277,7 @@ static void *output_thread( void *arg )
                 p = next;
             }
             write( log_fd, out, len );
+            __atomic_add_fetch( &log_writes, 1, __ATOMIC_RELAXED );
         }
         output_state = 2;
         ps4_shell_output( buffer, n );
@@ -277,6 +299,7 @@ void ps4_log_line( const char *text )
     if (len > (int)sizeof(line) - 2) len = sizeof(line) - 2;
     if (len > 0 && line[len - 1] != '\n') line[len++] = '\n';
     write( log_fd, line, len );
+    __atomic_add_fetch( &log_writes, 1, __ATOMIC_RELAXED );
 }
 
 /* the desktop's loop, each time round (the freeze report) */
@@ -294,6 +317,7 @@ static void open_log( void )
     mkdir( DATA_DIR, 0777 );
     log_fd = open( DATA_DIR "/wine.log", O_WRONLY | O_CREAT | O_TRUNC, 0666 );
     if (log_fd < 0) return;
+    if (!pthread_create( &thread, NULL, log_sync_thread, NULL )) pthread_detach( thread );
     if (pipe( fds ) || pthread_create( &thread, NULL, output_thread, (void *)(long)fds[0] ))
     {
         dup2( log_fd, 1 );  /* the log alone */
@@ -1266,6 +1290,7 @@ static void freeze_log( struct ps4_line *line )
     ps4_line_str( &out, line->text );
     ps4_line_str( &out, "\n" );
     if (log_fd >= 0) write( log_fd, out.text, out.len );
+    __atomic_add_fetch( &log_writes, 1, __ATOMIC_RELAXED );
 }
 
 /* the kernel report's lines for wine.log (port/ps4_kstate.c) */

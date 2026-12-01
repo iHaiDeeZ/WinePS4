@@ -310,9 +310,26 @@ static void give_back_memory( void )
     if (len > 0) raw_syscall3( 4 /* SYS_write */, 2, (long)line, len < (int)sizeof(line) ? len : (int)sizeof(line) - 1 );
 }
 
+/* A program that used the GPU ends only once the GPU is done with its work and sceGnmSubmitDone came after
+ * its last submission (Mesa's PS4 winsys, ac_ps4_quiesce; at most 1.5 s; nothing in wineps4-lite.bin, which
+ * has no GPU driver). v00.77: Worms' OpenGL launcher ended right after drawing, the PS4 took it for a game
+ * closing ("Game Close detected"), reset its compositor under the GPU address space all the app's processes
+ * share, while the game was drawing in it, and the kernel faulted 19 s later. */
+#ifndef WINEPS4_LITE
+extern int ac_ps4_quiesce( unsigned int timeout_ms );
+#endif
+
+static void end_gpu( void )
+{
+#ifndef WINEPS4_LITE
+    ac_ps4_quiesce( 1500 );
+#endif
+}
+
 /* ends this process now, with no flush and no lock (a program process only) */
 void ps4_process_exit_now( int status )
 {
+    end_gpu();
     give_back_memory();
     tell_exit( status );
     for (;;) raw_syscall3( 1 /* SYS_exit */, status, 0, 0 );
@@ -324,6 +341,7 @@ void ps4_wine_exit( int status )
     if (ps4_program_process)
     {
         fflush( NULL );
+        end_gpu();
         give_back_memory();
         tell_exit( status );
         for (;;) raw_syscall3( 1 /* SYS_exit */, status, 0, 0 );
