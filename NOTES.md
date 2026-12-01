@@ -985,3 +985,25 @@ Wine: the process's own cost), and its mappings by kind at 15 s (ps4_memory_brea
 lists each one outside with its flexible+shared. Next: if Windows' four cost far more than their mappings or
 than one would, merge (all drivers in one winedevice; rpcss and the services in one host); a stuck driver then
 holds the others (why winebus left MountMgr's group in v00.72).
+
+## v00.77's run: Worms started, then a kernel trap (2026-12-01)
+
+logs/v00.77 (wine.log only to 110 s: the console was restarted by hand and lost the rest, 4.0 -> 2.4 MB; klog.txt;
+screenshot-023050.jpg). v00.76's fix held: Steam ran the install script (vcredist_x86.exe 61-71 s, DXSETUP.exe
+72-86 s exit -9, RegVideoDLL.exe + regsvr32) and started Launcher.exe at 99 s; the launcher (Zink, the first
+OpenGL program to run) started the game (kernel pid 1076, RADV) at ~118 s and ended. klog then, new in every
+saved klog: "Game Close detected", "GnmCompositor Reset Sequence Start", " +++ num clients 1" AFTER the
+launcher's dmem_handle_vmspace_exited (Iron Snout's exit in v00.69: num clients 1 BEFORE its vmspace went, no
+Game Close); the game's RADV opened the device, 40 submits, ~19 s later "Fatal trap 12: page fault while in
+kernel mode" with nothing after it; every WinePS4 process stood (9 FMEM tables unchanged), FTP hung on /data,
+the PS4 menu still worked. Likely: the launcher's GPU client outlived its address space (GL context alive at
+exit), the PS4 took it for a game closing and reset the compositor under the app's one GPU address space,
+which the game was using. Not proven.
+"failed to initialize blockpool: Too many open files" is printed at EVERY process start this run (files 98-160
+of 257 in wine.log): not the cause.
+Screenshot: vcredist_x86.exe (VC++ 2008) "Extraction Failed: Unable to find a volume for file extraction";
+unproven: it unpacks to the root of the fixed drive with the most free space (C: or Z: = the console's /).
+Measured (v00.77's lines): every process outside the 7 starts at 42.9 MiB of its own mappings (image 16+4,
+outside heap 15 at 15 s); after 60 s services.exe 122 MiB, winedevice.exe 99 and 124, rpcss.exe 104,
+steamservice.exe 130 ('wine' 50-70 of each). The pool: 655 MiB at services' start, 364 when rpcss started,
+283 at 10 s, 72 at 86 s (programs then started among the 7, as designed). Windows' four cost ~400 MiB of it.
