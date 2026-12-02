@@ -88,7 +88,9 @@ static const REFERENCE_TIME def_period = 100000;
 static const REFERENCE_TIME min_period = 50000;
 /* the ring holds this much ahead of the desktop at least: a program's timer thread late by less
  * than that is not heard */
-#define RING_AHEAD_MS 50
+#define RING_AHEAD_MS 100
+/* (v00.84) the latency a stream reports at least: 30 ms (DirectSound then keeps 90 ms ahead) */
+static const REFERENCE_TIME STREAM_LATENCY = 300000;
 
 static void ps4_write_data( struct ps4_stream *stream );
 
@@ -910,9 +912,12 @@ static NTSTATUS ps4audio_get_latency( void *args )
 
     ps4_lock( stream );
 
-    /* pretend we process audio in Period chunks, so max latency includes
-     * the period time.  Some native machines add .6666ms in shared mode. */
-    *params->latency = stream->period + 6666;
+    /* WinePS4 (v00.84): the stream's latency is at least STREAM_LATENCY. DirectSound keeps 3 times its
+     * stream's latency written ahead (dsound/primary.c): with the period's 10.7 ms that was 32 ms, and a
+     * game's sound thread late by that much (GTA San Andreas, while it streams) left the PS4's port with
+     * nothing: it ran dry up to 40 times a second at 19% of the cores. Programs that size their writes by it
+     * (XAudio2's, FAudio's) keep more ahead too. */
+    *params->latency = max( stream->period, STREAM_LATENCY ) + 6666;
 
     return ps4_unlock_result( stream, &params->result, S_OK );
 }

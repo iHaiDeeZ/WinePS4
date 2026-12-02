@@ -38,6 +38,7 @@
 #include "exeicon.h"
 #include "fileops.h"
 #include "hwkeyboard.h"
+#include "usbmouse.h"
 #include "input.h"
 #include "keyboard.h"
 #include "picture.h"
@@ -1188,6 +1189,7 @@ const Toggle TOGGLES[] = {
     {"Keyboard log", "How the USB keyboard's presses arrive and where they go, in wine.log (never which keys)", "WINEPS4_KEY_LOG", "", "0"},
     {"Socket option log", "The socket options the PS4's kernel refuses a program, each once, in wine.log", "WINEPS4_SOCKET_LOG", "", "0"},
     {"Vulkan log", "Programs' swapchains and frames a second (Vulkan, Direct3D through DXVK) in wine.log", "WINEPS4_VULKAN_LOG", "", "0"},
+    {"Mouse log", "Every second the mouse moved, in wine.log: where it came from, its counts, the largest in one frame", "WINEPS4_MOUSE_LOG", "1", ""},
     {"Audio log", "Programs' sound streams in wine.log: their formats, and when one ran dry (the program wrote it late)", "WINEPS4_AUDIO_LOG", "", "0"},
     {"Performance log", "Every 10 s in wine.log: each process's share of the CPU, the desktop's drawing time, free memory and who holds it", "WINEPS4_PERF_LOG", "", "0"},
     {"Freeze report", "When the desktop stands still for 6 s: where each thread of the app is (the kernel's view too), in hang.log", "WINEPS4_FREEZE_REPORT", "", "0"},
@@ -1196,6 +1198,7 @@ const Toggle TOGGLES[] = {
     {"Direct shared memory", "Tries programs' shared memory in the PS4's direct memory, not the 1 GiB all programs share (the PS4 refused it in v00.69); applies when WinePS4 starts again", "WINEPS4_SECTIONS_DIRECT", "1", ""},
     {"Threads take turns", "Programs' threads get Windows-like time slices (round robin): games' busy waits don't hold a core", "WINEPS4_THREADS_RR", "", "0"},
     {"GPU handover wait", "A program starting within 30 s of another GPU program's end waits that long before it uses the GPU, while the PS4 resets its compositor (Worms' game after its launcher faulted the PS4's kernel)", "WINEPS4_GPU_WAIT", "", "0"},
+    {"USB mouse read directly", "The USB mouse's own reports (libSceUsbd, every one, its full counts) instead of the PS4's mouse library; applies when WinePS4 starts again. Closed other than by Power > Exit, the PS4's menus get the mouse back once it is plugged in again", "WINEPS4_USB_MOUSE", "", "0"},
     {"Starvation guard","A thread left without a core for a second is raised for a moment; applies when WinePS4 starts again", "WINEPS4_GUARD", "", "0"},
 };
 
@@ -3176,7 +3179,7 @@ void menu_action(const std::string &action) {
         }
     }
     else if (action == "restart") { ps4_end_programs(); sceSystemServiceLoadExec("/app0/eboot.bin", nullptr); }
-    else if (action == "exit") { ps4_boot_trace("shell: exit to the PS4 menu"); ps4_end_programs(); exit(0); }
+    else if (action == "exit") { ps4_boot_trace("shell: exit to the PS4 menu"); ps4_end_programs(); usbmouse_stop(); exit(0); }
     else if (action == "icon-open") open_desktop_icon(number_after(target, "icon:"));
     else if (action == "taskmgr") open_window(Kind::TaskManager);
     else if (action == "close-kind") {

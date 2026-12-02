@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <ctime>
 
@@ -20,6 +21,7 @@
 
 #include "../port/include/ps4_pad.h"
 #include "screen.h"
+#include "usbmouse.h"
 
 extern "C" {
 void ps4_boot_trace(const char *line);
@@ -232,6 +234,7 @@ void input_open() {
     sceUserServiceInitialize(nullptr);
     scePadInit();
     load_mouse();
+    usbmouse_start();  // (v00.84: before libSceMouse is read, the mice it can have are taken)
     open_devices();
 }
 
@@ -334,13 +337,17 @@ const Input &input_poll(float dt) {
     // a right button held to aim was released while the mouse stood still), a press and release within one
     // frame still a click. Programs that take the mouse get its counts as they are (raw input, DirectInput);
     // the pointer moves by Windows' speed (Settings, 10: a count a pixel) and its "Enhance pointer precision".
-    state.mouse = mouse_connected;
-    if (mouse >= 0) {
+    // (v00.84) a USB mouse read as it sends (usbmouse.cpp); libSceMouse for one the system keeps
+    const UsbMouseTake usb = usbmouse_take();
+    state.mouse = mouse_connected || usb.connected;
+    if (mouse >= 0 || usb.connected) {
         static MouseData events[64];
         static int last_error = 0;
-        float mx = 0, my = 0;
-        uint32_t pressed_between = 0;
-        for (int round = 0; round < 8; round++) {
+        float mx = static_cast<float>(usb.dx), my = static_cast<float>(usb.dy);
+        uint32_t pressed_between = usb.pressed_between;
+        state.scroll -= usb.wheel * 3.f;
+        state.wheel += usb.wheel * 120;
+        for (int round = 0; mouse >= 0 && round < 8; round++) {
             const int n = sceMouseRead(mouse, events, 64);
             if (n < 0 && n != last_error) {
                 last_error = n;
@@ -360,9 +367,11 @@ const Input &input_poll(float dt) {
             if (n < 64)
                 break;
         }
-        state.mouse = mouse_connected;
         if (!mouse_connected)
-            last_mouse_buttons = 0, pressed_between = 0;
+            last_mouse_buttons = 0;
+        if (!mouse_connected && !usb.connected)
+            pressed_between = 0;
+        state.mouse = mouse_connected || usb.connected;
         // Windows' pointer precision: slow movement slower than the counts, quick movement up to 2.8 times
         // (its curve's shape, by counts per 8 ms, a USB mouse's report)
         const float per_report = std::sqrt(mx * mx + my * my) * (0.008f / std::max(dt, 0.001f));
@@ -375,12 +384,33 @@ const Input &input_poll(float dt) {
                 break;
             }
         state.mouse_raw_dx = mx, state.mouse_raw_dy = my;
+        // Settings > Diagnostics > Mouse log (WINEPS4_MOUSE_LOG=1): a second's movement in wine.log
+        static const bool mouse_log = [] {
+            const char *v = std::getenv("WINEPS4_MOUSE_LOG");
+            return v && !std::strcmp(v, "1");
+        }();
+        if (mouse_log) {
+            static double since = now;
+            static float sum_x = 0, sum_y = 0, largest = 0;
+            static int frames = 0, moving = 0;
+            sum_x += mx, sum_y += my, frames++;
+            if (mx || my)
+                moving++;
+            largest = std::max(largest, std::max(std::fabs(mx), std::fabs(my)));
+            if (now - since >= 1.0) {
+                if (moving)
+                    std::fprintf(stderr, "shell: mouse (%s): %+.0f, %+.0f counts in %d of %d frames, the largest %.0f a frame, buttons %x\n",
+                                 usb.connected ? "USB reports" : "libSceMouse", sum_x, sum_y, moving, frames, largest,
+                                 last_mouse_buttons | usb.buttons);
+                since = now, sum_x = sum_y = largest = 0, frames = moving = 0;
+            }
+        }
         state.mouse_dx = mx * pointer_gain * precision;
         state.mouse_dy = my * pointer_gain * precision;
         dx += state.mouse_dx;
         dy += state.mouse_dy;
         // held: as the last report has it, and a button pressed and let go between two frames counts this frame
-        const uint32_t buttons = last_mouse_buttons | (pressed_between & ~mouse_buttons_held);
+        const uint32_t buttons = last_mouse_buttons | usb.buttons | (pressed_between & ~mouse_buttons_held);
         mouse_buttons_held = buttons;
         if (buttons & 1) held |= BTN_CLICK;
         if (buttons & 2) held |= BTN_MENU;

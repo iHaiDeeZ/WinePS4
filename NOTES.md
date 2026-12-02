@@ -1110,3 +1110,20 @@ hidden cursor) get its counts as they came (Input::mouse_raw_dx/dy), as a PC's r
 Closing: Alt+F4 with a program in front sends its active window SC_CLOSE (also a full-screen game that keeps
 its keys); OPTIONS + the touch pad's button held a second does the same, and again within 10 s ends the
 process (ps4_local_kill, as Task Manager's End task). Alt+Tab was there (v00.6x).
+
+## v00.83's run: the sound still ran dry, the mouse in GTA (v00.84, 2026-12-02)
+
+logs/v00.83: the sound still ran dry (up to 37 a second) with gta-sa.exe at 19% of the cores: the priorities were
+not it (kept: they are right). Cause: DirectSound keeps 3 times its stream's latency written ahead
+(dsound/primary.c: aclen = min(buffer, 3 * frag), frag = GetStreamLatency); wineps4.drv said period + 0.67 ms =
+10.7 ms, so 32 ms were queued, and any 30 ms hold-up of its mixer thread (its event wait goes through the
+wineserver) emptied the port. Wine d80f161: a stream's latency is max(period, 30 ms) + 0.67 ms (DirectSound
+keeps ~90 ms ahead), the desktop's ring keeps 100 ms (RING_AHEAD_MS).
+GTA reads the mouse through DirectInput 8 (raw input, flags 0x230); the server's raw delta is taken before the
+cursor is clipped, so a relative move reaches it whole. The user: aiming "moves one direction or so". The mouse
+now as KBM-PS4 reads it (shell/usbmouse.cpp, KBM-PS4/kbm/source/main.c's reader): libSceUsbd loaded by path,
+every non-Sony boot mouse interface detached from the system's driver, claimed, its report descriptor parsed (X/Y
+16 bits for most mice), read in a thread (priority 600) every report; boot protocol when the descriptor isn't
+understood; looked for again every 2 s; given back at Power > Exit. libSceMouse still reads a mouse the system
+keeps (claim refused). Settings > Diagnostics: "USB mouse read directly" (WINEPS4_USB_MOUSE=0 off), "Mouse log"
+(WINEPS4_MOUSE_LOG=1: each second's counts, source, the largest in a frame, buttons).
