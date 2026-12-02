@@ -1164,3 +1164,15 @@ default). Every 10 s per process (the desktop, each program): its 8 busiest thre
 sockets, wineserver's; umtxn: locks and conditions; nanslp: sleeps). The kit's other new pieces: its D3D9 layer
 (uncommitted, another session's) draws only screen-space quads, no use for GTA; its RADV patches 0032/0033 are
 already in wineps4-gl.
+
+## v00.86: GTA SA "exit code 1" - an empty system.reg (v00.87, 2026-12-03)
+
+logs/v00.86: wineboot, explorer and gta-sa.exe all ended with exit code 1 in 0.1 s: "system.reg is not a valid
+registry file", "user.reg: Mismatched architecture '#arch=win64'", "'/data/WinePS4/prefix' is a 32-bit installation,
+it cannot support 64-bit applications". The console's prefix/system.reg had 0 bytes (2 Dec, after a freeze and a
+restart by hand): wineserver's save_branch writes reg<pid><n>.tmp and renames it over the file, and the PS4 kept
+the rename but not the data. v00.87: Wine 646a8f6 (server/registry.c, __PS4_WINE__): fflush + fsync before the
+rename. port/ps4_main.c check_registry (after setup_prefix, before wineserver): system.reg, user.reg, userdef.reg
+must start "WINE REGISTRY Version 2"; a whole one is copied to <name>.last-good, a broken one is put back from
+its .last-good, else from the package's prefix (registry-only installs such as Steam's then need installing
+again); wine.log says which.

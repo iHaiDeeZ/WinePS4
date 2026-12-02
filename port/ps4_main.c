@@ -518,6 +518,57 @@ static void setup_prefix( void )
            (long)(time( NULL ) - start) );
 }
 
+/* The registry's files whole at every start (v00.87). wineserver writes each to a temporary file and renames it
+ * over the old one, and the PS4 kept the rename but not what was written when it was restarted by hand after a
+ * freeze: v00.86's system.reg had 0 bytes, Wine called the prefix "a 32-bit installation" and every program,
+ * wineboot and explorer too, ended at once with exit code 1. wineserver now syncs the file before renaming it
+ * (Wine's server/registry.c); and here, before wineserver starts, a file that isn't a Wine registry is put back
+ * from its copy of the last start whose file was whole (<name>.last-good), else from the package's prefix (what
+ * programs wrote only there is then lost); a whole file becomes the copy. */
+static int registry_whole( const char *path )
+{
+    static const char magic[] = "WINE REGISTRY Version 2";
+    char head[sizeof(magic) - 1];
+    struct stat st;
+    int fd, ok;
+
+    if (stat( path, &st ) || st.st_size < (off_t)sizeof(head) + 16) return 0;
+    if ((fd = open( path, O_RDONLY )) < 0) return 0;
+    ok = read( fd, head, sizeof(head) ) == (ssize_t)sizeof(head) && !memcmp( head, magic, sizeof(head) );
+    close( fd );
+    return ok;
+}
+
+static void check_registry( void )
+{
+    static const char *const files[] = { "system.reg", "user.reg", "userdef.reg" };
+    unsigned int i;
+
+    if (!prefix_current()) return;  /* (a prefix being copied: setup_prefix's files) */
+    for (i = 0; i < sizeof(files) / sizeof(files[0]); i++)
+    {
+        char path[256], last[256], package[256];
+
+        snprintf( path, sizeof(path), PREFIX_DIR "/%s", files[i] );
+        snprintf( last, sizeof(last), PREFIX_DIR "/%s.last-good", files[i] );
+        snprintf( package, sizeof(package), WINE_APP_DIR "/prefix/%s", files[i] );
+        if (registry_whole( path ))
+        {
+            if (copy_file( path, last, 0644 ) && registry_whole( last )) continue;
+            logf_( "wineps4: registry: could not keep a copy of %s\n", files[i] );
+            continue;
+        }
+        if (registry_whole( last ) && copy_file( last, path, 0644 ) && registry_whole( path ))
+            logf_( "wineps4: registry: %s was not whole (the PS4 restarted while it was being saved): put back "
+                   "from the last start's copy\n", files[i] );
+        else if (copy_file( package, path, 0644 ) && registry_whole( path ))
+            logf_( "wineps4: registry: %s was not whole and had no copy: the package's put back (what programs "
+                   "had written only there is gone; install them again if they need it)\n", files[i] );
+        else
+            logf_( "wineps4: registry: %s is not whole and could not be put back\n", files[i] );
+    }
+}
+
 /* --- Programs: a process each -------------------------------------------------------------------
  * The desktop starts /app0/wineps4.bin for a program (WINEPS4_PROGRAM is in the desktop's
  * environment, so every process it starts has it); Wine's CreateProcess starts it too
@@ -1500,6 +1551,7 @@ static void *setup_thread( void *arg )
 
     ps4_shell_status( "starting" );
     setup_prefix();
+    check_registry();
     make_user_folders();
     trim_windows_startup();
     add_user_defaults();
