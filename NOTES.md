@@ -1151,3 +1151,16 @@ logs/v00.84 (and the user's clip gta-clip-20261202_202800.mp4 from /user/av_cont
 - Sound still ran dry 16 times a second with 80 ms queued: Audio log (on by default) now says, when a stream has
   less than two periods left for the desktop, how long ago the program last wrote and what it gave that isn't in
   the ring yet (report_late).
+
+## The thread profile (v00.86, 2026-12-03)
+
+Why is GTA SA slow (v00.85: gta-sa.exe 19% of the app's 7 cores; DirectSound's mixer wrote every 27-55 ms while
+WinePS4's timer signals it every 10 ms)? ps4-kit's hot profiler (ps4_sampler.cpp) can't be used in a program
+process: it looks at threads with SIGUSR1, which Wine's ntdll uses to suspend threads. Instead the desktop reads
+the kernel's record of every thread (kern.proc.all, as the freeze report: port/ps4_kstate.c, calibrated by the
+kernel report thread) every 100 ms: Settings > Diagnostics > Thread profile (WINEPS4_THREAD_PROFILE=1, off by
+default). Every 10 s per process (the desktop, each program): its 8 busiest threads with CPU % of a core
+(ki_runtime), running / ready with no core / on a kernel lock / asleep, and the sleeps' messages (select, sbwait:
+sockets, wineserver's; umtxn: locks and conditions; nanslp: sleeps). The kit's other new pieces: its D3D9 layer
+(uncommitted, another session's) draws only screen-space quads, no use for GTA; its RADV patches 0032/0033 are
+already in wineps4-gl.

@@ -1191,6 +1191,7 @@ const Toggle TOGGLES[] = {
     {"Vulkan log", "Programs' swapchains and frames a second (Vulkan, Direct3D through DXVK) in wine.log", "WINEPS4_VULKAN_LOG", "", "0"},
     {"Mouse log", "Every second the mouse moved, in wine.log: where it came from, its counts, the largest in one frame", "WINEPS4_MOUSE_LOG", "1", ""},
     {"Audio log", "Programs' sound streams in wine.log: their formats, and when one ran dry (the program wrote it late)", "WINEPS4_AUDIO_LOG", "", "0"},
+    {"Thread profile", "Every 10 s in wine.log: each program's busiest threads, their CPU time and how often they ran, waited for a core, or slept and on what (the kernel's view, no signals); applies when WinePS4 starts again", "WINEPS4_THREAD_PROFILE", "1", ""},
     {"Performance log", "Every 10 s in wine.log: each process's share of the CPU, the desktop's drawing time, free memory and who holds it", "WINEPS4_PERF_LOG", "", "0"},
     {"Freeze report", "When the desktop stands still for 6 s: where each thread of the app is (the kernel's view too), in hang.log", "WINEPS4_FREEZE_REPORT", "", "0"},
     {"Memory guard", "When the memory programs share is nearly gone, restarts a launcher's web window (Steam's) instead of the app standing still", "WINEPS4_MEMORY_GUARD", "", "0"},

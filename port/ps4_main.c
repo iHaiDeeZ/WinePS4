@@ -187,6 +187,7 @@ extern void ps4_heartbeat_beat( unsigned int beats );
 extern void ps4_heartbeat_requests( unsigned int requests );
 extern void ps4_heartbeat_child( int pid, const char *image );
 extern void ps4_kstate_prepare( void );
+extern void ps4_thread_profile_start( void );
 extern void ps4_wine_kstate_report( const char *reason );
 extern void (*ps4_kstate_log)( const char *line );
 extern void ps4_thread_name( const char *name );
@@ -1321,6 +1322,7 @@ static void *kstate_thread( void *arg )
     ps4_touch_stack( 64 << 10 );
     ps4_kstate_prepare();  /* (its pages touched now: the freeze may be the memory's) */
     ps4_kstate_probe();
+    ps4_thread_profile_start();  /* (v00.86: Settings > Diagnostics > Thread profile; its records' layout known now) */
     while (early_syscall3( 3 /* SYS_read */, kstate_wake[0], (long)&c, 1 ) == 1) ps4_wine_kstate_report( kstate_reason );
     return NULL;
 }

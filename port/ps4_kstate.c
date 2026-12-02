@@ -1060,3 +1060,206 @@ static void memory_probe_report( void )
     }
     log_line( &l );
 }
+
+/* --- The thread profile (v00.86) ------------------------------------------------------------------- */
+
+/* Settings > Diagnostics > Thread profile (WINEPS4_THREAD_PROFILE=1): every 100 ms the kernel's record of
+ * every thread of the desktop and the programs it started (kern.proc.all, as the freeze report reads it: no
+ * signal reaches the threads, Wine's SIGUSR1 stays its own), and every 10 s in wine.log, per process, its
+ * busiest threads: their CPU time (ki_runtime), how often they ran, stood ready with no core, or slept, and
+ * on what (the sleep's message: select/sbwait a socket - wineserver's, umtxn a lock or condition, nanslp a
+ * sleep, ...). Tells whether a game's main thread is held by a core's speed or by waiting. */
+#define PROFILE_THREADS 160
+#define PROFILE_WAITS   6
+
+struct profiled_thread
+{
+    int pid, tid, seen;
+    char name[17];
+    uint64_t runtime_start, runtime;
+    int looks, running, ready, locked, asleep;
+    struct { char key[9]; int n; } waits[PROFILE_WAITS];
+};
+static struct profiled_thread *profile;
+static int profile_count;
+
+static int profiled_pid( int pid, int desktop )
+{
+    int i;
+
+    if (pid == desktop) return 1;
+    for (i = 0; i < MAX_PIDS; i++)
+        if (__atomic_load_n( &kids[i].pid, __ATOMIC_ACQUIRE ) == pid) return 1;
+    return 0;
+}
+
+static void profile_look( const unsigned char *records, int n, int desktop )
+{
+    int i, j;
+
+    for (i = 0; i < n; i++)
+    {
+        const unsigned char *e = records + (size_t)i * kl.size;
+        const int pid = record_int( e, kl.pid ), tid = record_int( e, kl.tid ), stat = e[kl.stat];
+        struct profiled_thread *t = NULL;
+        long kiflag;
+
+        if (!profiled_pid( pid, desktop )) continue;
+        for (j = 0; j < profile_count; j++)
+            if (profile[j].tid == tid && profile[j].pid == pid) { t = &profile[j]; break; }
+        if (!t)
+        {
+            if (profile_count >= PROFILE_THREADS) continue;
+            t = &profile[profile_count++];
+            memset( t, 0, sizeof(*t) );
+            t->pid = pid, t->tid = tid;
+            memcpy( &t->runtime_start, e + kl.runtime, sizeof(t->runtime_start) );
+        }
+        memcpy( t->name, e + kl.tdname, 16 );
+        t->name[16] = 0;
+        memcpy( &t->runtime, e + kl.runtime, sizeof(t->runtime) );
+        memcpy( &kiflag, e + kl.kiflag, sizeof(kiflag) );
+        t->seen = 1;
+        t->looks++;
+        if (stat == 7 /* SLOCK */ || (kiflag & KI_LOCKBLOCK)) t->locked++;
+        else if (stat == 2 /* SRUN */) { if (e[kl.oncpu] != 0xff) t->running++; else t->ready++; }
+        else if (stat == 3 /* SSLEEP */)
+        {
+            char key[9];
+
+            t->asleep++;
+            memcpy( key, e + kl.wmesg, 8 );
+            key[8] = 0;
+            for (j = 0; j < PROFILE_WAITS && t->waits[j].n && strcmp( t->waits[j].key, key ); j++) ;
+            if (j < PROFILE_WAITS)
+            {
+                if (!t->waits[j].n) memcpy( t->waits[j].key, key, sizeof(key) );
+                t->waits[j].n++;
+            }
+        }
+    }
+}
+
+static void put_share( struct ps4_line *l, const char *what, int n, int looks )
+{
+    ps4_line_str( l, what );
+    ps4_line_num( l, looks ? (n * 100 + looks / 2) / looks : 0 );
+    ps4_line_str( l, "%" );
+}
+
+/* the window's report: each process, its threads by CPU time (the 8 busiest), then the window starts again */
+static void profile_report( double seconds, int desktop )
+{
+    static int done[PROFILE_THREADS];
+    int i, k;
+
+    memset( done, 0, sizeof(done) );
+    for (i = 0; i < profile_count; i++)
+    {
+        const int pid = profile[i].pid;
+        char name[32] = "the desktop";
+        struct ps4_line l;
+        int shown = 0;
+
+        if (done[i]) continue;
+        if (pid != desktop && !ps4_child_name( pid, name, sizeof(name) )) snprintf( name, sizeof(name), "pid %d", pid );
+        l.len = 0;
+        ps4_line_str( &l, "wineps4: threads of " );
+        ps4_line_str( &l, name );
+        ps4_line_str( &l, " (pid " );
+        ps4_line_num( &l, pid );
+        ps4_line_str( &l, "), the last " );
+        ps4_line_num( &l, (long long)(seconds + 0.5) );
+        ps4_line_str( &l, " s, the busiest:" );
+        log_line( &l );
+        for (;;)
+        {
+            const struct profiled_thread *t;
+            int best = -1, w;
+
+            for (k = 0; k < profile_count; k++)
+                if (!done[k] && profile[k].pid == pid &&
+                    (best < 0 || profile[k].runtime - profile[k].runtime_start > profile[best].runtime - profile[best].runtime_start))
+                    best = k;
+            if (best < 0) break;
+            done[best] = 1;
+            t = &profile[best];
+            if (shown++ >= 8 || !t->looks) continue;
+            l.len = 0;
+            ps4_line_str( &l, "wineps4:   thread " );
+            ps4_line_num( &l, t->tid );
+            if (t->name[0]) { ps4_line_str( &l, " (" ); ps4_line_str( &l, t->name ); ps4_line_str( &l, ")" ); }
+            ps4_line_str( &l, ": CPU " );
+            ps4_line_num( &l, (long long)((t->runtime - t->runtime_start) / (seconds * 1e4) + 0.5) );
+            ps4_line_str( &l, "% of a core;" );
+            put_share( &l, " running ", t->running, t->looks );
+            put_share( &l, ", ready with no core ", t->ready, t->looks );
+            if (t->locked) put_share( &l, ", on a kernel lock ", t->locked, t->looks );
+            put_share( &l, ", asleep ", t->asleep, t->looks );
+            for (w = 0; w < PROFILE_WAITS && t->waits[w].n; w++)
+            {
+                ps4_line_str( &l, w ? ", " : " (" );
+                ps4_line_str( &l, t->waits[w].key );
+                put_share( &l, " ", t->waits[w].n, t->looks );
+            }
+            if (w) ps4_line_str( &l, ")" );
+            log_line( &l );
+        }
+    }
+    /* the next window: threads gone are dropped, the others start again */
+    for (i = k = 0; i < profile_count; i++)
+    {
+        if (!profile[i].seen) continue;
+        profile[k] = profile[i];
+        profile[k].runtime_start = profile[k].runtime;
+        profile[k].looks = profile[k].running = profile[k].ready = profile[k].locked = profile[k].asleep = 0;
+        profile[k].seen = 0;
+        memset( profile[k].waits, 0, sizeof(profile[k].waits) );
+        k++;
+    }
+    profile_count = k;
+}
+
+static void *profile_thread( void *arg )
+{
+    int mib[3] = { 1 /* CTL_KERN */, 14 /* KERN_PROC */, 0 /* KERN_PROC_ALL */ };
+    const struct timespec tenth = { 0, 100000000 };
+    const int desktop = heartbeat ? heartbeat->desktop_pid : (int)getpid();
+    unsigned char *records;
+    uint64_t window = now_us();
+    void *buffer = NULL;
+
+    ps4_kit_set_thread_priority( PS4_PRIO_REPORT );  /* (its looks on time; it sleeps between them) */
+    ps4_thread_name( "thread profile" );
+    if (sceKernelMapFlexibleMemory( &buffer, KINFO_BUFFER, PROT_READ | PROT_WRITE, 0 ) ||
+        !(profile = calloc( PROFILE_THREADS, sizeof(*profile) )))
+    {
+        fprintf( stderr, "wineps4: thread profile: no memory for it\n" );
+        return NULL;
+    }
+    records = buffer;
+    fprintf( stderr, "wineps4: thread profile: every 10 s, the desktop's and the programs' busiest threads\n" );
+    for (;;)
+    {
+        size_t len = KINFO_BUFFER;
+        uint64_t now;
+
+        nanosleep( &tenth, NULL );
+        if (!kstate_sysctl( mib, 3, records, &len ) && kl.size) profile_look( records, (int)(len / kl.size), desktop );
+        if ((now = now_us()) - window >= 10000000)
+        {
+            profile_report( (now - window) / 1e6, desktop );
+            window = now;
+        }
+    }
+    return NULL;
+}
+
+void ps4_thread_profile_start( void )
+{
+    const char *setting = getenv( "WINEPS4_THREAD_PROFILE" );
+    pthread_t thread;
+
+    if (!setting || strcmp( setting, "1" )) return;
+    if (!pthread_create( &thread, NULL, profile_thread, NULL )) pthread_detach( thread );
+}
