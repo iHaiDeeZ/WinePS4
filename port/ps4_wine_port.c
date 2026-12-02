@@ -20,6 +20,7 @@
 #include <sys/resource.h>
 #include <sys/socket.h>
 #include <sys/types.h>
+#include <time.h>
 #include <unistd.h>
 
 #include <machine/sysarch.h>
@@ -321,10 +322,59 @@ extern int ac_ps4_quiesce( unsigned int timeout_ms );
 extern int ps4_outside_process;  /* (port/ps4_main.c) */
 static int gpu_used;  /* end_gpu found a GPU device in this process */
 
+/* v00.82: the handover between GPU programs. A GPU program's end makes the PS4 log "Game Close detected" and
+ * reset its compositor (GTA, Worms' launcher: v00.77-v00.81); a GPU program that opened the GPU within 2 s of
+ * it faulted the kernel some 17 s later (Worms' game after its launcher), one that came minutes later ran
+ * (the launcher after GTA). So a GPU program records when it ends (GPU_ENDED: CLOCK_MONOTONIC's nanoseconds,
+ * the same clock in every process), and Mesa's PS4 winsys asks before it opens the GPU
+ * (ac_ps4_before_gpu_open), which waits until WINEPS4_GPU_WAIT seconds (30; Settings > Diagnostics > GPU
+ * handover wait, 0: off) have passed since. Raw system calls at the end, as end_by_the_system. */
+#define GPU_ENDED "/data/WinePS4/gpu-ended"
+
+static void record_gpu_end( void )
+{
+    struct timespec now;
+    int64_t ns;
+    long fd;
+
+    if (raw_syscall3( 232 /* SYS_clock_gettime */, 4 /* CLOCK_MONOTONIC */, (long)&now, 0 )) return;
+    ns = (int64_t)now.tv_sec * 1000000000 + now.tv_nsec;
+    fd = raw_syscall3( 5 /* SYS_open */, (long)GPU_ENDED, O_WRONLY | O_CREAT | O_TRUNC, 0666 );
+    if (fd < 0) return;
+    raw_syscall3( 4 /* SYS_write */, fd, (long)&ns, sizeof(ns) );
+    raw_syscall3( 6 /* SYS_close */, fd, 0, 0 );
+}
+
+#ifndef WINEPS4_LITE
+void ac_ps4_before_gpu_open( void )
+{
+    const char *setting = getenv( "WINEPS4_GPU_WAIT" );
+    const long wait_s = setting && *setting ? atol( setting ) : 30;
+    struct timespec now, left;
+    int64_t ended = 0, since;
+    int fd;
+
+    if (wait_s <= 0 || (fd = open( GPU_ENDED, O_RDONLY )) < 0) return;
+    if (read( fd, &ended, sizeof(ended) ) != sizeof(ended)) ended = 0;
+    close( fd );
+    if (!ended || clock_gettime( CLOCK_MONOTONIC, &now )) return;
+    since = (int64_t)now.tv_sec * 1000000000 + now.tv_nsec - ended;
+    if (since < 0 || since >= (int64_t)wait_s * 1000000000) return;  /* (before a restart of the PS4, or long ago) */
+    left.tv_sec = (wait_s * 1000000000 - since) / 1000000000;
+    left.tv_nsec = (wait_s * 1000000000 - since) % 1000000000;
+    fprintf( stderr, "wineps4: process %d: a GPU program ended %.1f s ago: waits %.1f s before opening the GPU, while the "
+             "PS4 resets its compositor (Settings > Diagnostics > GPU handover wait)\n", (int)getpid(),
+             since / 1e9, left.tv_sec + left.tv_nsec / 1e9 );
+    while (nanosleep( &left, &left ) && errno == EINTR) {}
+    fprintf( stderr, "wineps4: process %d: opens the GPU\n", (int)getpid() );
+}
+#endif
+
 static void end_gpu( void )
 {
 #ifndef WINEPS4_LITE
     gpu_used = ac_ps4_quiesce( 1500 ) >= 0;
+    if (gpu_used) record_gpu_end();
 #endif
 }
 

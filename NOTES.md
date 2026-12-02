@@ -1070,3 +1070,23 @@ v00.81: program_main (port/ps4_main.c) changes to the folder of the last argumen
 Unix path before Wine starts, as Explorer does; a program a Windows program starts gets its parent's choice
 from Wine. Next: the game from Files with its files found, which also says whether the trap is the handover
 (launcher -> game) or the game's own drawing.
+
+## v00.81's run: GTA's videos, and the GPU handover (v00.82, 2026-12-02)
+
+logs/v00.81 (klog.txt read while the PS4 stood; wine.log's first 256 KiB). gta-sa.exe ended with exit code 1 at
+33.6 s: "Unimplemented function winegstreamer.dll.winegstreamer_create_wm_sync_reader" (wmvcore's delay
+import; winegstreamer is not built, the PS4 has no GStreamer). Wine b913a5b: wmvcore's readers
+(WMCreateSyncReader, WMCreateSyncReaderPriv, WMCreateReader) look winegstreamer.dll up and return
+HRESULT_FROM_WIN32(ERROR_MOD_NOT_FOUND) without it, as Windows without the codec; the game may skip its
+videos. Worms via its launcher: the kernel's view of three GPU programs in a row: gta-sa.exe (the first after
+the app's start, 298 submissions, fine) ended -> "Game Close detected", compositor reset; Launcher.exe opened
+the GPU minutes later and ran (3 submissions); it ended -> Game Close; WormsMayhem.exe opened the GPU 1.5 s
+later and the kernel faulted after its 40th submission (v00.78's wine.log: launcher end 227.5 s, game's GPU
+229.2 s, submit 40 at 239.6 s, its last line 244.2 s: ~17 s after the reset began). Every GPU program's end is
+a Game Close for the PS4 since v00.77 (cause unknown); a GPU program that opens the GPU during the ~20 s after
+it faults the kernel, one that comes later runs.
+v00.82: the handover wait. end_gpu records CLOCK_MONOTONIC in /data/WinePS4/gpu-ended when a GPU program
+ends; Mesa's device creation calls the weak hook ac_ps4_before_gpu_open (Mesa wineps4-gl bd34a1d) before it
+loads the GPU driver, and WinePS4's (port/ps4_wine_port.c) waits until 30 s have passed since
+(WINEPS4_GPU_WAIT seconds; Settings > Diagnostics > GPU handover wait, off: 0). wine.log says "a GPU program
+ended N s ago: waits M s before opening the GPU" and "opens the GPU".
