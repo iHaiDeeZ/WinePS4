@@ -1127,3 +1127,27 @@ every non-Sony boot mouse interface detached from the system's driver, claimed, 
 understood; looked for again every 2 s; given back at Power > Exit. libSceMouse still reads a mouse the system
 keeps (claim refused). Settings > Diagnostics: "USB mouse read directly" (WINEPS4_USB_MOUSE=0 off), "Mouse log"
 (WINEPS4_MOUSE_LOG=1: each second's counts, source, the largest in a frame, buttons).
+
+## v00.84's run: libSceMouse, frames, sound (v00.85, 2026-12-02)
+
+logs/v00.84 (and the user's clip gta-clip-20261202_202800.mp4 from /user/av_contents/video/NPXS20001/WINE00002/2ec).
+- libSceUsbd: sceKernelLoadStartModule("/system/common/lib/libSceUsbd.sprx") from the app = 0x80020002: the app
+  can't load it by path (a payload could). libSceMouse read instead (research/mouse/libSceMouse.sprx, decrypted
+  by the FTP; dis.txt): it opens /dev/hid (libSceMbus), reads kernel records of 0x18 bytes with ioctl 0x80104801
+  (+0 time, +8 X int16, +0xa Y int16, +0xc buttons, +0xe wheel int8, +0xf tilt, +0x10 left-handed, +0x14 the
+  user's pointer speed 0-8), merges devices (16-bit adds), and unless the speed is 4 scales X/Y: thresholds
+  {1,3,7,15,-,1,0,1,0}: speed 0-3 halves a move above it, 5-6 doubles, 7-8 makes it 4 times. v00.85
+  (shell/usbmouse.cpp mouse_unscale_patch): in this process's copy, "cmp esi,4; jne" (83 fe 04 75 0e 44 89 43 f4 41
+  0f bf 79 0a, once, +0x1537 of its text) has its jne made NOPs (sceKernelMprotect 7, then back): the counts at
+  every speed. wine.log says "libSceMouse gives the mouse's counts at every pointer speed (patched at +0x...)"
+  or why not.
+- Frames: GTA at 1920x1080 (8 MiB a frame) through the display socket inside the present; the program waited
+  until the desktop read it and swizzled it under the windows' lock. ~15 frames a second on the desktop, gta-sa.exe
+  20-25% of the cores. v00.85 (Wine 933eb90): queue_frame (wineps4.drv vulkan.c) copies the frame once and a
+  sender thread (no Wine thread: ps4drv_send_frame_packed, no ERR) writes the newest, a frame the desktop had no
+  time for is replaced; Settings > Diagnostics "Frames sent apart" (WINEPS4_FRAMES_ASYNC=0: as before). The
+  desktop (shell/winwindows.cpp to_canvas) swizzles BGRX/alpha 4 pixels an SSSE3 instruction before the lock and
+  memcpys rows under it.
+- Sound still ran dry 16 times a second with 80 ms queued: Audio log (on by default) now says, when a stream has
+  less than two periods left for the desktop, how long ago the program last wrote and what it gave that isn't in
+  the ring yet (report_late).

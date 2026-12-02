@@ -95,6 +95,7 @@ void load_mouse() {
     const int init = sceMouseInit();
     trace("mouse module loaded, sceMouseInit", init);
     mouse_loaded = true;
+    mouse_unscale_patch();
 }
 
 // the signed-in users' controllers: the first user's first, then the others in the system's order

@@ -108,6 +108,94 @@ static void present_frame( unsigned long long host, const void *pixels, unsigned
     if (hwnd) ps4drv_present_pixels( hwnd, pixels, width, height, row_bytes, bgra );
 }
 
+/* (v00.85) Frames go to the desktop from a thread of their own. A 1920x1080 frame is 8 MiB: written into the
+ * desktop's socket inside the program's present, the program waited each frame until the desktop had read it and
+ * turned it into its window's pixels (GTA San Andreas drew some 15 frames a second at 20% of the cores, and its
+ * sound threads waited with it). Now the present copies the frame once and goes on; the sender writes the newest
+ * one, and a frame the desktop had no time for is replaced by the next (as a mailbox swapchain drops one).
+ * WINEPS4_FRAMES_ASYNC=0 (Settings > Diagnostics): in the present, as before. */
+struct queued_frame
+{
+    struct ps4_display_header msg;
+    char  *bits;
+    size_t size, capacity;
+};
+static pthread_mutex_t frames_lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t frames_cond = PTHREAD_COND_INITIALIZER;
+static struct queued_frame frames[2];
+static int frame_pending = -1, frame_sending = -1, frame_sender = 0;  /* (frame_sender: 1 running, -1 off) */
+
+static void *frame_sender_thread( void *arg )
+{
+    for (;;)
+    {
+        int i;
+
+        pthread_mutex_lock( &frames_lock );
+        while (frame_pending < 0) pthread_cond_wait( &frames_cond, &frames_lock );
+        i = frame_pending;
+        frame_pending = -1;
+        frame_sending = i;
+        pthread_mutex_unlock( &frames_lock );
+
+        ps4drv_send_frame_packed( &frames[i].msg, frames[i].bits );
+
+        pthread_mutex_lock( &frames_lock );
+        frame_sending = -1;
+        pthread_mutex_unlock( &frames_lock );
+    }
+    return NULL;
+}
+
+/* the frame queued for the sender; FALSE: send it here */
+static BOOL queue_frame( const struct ps4_display_header *msg, const void *pixels, unsigned row_bytes )
+{
+    const size_t row_size = (size_t)(msg->right - msg->left) * 4, rows = msg->bottom - msg->top, size = row_size * rows;
+    struct queued_frame *frame;
+    const char *src = pixels;
+    char *dst;
+    size_t y;
+    int i;
+
+    if (!frame_sender)
+    {
+        const char *setting = getenv( "WINEPS4_FRAMES_ASYNC" );
+        pthread_t thread;
+
+        frame_sender = -1;
+        if ((!setting || strcmp( setting, "0" )) && ps4drv_display_ready() &&
+            !pthread_create( &thread, NULL, frame_sender_thread, NULL ))
+        {
+            pthread_detach( thread );
+            frame_sender = 1;
+        }
+    }
+    if (frame_sender < 0) return FALSE;
+
+    pthread_mutex_lock( &frames_lock );
+    i = frame_sending == 0 ? 1 : 0;
+    if (frame_pending == i) frame_pending = -1;  /* (the desktop had no time for it: this one instead) */
+    pthread_mutex_unlock( &frames_lock );
+
+    frame = &frames[i];
+    if (frame->capacity < size)
+    {
+        char *bits = realloc( frame->bits, size );
+        if (!bits) return FALSE;
+        frame->bits = bits;
+        frame->capacity = size;
+    }
+    for (y = 0, dst = frame->bits; y < rows; y++, src += row_bytes, dst += row_size) memcpy( dst, src, row_size );
+    frame->size = size;
+
+    pthread_mutex_lock( &frames_lock );
+    frame->msg = *msg;
+    frame_pending = i;
+    pthread_cond_signal( &frames_cond );
+    pthread_mutex_unlock( &frames_lock );
+    return TRUE;
+}
+
 /* A frame for a window's client area (Vulkan's above, OpenGL's: opengl.c), sent to the desktop as pixels of the
  * top-level window it is in; rows top-down, row_bytes apart */
 void ps4drv_present_pixels( HWND hwnd, const void *pixels, unsigned width, unsigned height, unsigned row_bytes, int bgra )
@@ -132,7 +220,7 @@ void ps4drv_present_pixels( HWND hwnd, const void *pixels, unsigned width, unsig
     msg.bottom = min( msg.top + (int)height, msg.height );
     if (!bgra) msg.flags = PS4_PIXELS_RGBA;
     if (msg.right <= msg.left || msg.bottom <= msg.top) return;
-    ps4drv_send_frame( &msg, pixels, row_bytes );
+    if (!queue_frame( &msg, pixels, row_bytes )) ps4drv_send_frame( &msg, pixels, row_bytes );
 }
 
 static VkResult PS4DRV_vulkan_surface_create( HWND hwnd, const struct vulkan_instance *instance, VkSurfaceKHR *handle,

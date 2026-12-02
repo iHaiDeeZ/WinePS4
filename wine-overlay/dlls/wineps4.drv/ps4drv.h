@@ -59,5 +59,7 @@ extern UINT PS4DRV_OpenGLInit( UINT version, const struct opengl_funcs *opengl_f
 extern BOOL ps4drv_send( const struct ps4_display_header *header, const void *data, UINT data_size );
 extern BOOL ps4drv_send_rows( const struct ps4_display_header *header, const void *bits, UINT stride );
 extern BOOL ps4drv_send_frame( const struct ps4_display_header *header, const void *bits, UINT row_bytes );
+extern BOOL ps4drv_display_ready(void);
+extern BOOL ps4drv_send_frame_packed( const struct ps4_display_header *header, const void *bits );
 
 #endif /* __WINE_PS4DRV_H */

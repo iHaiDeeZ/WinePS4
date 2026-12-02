@@ -24,6 +24,7 @@
 #include "config.h"
 
 #include <stdarg.h>
+#include <time.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -71,6 +72,8 @@ struct ps4_stream
     BYTE *ring_data;
     size_t ring_size;
     UINT32 ring_target;             /* frames kept in the ring ahead of the desktop */
+    LONGLONG last_write;            /* (v00.85, Audio log) when the program last wrote frames, and the last report */
+    LONGLONG last_late_report;
 
     BOOL playing, please_quit;
     UINT64 written_frames, last_pos_frames;
@@ -93,6 +96,13 @@ static const REFERENCE_TIME min_period = 50000;
 static const REFERENCE_TIME STREAM_LATENCY = 300000;
 
 static void ps4_write_data( struct ps4_stream *stream );
+
+static LONGLONG monotonic_100ns(void)
+{
+    struct timespec ts;
+    clock_gettime( CLOCK_MONOTONIC, &ts );
+    return (LONGLONG)ts.tv_sec * 10000000 + ts.tv_nsec / 100;
+}
 
 static ULONG_PTR zero_bits = 0;
 static int audio_log = 1;  /* Settings > Diagnostics > Audio log: streams in wine.log (WINEPS4_AUDIO_LOG=0: off) */
@@ -670,6 +680,21 @@ static void ps4_write_data( struct ps4_stream *stream )
     stream->in_ring_frames += new_frames;
 }
 
+/* (v00.85) Settings > Diagnostics > Audio log: when the desktop has less than two periods left of a stream,
+ * once a second, how long ago the program last wrote (its mixer late: DirectSound's thread) and what it gave
+ * that isn't in the ring yet (the timer late) */
+static void report_late( struct ps4_stream *stream )
+{
+    const LONGLONG now = monotonic_100ns();
+
+    if (!audio_log || !stream->ring || stream->in_ring_frames >= 2 * stream->period_frames) return;
+    if (now - stream->last_late_report < 10000000) return;
+    stream->last_late_report = now;
+    fprintf( stderr, "wineps4: audio: process %d: %u frames left for the desktop; the program wrote last %lld ms ago, "
+             "%u frames it gave not in the ring yet\n", (int)getpid(), stream->in_ring_frames,
+             stream->last_write ? (now - stream->last_write) / 10000 : -1LL, stream->held_frames - stream->in_ring_frames );
+}
+
 static NTSTATUS ps4audio_timer_loop( void *args )
 {
     struct timer_loop_params *params = args;
@@ -687,6 +712,7 @@ static NTSTATUS ps4audio_timer_loop( void *args )
     {
         if (stream->playing && stream->held_frames)
             ps4_write_data( stream );
+        if (stream->playing) report_late( stream );
         if (stream->event)
             NtSetEvent( stream->event, NULL );
         ps4_unlock( stream );
@@ -817,6 +843,7 @@ static NTSTATUS ps4audio_release_render_buffer( void *args )
 
     stream->held_frames += written_frames;
     stream->written_frames += written_frames;
+    stream->last_write = monotonic_100ns();
     stream->getbuf_last = 0;
     /* into the ring at once: the desktop has them even when this stream's timer thread is late */
     if (stream->playing && stream->ring) ps4_write_data( stream );

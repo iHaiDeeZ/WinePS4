@@ -20,5 +20,7 @@ bool usbmouse_start();
 UsbMouseTake usbmouse_take();
 // Gives the mice back to the system (its own driver: the PS4's menus have the mouse again)
 void usbmouse_stop();
+// libSceMouse made to give the mouse's counts whatever the PS4's pointer speed is (v00.85); false: left as it is
+bool mouse_unscale_patch();
 
 } // namespace shell

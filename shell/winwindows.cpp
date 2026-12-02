@@ -12,6 +12,7 @@
 #include <set>
 
 #include <pthread.h>
+#include <tmmintrin.h>
 #include <sys/socket.h>
 #include <unistd.h>
 
@@ -112,7 +113,28 @@ void resize_pixels(WinWindow &w, int bw, int bh) {
     w.bw = bw, w.bh = bh;
 }
 
+// (v00.85) a frame's pixels as the canvas has them, in place: Windows' BGRX turned RGBA (or a Vulkan frame's RGBA
+// given its alpha), 4 pixels an instruction (SSSE3, which the PS4's Jaguar has); done before the windows' lock is
+// taken (it was taken for all of a 1080p frame's 2 million pixels, and the desktop's drawing waited)
+__attribute__((target("ssse3"))) void to_canvas(uint32_t *p, size_t n, bool rgba) {
+    const __m128i alpha = _mm_set1_epi32(static_cast<int>(0xff000000u));
+    const __m128i swap = _mm_setr_epi8(2, 1, 0, 3, 6, 5, 4, 7, 10, 9, 8, 11, 14, 13, 12, 15);
+    size_t i = 0;
+    for (; i + 4 <= n; i += 4) {
+        __m128i v = _mm_loadu_si128(reinterpret_cast<const __m128i *>(p + i));
+        if (!rgba)
+            v = _mm_shuffle_epi8(v, swap);
+        _mm_storeu_si128(reinterpret_cast<__m128i *>(p + i), _mm_or_si128(v, alpha));
+    }
+    for (; i < n; i++) {
+        const uint32_t v = p[i];
+        p[i] = rgba ? 0xff000000 | v : 0xff000000 | (v & 0x0000ff00) | ((v >> 16) & 0xff) | ((v & 0xff) << 16);
+    }
+}
+
 void handle(const ps4_display_header &m, std::vector<uint8_t> &data) {
+    if (m.type == PS4_DISPLAY_PIXELS)
+        to_canvas(reinterpret_cast<uint32_t *>(data.data()), data.size() / 4, m.flags & PS4_PIXELS_RGBA);
     std::lock_guard guard(lock);
     if (m.type != PS4_DISPLAY_PIXELS && m.type != PS4_DISPLAY_TEXT)
         layout_changed = true;
@@ -143,20 +165,11 @@ void handle(const ps4_display_header &m, std::vector<uint8_t> &data) {
         else
             w.dx0 = std::min(w.dx0, m.left), w.dy0 = std::min(w.dy0, m.top), w.dx1 = std::max(w.dx1, m.right),
             w.dy1 = std::max(w.dy1, m.bottom);
-        const uint32_t *src = reinterpret_cast<const uint32_t *>(data.data());
-        const bool rgba = m.flags & PS4_PIXELS_RGBA;  // (a Vulkan frame: the canvas's order already)
-        for (int y = m.top; y < m.bottom; y++, src += cols) {
-            uint32_t *dst = &w.pixels[static_cast<size_t>(y) * w.bw + m.left];
-            if (rgba) {
-                for (int x = 0; x < cols; x++)
-                    dst[x] = 0xff000000 | src[x];
-                continue;
-            }
-            for (int x = 0; x < cols; x++) {
-                const uint32_t p = src[x];  // Windows' BGRX
-                dst[x] = 0xff000000 | (p & 0x0000ff00) | ((p >> 16) & 0xff) | ((p & 0xff) << 16);
-            }
-        }
+        if (data.size() < static_cast<size_t>(cols) * (m.bottom - m.top) * 4)
+            break;
+        const uint32_t *src = reinterpret_cast<const uint32_t *>(data.data());  // (the canvas's order: to_canvas)
+        for (int y = m.top; y < m.bottom; y++, src += cols)
+            std::memcpy(&w.pixels[static_cast<size_t>(y) * w.bw + m.left], src, static_cast<size_t>(cols) * 4);
         break;
     }
     case PS4_DISPLAY_TITLE:

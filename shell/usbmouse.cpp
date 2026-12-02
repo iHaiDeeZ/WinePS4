@@ -414,3 +414,71 @@ void usbmouse_stop() {
 }
 
 } // namespace shell
+
+namespace shell {
+
+// ---- libSceMouse without the PS4's pointer speed (v00.85) ----
+// libSceMouse (/system/common/lib, read 2026-12-02: research/mouse) reads the kernel's mouse records from /dev/hid
+// (ioctl 0x80104801: 16-bit X/Y, wheel, the user's handedness and pointer speed) and, unless the speed is the
+// middle one (4 of 0-8), scales X and Y: above it a move larger than 0-1 counts is doubled (5, 6) or made 4 times
+// (7, 8), below it a move larger than 1/3/7/15 counts is halved. Its one test, "cmp esi, 4; jne scale", is made
+// to fall through here, in the copy of the library this process has: every speed then gives the mouse's counts,
+// as a PC's raw input, and WinePS4's own speed setting moves the pointer.
+extern "C" {
+int sceKernelGetModuleList(int *handles, size_t num, size_t *actual);
+int sceKernelMprotect(const void *addr, size_t len, int prot);
+struct Ps4ModuleSegment {
+    void *address;
+    uint32_t size;
+    int32_t prot;
+};
+struct Ps4ModuleInfo {
+    size_t size;
+    char name[256];
+    Ps4ModuleSegment segment[4];
+    uint32_t segment_count;
+    uint8_t fingerprint[20];
+};
+int sceKernelGetModuleInfo(int handle, Ps4ModuleInfo *info);
+}
+
+bool mouse_unscale_patch() {
+    static const uint8_t TEST[] = {0x83, 0xfe, 0x04, 0x75, 0x0e, 0x44, 0x89, 0x43, 0xf4, 0x41, 0x0f, 0xbf, 0x79, 0x0a};
+    int handles[256];
+    size_t count = 0;
+    if (sceKernelGetModuleList(handles, 256, &count) != 0)
+        return false;
+    for (size_t i = 0; i < count && i < 256; i++) {
+        Ps4ModuleInfo info{};
+        info.size = sizeof(info);
+        if (sceKernelGetModuleInfo(handles[i], &info) != 0 || std::strncmp(info.name, "libSceMouse", 11) != 0)
+            continue;
+        for (uint32_t s = 0; s < info.segment_count && s < 4; s++) {
+            const Ps4ModuleSegment &seg = info.segment[s];
+            if (!(seg.prot & 4) || !seg.address || seg.size < sizeof(TEST))  // (its code)
+                continue;
+            uint8_t *code = static_cast<uint8_t *>(seg.address);
+            for (uint32_t at = 0; at + sizeof(TEST) <= seg.size; at++) {
+                if (std::memcmp(code + at, TEST, sizeof(TEST)) != 0)
+                    continue;
+                uint8_t *jne = code + at + 3;
+                uint8_t *page = reinterpret_cast<uint8_t *>(reinterpret_cast<uintptr_t>(jne) & ~uintptr_t(0x3fff));
+                const int rw = sceKernelMprotect(page, 0x8000, 7);
+                if (rw != 0) {
+                    std::fprintf(stderr, "shell: libSceMouse's pointer speed stays (its code not writable: 0x%x)\n", rw);
+                    return false;
+                }
+                jne[0] = 0x90, jne[1] = 0x90;
+                sceKernelMprotect(page, 0x8000, seg.prot);
+                std::fprintf(stderr, "shell: libSceMouse gives the mouse's counts at every pointer speed (patched at +0x%x)\n", at + 3);
+                return true;
+            }
+            std::fprintf(stderr, "shell: libSceMouse's pointer speed test not found (another firmware's library)\n");
+            return false;
+        }
+    }
+    std::fprintf(stderr, "shell: libSceMouse not loaded: nothing patched\n");
+    return false;
+}
+
+} // namespace shell

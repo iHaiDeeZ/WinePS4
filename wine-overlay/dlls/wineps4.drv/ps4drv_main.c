@@ -19,6 +19,7 @@
 #include "config.h"
 
 #include <errno.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
@@ -122,6 +123,43 @@ BOOL ps4drv_send_rows( const struct ps4_display_header *header, const void *bits
         ret = write_all( &msg, sizeof(msg) );
         for (y = header->top; ret && y < header->bottom; y++, row += stride) ret = write_all( row, row_size );
         if (!ret) lost_display();
+    }
+    pthread_mutex_unlock( &socket_mutex );
+    return ret;
+}
+
+/* (v00.85) the desktop's socket open, from a Wine thread: the frame sender (vulkan.c) only writes to it */
+BOOL ps4drv_display_ready(void)
+{
+    BOOL ok;
+
+    pthread_mutex_lock( &socket_mutex );
+    ok = connect_display();
+    pthread_mutex_unlock( &socket_mutex );
+    return ok;
+}
+
+/* PIXELS of a frame, its rows packed, from the frame sender's thread (vulkan.c), which is no Wine thread: it neither
+ * connects nor logs through Wine's debug channels */
+BOOL ps4drv_send_frame_packed( const struct ps4_display_header *header, const void *bits )
+{
+    struct ps4_display_header msg = *header;
+    size_t size = (size_t)(header->right - header->left) * 4 * (header->bottom - header->top);
+    BOOL ret = FALSE;
+
+    msg.size = sizeof(msg) + size;
+    msg.pid = getpid();
+    pthread_mutex_lock( &socket_mutex );
+    if (display_fd != -1)
+    {
+        ret = write_all( &msg, sizeof(msg) ) && write_all( bits, size );
+        if (!ret)
+        {
+            fprintf( stderr, "wineps4.drv: lost the WinePS4 desktop while sending a frame: %s\n", strerror( errno ) );
+            close( display_fd );
+            display_fd = -1;
+            display_failed = TRUE;
+        }
     }
     pthread_mutex_unlock( &socket_mutex );
     return ret;
