@@ -1176,3 +1176,9 @@ rename. port/ps4_main.c check_registry (after setup_prefix, before wineserver): 
 must start "WINE REGISTRY Version 2"; a whole one is copied to <name>.last-good, a broken one is put back from
 its .last-good, else from the package's prefix (registry-only installs such as Steam's then need installing
 again); wine.log says which.
+
+## Diagnostics in three columns (v00.88, 2026-12-03)
+
+The user's screenshot (logs/v00.87/screenshot-222753.jpg): Settings > Diagnostics showed 18 of 20 switches in two
+columns of 100 px; Thread profile and Starvation guard were below the window. v00.88: three columns (7 rows), the
+details at 17 px lines; the USB mouse switch's text shortened to fit three lines.

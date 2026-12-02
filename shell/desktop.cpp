@@ -1200,7 +1200,7 @@ const Toggle TOGGLES[] = {
     {"Threads take turns", "Programs' threads get Windows-like time slices (round robin): games' busy waits don't hold a core", "WINEPS4_THREADS_RR", "", "0"},
     {"GPU handover wait", "A program starting within 30 s of another GPU program's end waits that long before it uses the GPU, while the PS4 resets its compositor (Worms' game after its launcher faulted the PS4's kernel)", "WINEPS4_GPU_WAIT", "", "0"},
     {"Frames sent apart", "A game's frames go to the desktop from a thread of their own and it doesn't wait for the desktop (off: in its present, as before v00.85)", "WINEPS4_FRAMES_ASYNC", "", "0"},
-    {"USB mouse read directly", "The USB mouse's own reports (libSceUsbd, every one, its full counts) instead of the PS4's mouse library; applies when WinePS4 starts again. Closed other than by Power > Exit, the PS4's menus get the mouse back once it is plugged in again", "WINEPS4_USB_MOUSE", "", "0"},
+    {"USB mouse read directly", "The USB mouse's own reports (libSceUsbd) instead of the PS4's mouse library; applies when WinePS4 starts again. Closed other than by Power > Exit: plug the mouse in again for the PS4's menus", "WINEPS4_USB_MOUSE", "", "0"},
     {"Starvation guard","A thread left without a core for a second is raised for a moment; applies when WinePS4 starts again", "WINEPS4_GUARD", "", "0"},
 };
 
@@ -3455,11 +3455,13 @@ Rect swatch_rect(const Window &w, int i) {
     return Rect{a.x + (i % 8) * (SWATCH + 16), a.y + 244 + (i / 8) * (SWATCH + 16), SWATCH, SWATCH};
 }
 Rect custom_color_rect(const Window &w) { const Rect a = settings_area(w); return Rect{a.x, a.y + 244 + 2 * (SWATCH + 16) + 10, 240, 40}; }
-// Diagnostics' switches in two columns (one under the other, the 12th was under the taskbar)
-constexpr int TOGGLE_ROWS = (static_cast<int>(std::size(TOGGLES)) + 1) / 2, TOGGLE_PITCH = 100;
+// Diagnostics' switches in three columns (one under the other; with two, v00.86's 21st and 22nd were below the
+// window's edge: Thread profile couldn't be switched on)
+constexpr int TOGGLE_COLUMNS = 3, TOGGLE_ROWS = (static_cast<int>(std::size(TOGGLES)) + TOGGLE_COLUMNS - 1) / TOGGLE_COLUMNS,
+              TOGGLE_PITCH = 100;
 Rect toggle_rect(const Window &w, int i) {
     const Rect a = settings_area(w);
-    const int cw = (a.w - 16) / 2;
+    const int cw = (a.w - 16 * (TOGGLE_COLUMNS - 1)) / TOGGLE_COLUMNS;
     return Rect{a.x + i / TOGGLE_ROWS * (cw + 16), a.y + 60 + i % TOGGLE_ROWS * TOGGLE_PITCH, cw, TOGGLE_PITCH - 8};
 }
 // a page's cards, one under the other (System, Bluetooth & devices)
@@ -6289,7 +6291,7 @@ void draw_settings(Canvas &c, Window &w) {
             const Rect r = toggle_rect(w, i);
             panel(c, r.x, r.y, r.w, r.h, 6, hover == id + "toggle" + std::to_string(i) ? CARD_HOT : CARD, CARD_BORDER);
             c.text(r.x + 22, r.y + 32, TOGGLES[i].title, 16, TEXT, Weight::Regular, r.w - 150);
-            c.text_wrapped(r.x + 22, r.y + 56, TOGGLES[i].detail, 13, TEXT3, r.w - 44, 18);
+            c.text_wrapped(r.x + 22, r.y + 54, TOGGLES[i].detail, 13, TEXT3, r.w - 44, 17);
             draw_switch(c, Rect{r.x, r.y, r.w, 52}, toggle_on(TOGGLES[i]));
         }
         c.text_wrapped(a.x, a.y + 60 + TOGGLE_ROWS * TOGGLE_PITCH + 14,
