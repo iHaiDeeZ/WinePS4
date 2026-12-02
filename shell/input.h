@@ -42,6 +42,8 @@ struct Input {
     // the USB mouse's own movement this poll (its counts times the speed setting), for programs that
     // take the mouse (mouse_dx/dy also move x, y)
     float mouse_dx = 0, mouse_dy = 0;
+    // (v00.83) the mouse's counts this poll as they came, for programs that take the mouse (a PC's raw input)
+    float mouse_raw_dx = 0, mouse_raw_dy = 0;
     // all of this poll's pointer movement (mouse, stick, touch pad), before the screen's edge stops it
     float pointer_dx = 0, pointer_dy = 0;
     int wheel = 0;              // the mouse's wheel, in Windows' units (120 a notch; positive: up)
@@ -49,6 +51,8 @@ struct Input {
     PadState pads[PAD_COUNT];
     // L1+L2+R1+R2 held together for half a second on a controller (once per hold): game mode on or off
     bool pad_chord = false;
+    // OPTIONS and the touch pad's button held together for a second (once per hold): close the program in front
+    bool pad_close = false;
 };
 
 void input_open();

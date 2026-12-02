@@ -1090,3 +1090,23 @@ ends; Mesa's device creation calls the weak hook ac_ps4_before_gpu_open (Mesa wi
 loads the GPU driver, and WinePS4's (port/ps4_wine_port.c) waits until 30 s have passed since
 (WINEPS4_GPU_WAIT seconds; Settings > Diagnostics > GPU handover wait, off: 0). wine.log says "a GPU program
 ended N s ago: waits M s before opening the GPU" and "opens the GPU".
+
+## GTA San Andreas runs; its sound, the mouse, closing programs (v00.83, 2026-12-02)
+
+v00.82 on .90: GTA SA plays (its videos skipped). logs/v00.82: stream 2 of gta-sa.exe ran dry up to 43 times a
+second while the game used ~40% of the app's 7 cores: its sound threads were late, not the CPU short. Wine's
+wineserver applies SetThreadPriority with Linux and macOS calls only: on the PS4 DirectSound's mixer thread,
+mmdevapi's timer thread and winmm's (all THREAD_PRIORITY_TIME_CRITICAL) ran with the game's busy ones.
+Wine b8f76f1 (ntdll unix, __PS4_WINE__): ps4_windows_priority after ThreadPriority/ThreadBasePriority and at a
+thread's start: the thread's base priority moves it from ps4_new_thread_priority (700 programs, 760 web
+helpers) by 10 a step, 40 for time critical/idle, never above 650 (desktop 640, wineserver 600 stay ahead);
+scePthreadSetprio on the thread's pthread_id (its TEB's ntdll_thread_data, same process only).
+The mouse (shell/input.cpp): sceMouseRead 64 reports at a time until fewer come (8 a frame lost a fast mouse's
+movement); its buttons stay held between reports (they were let go in a frame without a report: the right button
+held to aim in GTA was released while the mouse stood still), a press and release in one frame still a click.
+The pointer: Windows' speed slider's multipliers (10: 1 count = 1 pixel; was 1.6) and an "Enhance pointer
+precision" curve (0.6x slow, up to 2.8x quick, by counts per 8 ms). Games that take the mouse (clipped or
+hidden cursor) get its counts as they came (Input::mouse_raw_dx/dy), as a PC's raw input.
+Closing: Alt+F4 with a program in front sends its active window SC_CLOSE (also a full-screen game that keeps
+its keys); OPTIONS + the touch pad's button held a second does the same, and again within 10 s ends the
+process (ps4_local_kill, as Task Manager's End task). Alt+Tab was there (v00.6x).

@@ -6444,7 +6444,7 @@ void draw_devices_page(Canvas &c, const Window &w) {
     const char *const lines[] = {
         "Automatic: a game that reads controllers (XInput, DirectInput) gets them as Xbox controllers while it is in",
         "front; the desktop's windows, Start and Steam keep the pointer. Programs: whichever program is in front.",
-        "Hold L1+L2+R1+R2 to give the controller to the program in front, or back to the pointer (remembered).",
+        "Hold L1+L2+R1+R2: the controller to the program in front or back (remembered); OPTIONS+touch pad: close it.",
         "A game without controller support gets it as keys: left stick WASD, right stick mouse, R2/L2 clicks,",
         "R1/L1 wheel, Cross Space, Square E, Circle Ctrl, Triangle R, OPTIONS Esc, touch pad Tab, L3 Shift, D-pad 1-4.",
         "Pointer: left stick or touch pad moves it, Cross clicks, Square right-clicks, Triangle keyboard, OPTIONS Start.",
@@ -7538,6 +7538,26 @@ extern "C" void ps4_shell_run(const char *) {
         ps4_desktop_phase("giving the controllers");
         if (update_game_mode(in, t))
             dirty = true;
+        // OPTIONS + the touch pad's button held a second (v00.83): the program in front is asked to close, as
+        // Alt+F4 does; the same again within 10 s while it still runs ends it (Task Manager's End task)
+        if (in.pad_close && live) {
+            static int asked_pid = 0;
+            static double asked_at = -100;
+            const uint64_t front = desktop_on_top ? 0 : winwin_active();
+            const int pid = front ? winwin_pid(front) : 0;
+            if (!pid) {
+                toast = Toast{"No program in front to close", t + 3};
+            } else if (pid == asked_pid && t - asked_at < 10) {
+                ps4_local_kill(pid);
+                toast = Toast{"Ended " + winwin_title(pid), t + 3};
+                asked_pid = 0;
+            } else {
+                winwin_command(front, 0xf060);  // SC_CLOSE
+                toast = Toast{"Closing " + winwin_title(pid) + " (hold OPTIONS + touch pad again to end it)", t + 4};
+                asked_pid = pid, asked_at = t;
+            }
+            dirty = true;
+        }
         game_keys(in, dt);
 
         // a USB keyboard, as on a PC: the desktop's own window in front (Files, Notepad, ...), its menus
@@ -7581,6 +7601,17 @@ extern "C" void ps4_shell_run(const char *) {
                         dirty = true;
                     }
                     continue;
+                }
+                // Alt+F4 (v00.83): the program in front closes, as Windows' Alt+F4 (its window's SC_CLOSE), also a
+                // full-screen game that takes its keys for itself; the desktop's own windows close in desktop_key
+                if (k.vkey == 0x73 && key_alt && !key_ctrl && !to_desktop && !keyboard_active()) {
+                    const uint64_t front = winwin_active();
+                    if (k.down && live && front) {
+                        winwin_command(front, 0xf060);  // SC_CLOSE
+                        dirty = true;
+                    }
+                    if (front)
+                        continue;
                 }
                 if (k.vkey == VK_ESCAPE && key_ctrl && key_shift) {
                     if (k.down && live)
@@ -7647,7 +7678,9 @@ extern "C" void ps4_shell_run(const char *) {
         if (captured) {
             constexpr uint32_t MOVE = 0x0001, LEFTDOWN = 0x0002, LEFTUP = 0x0004, RIGHTDOWN = 0x0008, RIGHTUP = 0x0010,
                                MIDDLEDOWN = 0x0020, MIDDLEUP = 0x0040, WHEEL = 0x0800;
-            capture_rem_x += in.pointer_dx, capture_rem_y += in.pointer_dy;
+            // the mouse's counts as they came (a PC's raw input: no pointer speed or precision), and the sticks'
+            capture_rem_x += in.pointer_dx - in.mouse_dx + in.mouse_raw_dx;
+            capture_rem_y += in.pointer_dy - in.mouse_dy + in.mouse_raw_dy;
             const int dx = static_cast<int>(capture_rem_x), dy = static_cast<int>(capture_rem_y);
             capture_rem_x -= dx, capture_rem_y -= dy;
             uint32_t flags = (dx || dy) ? MOVE : 0;

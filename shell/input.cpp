@@ -59,6 +59,8 @@ struct Pad {
     uint8_t large = 0, small = 0;  // its motors as last set
     float chord_held = 0;          // L1+L2+R1+R2 held this long
     bool chord_fired = false;      // (once per hold)
+    float close_held = 0;          // OPTIONS + the touch pad's button held this long (v00.83)
+    bool close_fired = false;
 };
 
 Input state;
@@ -66,10 +68,12 @@ int32_t user = -1;  // the first signed-in user (the mouse's)
 Pad pads[PAD_COUNT];
 int mouse = -1;
 uint32_t last_mouse_buttons = 0;
+bool mouse_connected = false;
+uint32_t mouse_buttons_held = 0;  // the buttons given last frame  // (v00.83) as the mouse's last report said: its buttons stay held between reports
 float repeat_wait = 0;
 bool finger = false;
 float finger_x = 0, finger_y = 0;
-float pointer_gain = 1.6f;  // the mouse's counts to pixels (Settings: speed 10 of 20)
+float pointer_gain = 1.f;  // the mouse's counts to pixels (Settings: speed 10 of 20, Windows' table)
 float stick_speed = 1500.f;  // the left stick's pixels a second, pushed all the way (Settings: 10 of 20)
 bool game_mode = false;
 
@@ -206,8 +210,11 @@ void input_warp(float x, float y) {
     state.moved = true;
 }
 
+// (v00.83) Windows' pointer speed slider: its multipliers for the 20 steps (10: the mouse's counts as pixels)
 void input_set_pointer_speed(int speed) {
-    pointer_gain = std::clamp(speed, 1, 20) * 0.16f;
+    static const float WINDOWS_SPEED[20] = {1 / 32.f, 1 / 16.f, 1 / 8.f, 2 / 8.f, 3 / 8.f, 4 / 8.f, 5 / 8.f, 6 / 8.f, 7 / 8.f, 1.f,
+                                            1.25f, 1.5f, 1.75f, 2.f, 2.25f, 2.5f, 2.75f, 3.f, 3.25f, 3.5f};
+    pointer_gain = WINDOWS_SPEED[std::clamp(speed, 1, 20) - 1];
 }
 
 void input_set_stick_speed(int speed) {
@@ -240,7 +247,9 @@ const Input &input_poll(float dt) {
     state.scroll = 0;
     state.pad = false;
     state.pad_chord = false;
+    state.pad_close = false;
     state.mouse_dx = state.mouse_dy = 0;
+    state.mouse_raw_dx = state.mouse_raw_dy = 0;
     state.wheel = 0;
 
     for (int i = 0; i < PAD_COUNT; i++) {
@@ -249,6 +258,7 @@ const Input &input_poll(float dt) {
         if (p.handle < 0 || scePadReadState(p.handle, &data) != 0 || !data.connected) {
             state.pads[i] = PadState{};
             p.chord_held = 0, p.chord_fired = false;
+            p.close_held = 0, p.close_fired = false;
             continue;
         }
         state.pad = true;
@@ -266,6 +276,17 @@ const Input &input_poll(float dt) {
             }
         } else {
             p.chord_held = 0, p.chord_fired = false;
+        }
+        // OPTIONS + the touch pad's button held a second: the program in front is closed, as Alt+F4 (v00.83)
+        constexpr uint32_t CLOSE = ORBIS_PAD_BUTTON_OPTIONS | ORBIS_PAD_BUTTON_TOUCH_PAD;
+        if ((b & CLOSE) == CLOSE) {
+            p.close_held += dt;
+            if (p.close_held >= 1.f && !p.close_fired) {
+                p.close_fired = true;
+                state.pad_close = true;
+            }
+        } else {
+            p.close_held = 0, p.close_fired = false;
         }
         if (game_mode || __builtin_popcount(b & CHORD) >= 2)
             continue;  // (the programs' now; or the shoulders on their way to the chord: R2 doesn't click)
@@ -308,38 +329,62 @@ const Input &input_poll(float dt) {
         }
     }
 
-    state.mouse = false;
+    // the USB mouse, as a PC's (v00.83): every report the PS4 has (64 at a time; 8 lost a fast mouse's
+    // movement), its buttons held until a report lets them go (they were let go in a frame with no report:
+    // a right button held to aim was released while the mouse stood still), a press and release within one
+    // frame still a click. Programs that take the mouse get its counts as they are (raw input, DirectInput);
+    // the pointer moves by Windows' speed (Settings, 10: a count a pixel) and its "Enhance pointer precision".
+    state.mouse = mouse_connected;
     if (mouse >= 0) {
-        MouseData events[8];
-        const int n = sceMouseRead(mouse, events, 8);
+        static MouseData events[64];
         static int last_error = 0;
-        if (n < 0 && n != last_error) {
-            last_error = n;
-            trace("sceMouseRead failed", n);
-        }
         float mx = 0, my = 0;
-        for (int i = 0; i < n; i++) {
-            if (!events[i].connected)
-                continue;
-            state.mouse = true;
-            mx += events[i].x;
-            my += events[i].y;
-            state.scroll -= events[i].wheel * 3.f;
-            state.wheel += events[i].wheel * 120;
-            last_mouse_buttons = events[i].buttons;
+        uint32_t pressed_between = 0;
+        for (int round = 0; round < 8; round++) {
+            const int n = sceMouseRead(mouse, events, 64);
+            if (n < 0 && n != last_error) {
+                last_error = n;
+                trace("sceMouseRead failed", n);
+            }
+            for (int i = 0; i < n; i++) {
+                mouse_connected = events[i].connected;
+                if (!events[i].connected)
+                    continue;
+                mx += events[i].x;
+                my += events[i].y;
+                state.scroll -= events[i].wheel * 3.f;
+                state.wheel += events[i].wheel * 120;
+                pressed_between |= events[i].buttons;
+                last_mouse_buttons = events[i].buttons;
+            }
+            if (n < 64)
+                break;
         }
-        // faster than its counts (1:1 across a 1080p screen was slow), and more for a quick move, as
-        // Windows' "enhance pointer precision": up to 1.9 times for 24 counts a frame and more
-        const float accel = 1.f + std::min(std::sqrt(mx * mx + my * my) / 24.f, 1.f) * 0.9f;
-        state.mouse_dx = mx * pointer_gain * accel;
-        state.mouse_dy = my * pointer_gain * accel;
+        state.mouse = mouse_connected;
+        if (!mouse_connected)
+            last_mouse_buttons = 0, pressed_between = 0;
+        // Windows' pointer precision: slow movement slower than the counts, quick movement up to 2.8 times
+        // (its curve's shape, by counts per 8 ms, a USB mouse's report)
+        const float per_report = std::sqrt(mx * mx + my * my) * (0.008f / std::max(dt, 0.001f));
+        static const float SPEED[] = {0.f, 2.f, 6.f, 16.f, 40.f}, GAIN[] = {0.6f, 1.f, 1.5f, 2.2f, 2.8f};
+        float precision = GAIN[4];
+        for (int i = 1; i < 5; i++)
+            if (per_report < SPEED[i]) {
+                const float f = (per_report - SPEED[i - 1]) / (SPEED[i] - SPEED[i - 1]);
+                precision = GAIN[i - 1] + (GAIN[i] - GAIN[i - 1]) * f;
+                break;
+            }
+        state.mouse_raw_dx = mx, state.mouse_raw_dy = my;
+        state.mouse_dx = mx * pointer_gain * precision;
+        state.mouse_dy = my * pointer_gain * precision;
         dx += state.mouse_dx;
         dy += state.mouse_dy;
-        if (n > 0 || state.mouse) {
-            if (last_mouse_buttons & 1) held |= BTN_CLICK;
-            if (last_mouse_buttons & 2) held |= BTN_MENU;
-            if (last_mouse_buttons & 4) held |= BTN_MIDDLE;
-        }
+        // held: as the last report has it, and a button pressed and let go between two frames counts this frame
+        const uint32_t buttons = last_mouse_buttons | (pressed_between & ~mouse_buttons_held);
+        mouse_buttons_held = buttons;
+        if (buttons & 1) held |= BTN_CLICK;
+        if (buttons & 2) held |= BTN_MENU;
+        if (buttons & 4) held |= BTN_MIDDLE;
     }
 
     state.pointer_dx = dx, state.pointer_dy = dy;
