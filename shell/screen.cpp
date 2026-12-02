@@ -4,6 +4,7 @@
 #include "screen.h"
 
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <ctime>
 
@@ -15,6 +16,10 @@ int32_t ps4s_allocate_direct(off_t start, off_t end, size_t len, size_t align, i
 int32_t ps4s_map_direct(void **addr, size_t len, int32_t prot, int32_t flags, off_t phys, size_t align) __asm__("sceKernelMapDirectMemory");
 size_t ps4s_direct_memory_size() __asm__("sceKernelGetDirectMemorySize");
 void ps4_boot_trace(const char *line);
+int sceKernelLoadStartModule(const char *path, size_t args, const void *argp, unsigned flags, void *opt, int *res);
+int sceKernelDlsym(int handle, const char *symbol, void **address);
+const char *sceKernelGetFsSandboxRandomWord();
+uint64_t sceKernelGetProcessTime();
 }
 
 namespace shell {
@@ -97,6 +102,44 @@ int screen_back_index() { return current; }
 // desktop's direct memory answers; nullptr without a screen
 extern "C" volatile uint32_t *ps4_screen_probe_pixel() { return buffers[0]; }
 
+// (v00.89) sceGnmSubmitDone from the desktop, at most every 4 ms: after each flip and each pass of its loop.
+// When a program that used the GPU ends, the PS4 says "Game Close detected" and starts a reset of its compositor
+// for the app; as OpenNOW found for suspending (its README), the system goes on with such a step only at the
+// app's next sceGnmSubmitDone. The desktop owns the screen but never called it, so the reset waited for the next
+// GPU program's first one and happened under that program's work: Worms' game faulted the kernel after its
+// launcher ended (v00.77-v00.81), GTA San Andreas started a second time hung the GPU on a plain draw and froze
+// the PS4 (v00.88), 56 s after the first had ended. WINEPS4_DESKTOP_SUBMITDONE=0: not called.
+void screen_gpu_done() {
+    static int (*submit_done)() = nullptr;
+    static bool looked = false;
+    static uint64_t last = 0;
+    if (!looked) {
+        looked = true;
+        const char *setting = std::getenv("WINEPS4_DESKTOP_SUBMITDONE");
+        if (setting && !std::strcmp(setting, "0")) {
+            trace("screen: sceGnmSubmitDone from the desktop: off (WINEPS4_DESKTOP_SUBMITDONE=0)", 0);
+            return;
+        }
+        char path[128];
+        const char *word = sceKernelGetFsSandboxRandomWord();
+        std::snprintf(path, sizeof path, "/%s/common/lib/libSceGnmDriver.sprx", word ? word : "system");
+        const int module = sceKernelLoadStartModule(path, 0, nullptr, 0, nullptr, nullptr);
+        void *fn = nullptr;
+        if (module >= 0 && sceKernelDlsym(module, "sceGnmSubmitDone", &fn) == 0 && fn)
+            submit_done = reinterpret_cast<int (*)()>(fn);
+        trace(submit_done ? "screen: the desktop calls sceGnmSubmitDone (module %08x): the compositor's resets finish between GPU programs"
+                          : "screen: sceGnmSubmitDone not found (module %08x)",
+              static_cast<unsigned>(module));
+    }
+    if (!submit_done)
+        return;
+    const uint64_t now = sceKernelGetProcessTime();
+    if (now - last < 4000)
+        return;
+    last = now;
+    submit_done();
+}
+
 void screen_flip() {
     __builtin_ia32_sfence();  // the write-combined stores out before the flip
     const int flip = sceVideoOutSubmitFlip(video, FIRST_SLOT + current, ORBIS_VIDEO_OUT_FLIP_VSYNC, FLIP_ARG_BASE + ++flips);
@@ -107,6 +150,7 @@ void screen_flip() {
         splash_hidden = true;
     }
     current ^= 1;
+    screen_gpu_done();
 }
 
 } // namespace shell

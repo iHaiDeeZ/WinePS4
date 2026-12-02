@@ -18,5 +18,7 @@ uint32_t *screen_back_buffer();
 int screen_back_index();
 // Shows it at the next vsync
 void screen_flip();
+// sceGnmSubmitDone from the desktop, at most every 4 ms (v00.89: the compositor's resets finish between GPU programs)
+void screen_gpu_done();
 
 } // namespace shell

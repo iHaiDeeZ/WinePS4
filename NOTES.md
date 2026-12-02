@@ -1182,3 +1182,20 @@ again); wine.log says which.
 The user's screenshot (logs/v00.87/screenshot-222753.jpg): Settings > Diagnostics showed 18 of 20 switches in two
 columns of 100 px; Thread profile and Starvation guard were below the window. v00.88: three columns (7 rows), the
 details at 17 px lines; the USB mouse switch's text shortened to fit three lines.
+
+## The handover again: GTA started twice froze the PS4; the desktop's sceGnmSubmitDone (v00.89, 2026-12-03)
+
+logs/v00.88 (klog.txt, wine.log, gpu-hang.txt from /data/Crema/gpu: the kit's Mesa writes its hang report and
+radv-ps4.log there, hard-coded). gta-sa.exe ran (1686 submissions) and ended at 33.5 s: Game Close, compositor
+reset. The second gta-sa.exe opened the GPU at 90 s (56 s later: the 30 s handover wait didn't hold it) and ran,
+then the GPU hung: "GPU failed to become idle within 500 ms after submitDone", RADV "waiting for 198, completed
+197", the hang dump: CP/CPG/WD/IA/SPI busy on a 3-vertex DRAW_INDEX_AUTO (a full-screen pass) of submission 198;
+the system killed SceShellUI for the HP3D timeout: the PS4 froze. Every failure so far comes after a GPU program's
+end (Game Close), never in the first GPU program after the app starts, at 2 s (Worms: kernel fault) or 56 s (GTA:
+GPU hang): the wait is not it. OpenNOW-PS4's finding (ps4/README.md): once anything used the GPU, the system goes
+on with a step (suspend) only at the app's next sceGnmSubmitDone. The desktop owns VideoOut and never called it,
+so the compositor's reset waited for the next GPU program's SubmitDone and ran under its work. v00.89: the desktop
+loads libSceGnmDriver (/<sandbox word>/common/lib) and calls sceGnmSubmitDone at most every 4 ms, after each flip
+and each pass of its loop (shell/screen.cpp screen_gpu_done; WINEPS4_DESKTOP_SUBMITDONE=0: off). The handover
+wait stays. The chicken switches (set_chicken_switches(2) with direct memory aliasing) don't follow Game Close
+(v00.71: 27 of them, no Game Close).

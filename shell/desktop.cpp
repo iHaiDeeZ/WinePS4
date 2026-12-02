@@ -7454,6 +7454,7 @@ extern "C" void ps4_shell_run(const char *) {
             last_cursor = nullptr;
         }
         ps4_desktop_beat();  // (the freeze report: port/ps4_main.c)
+        screen_gpu_done();   // (v00.89: also while nothing is drawn)
         const double t = now_seconds();
         const float dt = static_cast<float>(std::min(0.1, t - last));
         last = t;
