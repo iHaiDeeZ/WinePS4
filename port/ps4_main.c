@@ -541,6 +541,7 @@ static int registry_whole( const char *path )
 
 static void check_registry( void )
 {
+    unlink( DATA_DIR "/gpu-ended" );  /* (v00.90: no GPU program has ended in this session yet: port/ps4_wine_port.c) */
     static const char *const files[] = { "system.reg", "user.reg", "userdef.reg" };
     unsigned int i;
 

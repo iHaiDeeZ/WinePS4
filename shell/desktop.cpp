@@ -1198,7 +1198,7 @@ const Toggle TOGGLES[] = {
     {"Crash trace", "A program that crashes ends at once with where (its module and calls) in wine.log; off: Wine's debugger comes up, two more of the PS4's 7 processes", "WINEPS4_CRASH_TRACE", "", "0"},
     {"Direct shared memory", "Tries programs' shared memory in the PS4's direct memory, not the 1 GiB all programs share (the PS4 refused it in v00.69); applies when WinePS4 starts again", "WINEPS4_SECTIONS_DIRECT", "1", ""},
     {"Threads take turns", "Programs' threads get Windows-like time slices (round robin): games' busy waits don't hold a core", "WINEPS4_THREADS_RR", "", "0"},
-    {"GPU handover wait", "A program starting within 30 s of another GPU program's end waits that long before it uses the GPU, while the PS4 resets its compositor (Worms' game after its launcher faulted the PS4's kernel)", "WINEPS4_GPU_WAIT", "", "0"},
+    {"GPU handover wait", "A GPU program started after another one ended waits 5 s and lets the PS4 finish resetting its compositor before it draws (Worms' game and GTA started twice broke the PS4's GPU)", "WINEPS4_GPU_WAIT", "", "0"},
     {"Frames sent apart", "A game's frames go to the desktop from a thread of their own and it doesn't wait for the desktop (off: in its present, as before v00.85)", "WINEPS4_FRAMES_ASYNC", "", "0"},
     {"USB mouse read directly", "The USB mouse's own reports (libSceUsbd) instead of the PS4's mouse library; applies when WinePS4 starts again. Closed other than by Power > Exit: plug the mouse in again for the PS4's menus", "WINEPS4_USB_MOUSE", "", "0"},
     {"Starvation guard","A thread left without a core for a second is raised for a moment; applies when WinePS4 starts again", "WINEPS4_GUARD", "", "0"},

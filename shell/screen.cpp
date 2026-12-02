@@ -115,11 +115,12 @@ void screen_gpu_done() {
     static uint64_t last = 0;
     if (!looked) {
         looked = true;
+        // (v00.90: off unless WINEPS4_DESKTOP_SUBMITDONE=1: the PS4 ended the desktop with SIGSYS inside
+        // sceGnmSubmitDone after ~10 s of calls, in v00.89. A process that never opened the GPU may not call it;
+        // the next GPU program calls it instead: port/ps4_wine_port.c ac_ps4_after_gpu_open)
         const char *setting = std::getenv("WINEPS4_DESKTOP_SUBMITDONE");
-        if (setting && !std::strcmp(setting, "0")) {
-            trace("screen: sceGnmSubmitDone from the desktop: off (WINEPS4_DESKTOP_SUBMITDONE=0)", 0);
+        if (!setting || std::strcmp(setting, "1"))
             return;
-        }
         char path[128];
         const char *word = sceKernelGetFsSandboxRandomWord();
         std::snprintf(path, sizeof path, "/%s/common/lib/libSceGnmDriver.sprx", word ? word : "system");

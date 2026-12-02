@@ -19,6 +19,7 @@
 #include <string.h>
 #include <sys/resource.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <sys/types.h>
 #include <time.h>
 #include <unistd.h>
@@ -349,7 +350,7 @@ static void record_gpu_end( void )
 void ac_ps4_before_gpu_open( void )
 {
     const char *setting = getenv( "WINEPS4_GPU_WAIT" );
-    const long wait_s = setting && *setting ? atol( setting ) : 30;
+    const long wait_s = setting && *setting ? atol( setting ) : 5;  /* (30 until v00.90: a longer wait didn't help) */
     struct timespec now, left;
     int64_t ended = 0, since;
     int fd;
@@ -367,6 +368,33 @@ void ac_ps4_before_gpu_open( void )
              since / 1e9, left.tv_sec + left.tv_nsec / 1e9 );
     while (nanosleep( &left, &left ) && errno == EINTR) {}
     fprintf( stderr, "wineps4: process %d: opens the GPU\n", (int)getpid() );
+}
+#endif
+
+/* (v00.90) Once a GPU program has ended in this session (GPU_ENDED exists: the desktop removes it as the app
+ * starts), the next one, its GPU driver just loaded and nothing of its own on the GPU yet, calls sceGnmSubmitDone,
+ * waits 2 s and calls it again. A GPU program's end makes the PS4 start a reset of its compositor for the app
+ * (Game Close), which the system goes on with only at the app's next sceGnmSubmitDone (OpenNOW's finding for
+ * suspending); it ran under the next GPU program's work: Worms' game faulted the kernel (v00.77-v00.81), GTA
+ * started a second time hung the GPU (v00.88). The desktop can't make that call itself: the PS4 ended it with
+ * SIGSYS inside sceGnmSubmitDone (v00.89). WINEPS4_GPU_FLUSH=0: not done. */
+#ifndef WINEPS4_LITE
+void ac_ps4_after_gpu_open( int (*submit_done)( void ) )
+{
+    const char *setting = getenv( "WINEPS4_GPU_FLUSH" ), *handover = getenv( "WINEPS4_GPU_WAIT" );
+    const struct timespec two = { 2, 0 };
+    struct stat st;
+    int first, second;
+
+    /* (Settings > Diagnostics > GPU handover wait off, WINEPS4_GPU_WAIT=0, turns this off too) */
+    if ((setting && !strcmp( setting, "0" )) || (handover && !strcmp( handover, "0" )) || stat( GPU_ENDED, &st ) ||
+        !submit_done)
+        return;
+    first = submit_done();
+    nanosleep( &two, NULL );
+    second = submit_done();
+    fprintf( stderr, "wineps4: process %d: a GPU program ended before it: sceGnmSubmitDone before its first work "
+             "(%#x), 2 s for the compositor's reset, again (%#x)\n", (int)getpid(), first, second );
 }
 #endif
 

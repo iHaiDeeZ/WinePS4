@@ -1199,3 +1199,16 @@ loads libSceGnmDriver (/<sandbox word>/common/lib) and calls sceGnmSubmitDone at
 and each pass of its loop (shell/screen.cpp screen_gpu_done; WINEPS4_DESKTOP_SUBMITDONE=0: off). The handover
 wait stays. The chicken switches (set_chicken_switches(2) with direct memory aliasing) don't follow Game Close
 (v00.71: 27 of them, no Game Close).
+
+## v00.89 crashed at start: the desktop may not call sceGnmSubmitDone (v00.90, 2026-12-03)
+
+logs/v00.89 (klog.txt): the app's crash dump: SIGSYS on the desktop thread in libkernel (rax 0, rdi 0x8b),
+backtrace shell::screen_gpu_done -> ps4_shell_run -> main, after ~10 s of calls (the desktop loaded
+libSceGnmDriver but never opened the GPU: OpenNOW's processes call it only after RADV's device). v00.90:
+screen_gpu_done off unless WINEPS4_DESKTOP_SUBMITDONE=1. Instead the next GPU program clears the held reset:
+Mesa wineps4-gl d7a05d4 calls the weak ac_ps4_after_gpu_open(submit_done) right after ps4_load_gnm, before the
+device does anything; WinePS4's (port/ps4_wine_port.c), when a GPU program has ended in this session
+(/data/WinePS4/gpu-ended exists: the desktop unlinks it as the app starts, in check_registry), calls
+sceGnmSubmitDone, waits 2 s, calls it again, and logs "a GPU program ended before it: sceGnmSubmitDone before
+its first work". The handover wait is 5 s now (WINEPS4_GPU_WAIT; its switch turns both off). Thread profile
+works (v00.89's wine.log: piperd/sbwait waits of the background programs).
