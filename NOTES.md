@@ -1225,3 +1225,16 @@ needs a barycentric pair on: GFX7 hangs on LINE_STIPPLE_TEX alone. It hit only s
 v00.88's first start passed): likely whether DXVK had that pipeline ready for that frame. Mesa wineps4-gl 2ed4400:
 gfx_level < GFX10 gets PERSP_CENTER (the argument layout follows spi_ps_input_ena, radv_shader_args.c). The kit's
 Mesa (~/ps4kit-build/src/mesa, ps4-kit) has the same code: every port's RADV can hit it.
+
+## Correction: the hang is DRAW_INDIRECT_MULTI, not the dummy pixel shader input (v00.92, 2026-12-03)
+
+v00.91 hung the same way (logs/v00.91), its shader already PERSP_CENTER (SPI_PS_INPUT_ENA 0x8002): that draw was
+the wrong one. The execution check's WRITE_DATA right after the draw at 0x...920 was NOT done, so the CP stopped at
+that draw: a DRAW_INDIRECT_MULTI (DRAW_COUNT 2, no count buffer, draw id on, records at 0x43fbe70200, stride 16),
+which radv emits whenever drawCount > 1 (DXVK merges consecutive indirect draws: why only some starts hit it). The
+later draw only had its registers set (the CP's fetcher reads ahead): read the stuck draw from the execution check,
+not from the PS4 dump's shader addresses. The PS5's CP runs DRAW_INDIRECT_MULTI (PS5_Vulkan HARDWARE_FINDINGS); the
+PS4's 2013 GFX7 firmware appears not to. Mesa wineps4-gl df3d025 reverts 2ed4400, 14c68f7: on __PS4__, an indirect
+draw without a count buffer becomes one DRAW_INDIRECT per record (offset i * stride, the draw id register set to i
+first). With a count buffer (vkCmdDrawIndirectCount) it is still DRAW_INDIRECT_MULTI. ps4-kit: patch 0035 taken back
+(unpushed); the new change waits in ~/ps4kit-build/src/mesa's stash until the console confirms it.
