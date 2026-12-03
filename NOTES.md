@@ -1212,3 +1212,16 @@ device does anything; WinePS4's (port/ps4_wine_port.c), when a GPU program has e
 sceGnmSubmitDone, waits 2 s, calls it again, and logs "a GPU program ended before it: sceGnmSubmitDone before
 its first work". The handover wait is 5 s now (WINEPS4_GPU_WAIT; its switch turns both off). Thread profile
 works (v00.89's wine.log: piperd/sbwait waits of the background programs).
+
+## GTA San Andreas' GPU hang at submission 198: radv's dummy pixel shader input (v00.91, 2026-12-03)
+
+v00.88's "second start" hang wasn't the handover: v00.90 hung GTA's FIRST start in the same place (logs/v00.90/run2:
+gpu-hang.txt, klog.txt), waiting for submission 198, 2 s after DXVK's first present (the loading screen), the same
+draw both times (CP's last wait 0x43f463d008, IB 0x43f2970000 remain 0x98). The PS4's dump: SPI, IA, WD, CP busy,
+every shader stage idle (no wave launched). The last draw's pixel shader reads only gl_FragCoord as integers:
+SPI_PS_INPUT_ENA/ADDR 0x8080 = POS_FIXED_PT + LINE_STIPPLE_TEX, the dummy radv_compute_spi_ps_input adds when no
+PERSP_*/LINEAR_* input is on (Mesa 26: "tested on Navi10, Navi21, Navi31"; earlier Mesa used PERSP_CENTER). GCN
+needs a barycentric pair on: GFX7 hangs on LINE_STIPPLE_TEX alone. It hit only some starts (v00.84-v00.87 and
+v00.88's first start passed): likely whether DXVK had that pipeline ready for that frame. Mesa wineps4-gl 2ed4400:
+gfx_level < GFX10 gets PERSP_CENTER (the argument layout follows spi_ps_input_ena, radv_shader_args.c). The kit's
+Mesa (~/ps4kit-build/src/mesa, ps4-kit) has the same code: every port's RADV can hit it.
