@@ -1250,3 +1250,11 @@ Wine 365ae5a: dsound resamples linearly (cp_fields_resample_linear: the same pos
 WINEPS4_SOUND_FIR=1 (Settings > Diagnostics > Full-quality sound resampling). The profiler's 32-bit flag
 compared mc_cs with Linux's 0x23; the PS4's 64-bit user selector is 0x43 (the +seh traces' cs=0043): now
 anything else counts as 32-bit.
+
+## FSGSBASE: the PS4's CPU lacks it; Steam's web helper stack overflow (v00.97, 2026-12-05)
+
+v00.96's probe (logs/v00.96): CPUID 7 EBX 0x8 (BMI1 only, no FSGSBASE), rdfsbase faults: every call from 32-bit
+code into Wine's Unix side keeps its two sysarch(AMD64_SET_FSBASE) calls; no cheaper way on this CPU.
+Steam didn't open: steamwebhelper.exe ended every 10 s with STATUS_STACK_OVERFLOW in a libcef recursion
+(+0x158ec29 .. +0x1a059cd repeating) that called windows.ui's UISettings2::get_TextScaleFactor ~5600 times; Wine
+returned E_NOTIMPL. Wine cf503ab: TextScaleFactor 1.0, TextScaleFactorChanged accepted (never raised).
