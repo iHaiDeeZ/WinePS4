@@ -51,7 +51,7 @@ static NO_SSP void on_prof( int sig, siginfo_t *info, void *context )
 
     (void)sig; (void)info;
     ring[i].rip = (uint64_t)uc->uc_mcontext.mc_rip;
-    ring[i].bits32 = (uc->uc_mcontext.mc_cs & 0xffff) == 0x23;  /* (WoW64's 32-bit code selector) */
+    ring[i].bits32 = (uc->uc_mcontext.mc_cs & 0xffff) != 0x43;  /* (the PS4's 64-bit user code selector is 0x43, not Linux's 0x33: anything else is WoW64's 32-bit code) */
     ring[i].tid = (uint32_t)raw_thr_self();
 }
 

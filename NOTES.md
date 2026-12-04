@@ -1238,3 +1238,15 @@ PS4's 2013 GFX7 firmware appears not to. Mesa wineps4-gl df3d025 reverts 2ed4400
 draw without a count buffer becomes one DRAW_INDIRECT per record (offset i * stride, the draw id register set to i
 first). With a count buffer (vkCmdDrawIndirectCount) it is still DRAW_INDIRECT_MULTI. ps4-kit: patch 0035 taken back
 (unpushed); the new change waits in ~/ps4kit-build/src/mesa's stash until the console confirms it.
+
+## GTA San Andreas' frame rate: DirectSound's resampler took a core (v00.95, 2026-12-05)
+
+v00.94's Code profile (logs/v00.94): the thread at 99% of a core was DSOUND.dll's mixer, 90% of its samples in
+one page of DSOUND_MixToPrimary (+0xf000; +0xa000, the format converters, 3%). The game's own thread (low
+addresses, gta-sa.exe) ran 14-19% and slept ~84% on piperd (wineserver: waiting for a lock the mixer held),
+2-8 flips/s. Wine's cp_fields_resample interpolates ~66 FIR taps anew for every output sample and runs them per
+channel, for every buffer not at the device's rate (GTA's engines change rate all the time), on 32-bit x87 code.
+Wine 365ae5a: dsound resamples linearly (cp_fields_resample_linear: the same positions and advance) unless
+WINEPS4_SOUND_FIR=1 (Settings > Diagnostics > Full-quality sound resampling). The profiler's 32-bit flag
+compared mc_cs with Linux's 0x23; the PS4's 64-bit user selector is 0x43 (the +seh traces' cs=0043): now
+anything else counts as 32-bit.
