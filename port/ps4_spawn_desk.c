@@ -995,6 +995,7 @@ static void outside_memory_line( unsigned int seconds, uint64_t flexible, uint64
  * (BREAKDOWN_FLEXIBLE); and whether the desktop still beats (port/ps4_kstate.c: before the write,
  * which a desktop that stands stops reading) */
 #define BREAKDOWN_FLEXIBLE (192ull << 20)
+void ps4_code_profile_start( const char *program );
 static void *stats_thread( void *arg )
 {
     const int sock = (int)(long)arg;
@@ -1146,6 +1147,7 @@ int ps4_local_child_setup( int outside, int *argc_out, char ***argv_out )
     if (!pthread_create( &thread, &attr, desktop_watch, (void *)(long)sock )) pthread_detach( thread );
     if (!pthread_create( &thread, &attr, stats_thread, (void *)(long)sock )) pthread_detach( thread );
     pthread_attr_destroy( &attr );
+    if (!outside) ps4_code_profile_start( program_name );  /* (Settings > Diagnostics > Code profile) */
     *argc_out = header.argc;
     *argv_out = list;
     return 1;
