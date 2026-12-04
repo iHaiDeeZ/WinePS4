@@ -24,6 +24,8 @@
 #include <dirent.h>
 #include <pthread.h>
 #include <signal.h>
+#include <machine/sysarch.h>
+#include <sys/ucontext.h>
 #include <stdarg.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -537,6 +539,45 @@ static int registry_whole( const char *path )
     ok = read( fd, head, sizeof(head) ) == (ssize_t)sizeof(head) && !memcmp( head, magic, sizeof(head) );
     close( fd );
     return ok;
+}
+
+/* (v00.96) May this process write its FS base itself (wrfsbase, no system call)? Every call from a 32-bit
+ * program's code into Wine's Unix side sets FS twice through sysarch (dlls/ntdll/unix/signal_x86_64.c, the
+ * __PS4_WINE__ paths): ~70% of DXVK's busiest thread in GTA San Andreas (v00.95's Code profile). Linux's Wine
+ * uses wrfsbase when the kernel allows it (CR4.FSGSBASE); whether the PS4's does: CPUID 7 EBX bit 0 says the
+ * CPU has it, a SIGILL from rdfsbase says the kernel didn't turn it on. Only logged for now. */
+static volatile int fsgsbase_faulted;
+
+static void fsgsbase_ill( int sig, siginfo_t *info, void *context )
+{
+    ucontext_t *uc = context;
+    (void)sig; (void)info;
+    fsgsbase_faulted = 1;
+    uc->uc_mcontext.mc_rip += 5;  /* (rdfsbase %rax: f3 48 0f ae c0) */
+}
+
+static void probe_fsgsbase( void )
+{
+    unsigned int a = 7, b, c = 0, d;
+    unsigned long value = 0;
+    void *base = NULL;
+    struct sigaction sa, old_ill, old_segv;
+
+    __asm__ volatile( "cpuid" : "+a" (a), "=b" (b), "+c" (c), "=d" (d) );
+    memset( &sa, 0, sizeof(sa) );
+    sa.sa_sigaction = fsgsbase_ill;
+    sa.sa_flags = SA_SIGINFO;
+    sigemptyset( &sa.sa_mask );
+    sigaction( SIGILL, &sa, &old_ill );
+    sigaction( SIGSEGV, &sa, &old_segv );
+    fsgsbase_faulted = 0;
+    __asm__ volatile( ".byte 0xf3,0x48,0x0f,0xae,0xc0" : "=a" (value) : "a" (0ul) : "memory" );
+    sigaction( SIGILL, &old_ill, NULL );
+    sigaction( SIGSEGV, &old_segv, NULL );
+    sysarch( 128 /* AMD64_GET_FSBASE */, &base );
+    logf_( "wineps4: FSGSBASE: the CPU %s it (CPUID 7 EBX %#x); rdfsbase %s (%#lx; sysarch says %p)\n",
+           (b & 1) ? "has" : "lacks", b, fsgsbase_faulted ? "faulted: the kernel keeps it off" :
+           (value == (unsigned long)base ? "works" : "ran but read another value"), value, base );
 }
 
 static void check_registry( void )
@@ -1769,6 +1810,7 @@ int main( int argc, char **argv )
     ps4_kstate_log = kstate_log;
     ps4_dirs_reset();  /* (the processes' shared folder paths: none from the last session) */
     logf_( "wineps4: WinePS4 v" WINEPS4_VERSION " (Wine 11.0)\n" );
+    probe_fsgsbase();
     logf_( "wineps4: threads' priorities (256 highest, 767 lowest; the desktop started at %d): the freeze report %d, "
            "audio %d, wineserver %d, the desktop %d, programs %d, launchers' web helpers %d\n", started_priority,
            PS4_PRIO_REPORT, PS4_PRIO_AUDIO, PS4_PRIO_SERVER, PS4_PRIO_DESKTOP, PS4_PRIO_PROGRAM, PS4_PRIO_WEB );
