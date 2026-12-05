@@ -12,8 +12,8 @@
 # /app0/wine/share/ca-certificates.crt the root certificates (crypt32)
 # /app0/wine/prefix                    the prefix without dosdevices/ and without system32's and
 #                                      syswow64's copies of the DLLs above (system32-from-lib.txt lists
-#                                      them as system32/<name> and syswow64/<name>: the first run
-#                                      copies them into the console's prefix)
+#                                      them as system32/<name> and syswow64/<name> with a checksum: the
+#                                      console copies those that changed into its prefix at each start)
 # /app0/wine/hello.exe                 the test program run when /data/WinePS4/run.txt is absent
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -64,11 +64,16 @@ rsync -a --exclude dosdevices "$PREFIX/" "$STAGE/wine/prefix/"
 
 : > "$STAGE/wine/system32-from-lib.txt"
 dedupe() {  # dedupe <prefix folder> <lib folder>: the prefix's copies of builtin DLLs, listed instead
+    # Each line: <folder>/<name> <md5 of lib's file>. Wine's own copies are listed even when the PC's prefix holds
+    # an older build of them (v00.98: the prefix made on 2026-10-31 kept dsound, kernelbase, msctf, windows.ui and
+    # wmvcore from then, and the PS4 ran those: v00.97's Steam fix never reached it). The console copies a line
+    # again whenever its checksum changes (port/ps4_main.c).
     local dir="$STAGE/wine/prefix/drive_c/windows/$1" lib="$STAGE/wine/lib/wine/$2" f name
     for f in "$dir"/*; do
         name="$(basename "$f")"
-        if [ -f "$f" ] && [ -f "$lib/$name" ] && cmp -s "$f" "$lib/$name"; then
-            echo "$1/$name" >> "$STAGE/wine/system32-from-lib.txt"
+        [ -f "$f" ] && [ -f "$lib/$name" ] || continue
+        if cmp -s "$f" "$lib/$name" || [ "$(dd if="$f" bs=1 skip=64 count=16 2>/dev/null)" = "Wine builtin DLL" ]; then
+            echo "$1/$name $(md5sum < "$lib/$name" | cut -c1-32)" >> "$STAGE/wine/system32-from-lib.txt"
             rm "$f"
         fi
     done

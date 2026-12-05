@@ -1258,3 +1258,18 @@ code into Wine's Unix side keeps its two sysarch(AMD64_SET_FSBASE) calls; no che
 Steam didn't open: steamwebhelper.exe ended every 10 s with STATUS_STACK_OVERFLOW in a libcef recursion
 (+0x158ec29 .. +0x1a059cd repeating) that called windows.ui's UISettings2::get_TextScaleFactor ~5600 times; Wine
 returned E_NOTIMPL. Wine cf503ab: TextScaleFactor 1.0, TextScaleFactorChanged accepted (never raised).
+
+## v00.97's Steam fix never ran: the console's prefix kept November's DLLs (v00.98, 2026-12-05)
+
+v00.97 RAN on .90 (logs/v00.97 and Steam's logs in steam/; user: "steam exit 0"): the second steam.exe ended with
+exit 0 (it handed over to the first, still running); the web helper still logged windows.ui's old
+"uisettings2_get_TextScaleFactor ... stub!" and overflowed its stack, then hung (no window). The package's
+lib/wine/x86_64-windows/windows.ui.dll was the new one (same md5 as the build), but Wine on the PS4 ran
+system32's copy, and that copy came from the PC prefix made on 2026-10-31: package.sh deduped only files equal
+to lib's, so dsound, kernelbase, msctf, windows.ui and wmvcore (64- and 32-bit) shipped as their October builds,
+and the console copied its prefix only once anyway (PREFIX_VERSION). So Wine DLL fixes since then (Wine commits
+in those five DLLs) may never have run on the console.
+v00.98: system32-from-lib.txt lists every Wine builtin copy with its lib file's md5 (Wine's own copies by the
+"Wine builtin DLL" mark, even when older); at each start the console copies the lines whose checksum it hasn't
+copied yet (PREFIX_DIR/.wineps4-system32), skipping files there that aren't Wine's own (a program's native DLL).
+The first start of v00.98 copies all 1419 once.

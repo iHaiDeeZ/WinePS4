@@ -446,33 +446,94 @@ static int copy_tree( const char *from, const char *to )
 }
 
 /* system32's and syswow64's copies of the builtin DLLs are packaged once, in Wine's lib folders: the
- * package lists them as system32/<name> and syswow64/<name> (app/package.sh) and they are copied
- * from there (64-bit DLLs from x86_64-windows, 32-bit ones from i386-windows). */
+ * package lists them as "system32/<name> <md5>" and "syswow64/<name> <md5>" (app/package.sh) and they are
+ * copied from there (64-bit DLLs from x86_64-windows, 32-bit ones from i386-windows). Wine on the PS4 runs the
+ * prefix's copy, so a copy is made again whenever the package's checksum for it changes (v00.98: the console
+ * kept its first copies from November, and Wine fixes in DLLs such as windows.ui and dsound never reached it).
+ * PREFIX_DIR/.wineps4-system32 holds the lines already copied. A file there that isn't Wine's own (a program
+ * put its native DLL in system32) is left alone. */
+#define SYSTEM32_DONE PREFIX_DIR "/.wineps4-system32"
+
+static char *read_whole( const char *path )
+{
+    FILE *f = fopen( path, "r" );
+    char *text;
+    long size;
+
+    if (!f) return NULL;
+    fseek( f, 0, SEEK_END );
+    size = ftell( f );
+    fseek( f, 0, SEEK_SET );
+    if (size < 0 || !(text = malloc( size + 2 ))) { fclose( f ); return NULL; }
+    text[0] = '\n';  /* (so that every line is found as "\n<line>\n") */
+    size = fread( text + 1, 1, size, f );
+    text[size + 1] = 0;
+    fclose( f );
+    return text;
+}
+
+static int wine_builtin_or_missing( const char *path )
+{
+    char head[80];
+    int fd = open( path, O_RDONLY ), n;
+
+    if (fd < 0) return 1;
+    n = read( fd, head, sizeof(head) );
+    close( fd );
+    return n >= 80 && !memcmp( head + 64, "Wine builtin DLL", 16 );
+}
+
 static int copy_system32_from_lib( void )
 {
-    char line[256];
+    char line[256], *done = read_whole( SYSTEM32_DONE );
     int ok = 1;
-    FILE *list = fopen( WINE_APP_DIR "/system32-from-lib.txt", "r" );
+    unsigned int copied = 0, kept = 0;
+    FILE *list = fopen( WINE_APP_DIR "/system32-from-lib.txt", "r" ), *out;
 
-    if (!list) return 0;
+    if (!list) { free( done ); return 0; }
+    out = fopen( SYSTEM32_DONE ".tmp", "w" );
     while (fgets( line, sizeof(line), list ))
     {
-        char src[512], dst[512];
-        const char *name = line, *lib = "x86_64-windows", *folder = "system32";
+        char src[512], dst[512], key[260], name[256];
+        const char *lib = "x86_64-windows", *folder = "system32", *p = line;
 
         line[strcspn( line, "\r\n" )] = 0;
         if (!line[0]) continue;
-        if (!strncmp( line, "syswow64/", 9 )) name = line + 9, lib = "i386-windows", folder = "syswow64";
-        else if (!strncmp( line, "system32/", 9 )) name = line + 9;
+        snprintf( key, sizeof(key), "\n%s\n", line );
+        if (done && strstr( done, key )) { if (out) fprintf( out, "%s\n", line ); continue; }
+        if (!strncmp( line, "syswow64/", 9 )) p = line + 9, lib = "i386-windows", folder = "syswow64";
+        else if (!strncmp( line, "system32/", 9 )) p = line + 9;
+        snprintf( name, sizeof(name), "%.*s", (int)strcspn( p, " " ), p );
         snprintf( src, sizeof(src), WINE_APP_DIR "/lib/wine/%s/%s", lib, name );
         snprintf( dst, sizeof(dst), PREFIX_DIR "/drive_c/windows/%s/%s", folder, name );
+        if (!wine_builtin_or_missing( dst ))
+        {
+            kept++;
+            if (out) fprintf( out, "%s\n", line );
+            continue;
+        }
+        if (!copied) ps4_shell_status( "updating Windows' DLLs from this version (once, up to a minute)" );
         if (!copy_file( src, dst, 0644 ))
         {
             logf_( "wineps4: could not copy %s: %s\n", src, strerror( errno ));
             ok = 0;
+            continue;
         }
+        copied++;
+        if (out) fprintf( out, "%s\n", line );
     }
     fclose( list );
+    free( done );
+    if (out)
+    {
+        fflush( out );
+        fsync( fileno( out ));
+        fclose( out );
+        rename( SYSTEM32_DONE ".tmp", SYSTEM32_DONE );
+    }
+    if (copied || kept)
+        logf_( "wineps4: Windows' DLLs: %u copied from this version, %u of the user's own left in place\n",
+               copied, kept );
     return ok;
 }
 
@@ -500,7 +561,11 @@ static void setup_prefix( void )
     time_t start;
     FILE *mark;
 
-    if (prefix_current()) return;
+    if (prefix_current())
+    {
+        copy_system32_from_lib();  /* (those of Wine's DLLs this version changed) */
+        return;
+    }
     logf_( "wineps4: copying the prefix (" PREFIX_VERSION ") from " WINE_APP_DIR "/prefix\n" );
     ps4_shell_status( "copying its files (first start of a version that has new ones, about a minute)" );
     start = time( NULL );
