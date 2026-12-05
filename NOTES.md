@@ -1379,3 +1379,19 @@ v00.99 RAN (logs/v00.99, Task Manager screenshot): Steam opened and Iron Snout p
   of GTAIV.exe (+0x1d000-0x1e000: likely its wait for the render thread).
 - Diagnostics (v01.05): two columns, each row as tall as its longer description (Canvas::wrapped_lines),
   14 px between rows, window 1320 wide; scrolling by rows as v01.04; clicks hit the cards as drawn.
+
+## Vulkan call batching for 32-bit programs (v01.06, 2026-12-05)
+- Why: a 32-bit program's every Unix call costs two sysarch FS switches (1.2-1.7 us each; no wrfsbase, no
+  user LDT). GTA IV's DXVK submit thread spent two thirds of its time crossing.
+- Wine (dlls/winevulkan, commit "winevulkan: PS4: batch ..."): in the i386 PE side UNIX_CALL goes to
+  wine_vk_call (loader.c). Calls whose thunk32 is a plain `static void` that converts nothing (171 vkCmd*:
+  Draw*, Bind*, PushConstants, SetViewport/Scissor, dynamic states, Blit/Copy/ClearAttachments, ...) are
+  recorded in a 256 KiB buffer of the thread's with copies of their arrays (lengths from vk.xml), plus
+  vkUpdateDescriptorSetWithTemplate and vkCmdPushDescriptorSetWithTemplate(KHR) with the template's data size
+  (recorded at vkCreateDescriptorUpdateTemplate). Any other call of the thread first sends the buffer in one
+  Unix call, unix_wine_vk_batch -> vulkan.c's wow64_wine_vk_batch, which runs each record's thunk32 in order.
+  Not batched (they convert): BeginRendering, PipelineBarrier(2), PushDescriptorSetKHR, CopyBuffer, ...
+- loader_batch.h is generated: scripts/gen-vk-batch.py <dlls/winevulkan> <mesa's vk.xml>. Regenerating Wine's
+  thunks with make_vulkan drops the enum entry and table rows (vulkan_thunks.c, loader_thunks.h): redo them.
+- Settings > Diagnostics: "Vulkan call batching" (WINEPS4_VK_BATCH=0 off), "Vulkan batch log"
+  (WINEPS4_VK_BATCH_LOG=1: per 10 s, calls batched, batches, the calls that sent them).
