@@ -1273,3 +1273,15 @@ v00.98: system32-from-lib.txt lists every Wine builtin copy with its lib file's 
 "Wine builtin DLL" mark, even when older); at each start the console copies the lines whose checksum it hasn't
 copied yet (PREFIX_DIR/.wineps4-system32), skipping files there that aren't Wine's own (a program's native DLL).
 The first start of v00.98 copies all 1419 once.
+
+## v00.98's run: Steam's loop is Chromium's system font, DirectWrite had no TrueType fonts (v00.99, 2026-12-05)
+
+v00.98 RAN (logs/v00.98): "Windows' DLLs: 1409 copied", the new windows.ui ran (no stub line), and the web helper
+still overflowed its stack every ~11 s in the same libcef cycle. Read from Steam's libcef.dll (Chrome 126): the
+cycle's top is gfx::win SystemFonts' lazy setup (+0x158ea80: SPI_GETNONCLIENTMETRICS, GetDC, GetDeviceCaps
+LOGPIXELSY, then a font per kind) and the font from an HFONT (+0x158edc0: CreateFontIndirectW, SelectObject,
+GetObjectW, GetTextMetricsW) whose Skia typeface lookup by name ("Tahoma") fails and falls back to the default
+font, which asks the unfinished setup again. Wine's DirectWrite builds its system fonts only from HKLM\...\Windows
+NT\CurrentVersion\Fonts, and the console's has just coure/sserife/serife/smalle .fon (v00.87 put back the
+package's system.reg; the console prefix has no windows\Fonts folder): no TrueType font at all. v00.99 (Wine
+42041a6): dwrite also lists WINEDATADIR\fonts\*.ttf/ttc/otf (Tahoma, Liberation, ...).
