@@ -1079,9 +1079,13 @@ struct profiled_thread
     uint64_t runtime_start, runtime;
     int looks, running, ready, locked, asleep;
     struct { char key[9]; int n; } waits[PROFILE_WAITS];
+    int ran_on[8], waited_on[8];  /* (v01.16) the core it ran on (ki_oncpu), the one it stood ready for (ki_lastcpu) */
 };
 static struct profiled_thread *profile;
 static int profile_count;
+/* (v01.16) per core, the looks that found one of these threads on it; the looks */
+static int core_busy[8], core_looks;
+static int core_busy_now[8];
 
 static int profiled_pid( int pid, int desktop )
 {
@@ -1093,10 +1097,13 @@ static int profiled_pid( int pid, int desktop )
     return 0;
 }
 
+static void put_share( struct ps4_line *l, const char *what, int n, int looks );
+
 static void profile_look( const unsigned char *records, int n, int desktop )
 {
     int i, j;
 
+    memset( core_busy_now, 0, sizeof(core_busy_now) );
     for (i = 0; i < n; i++)
     {
         const unsigned char *e = records + (size_t)i * kl.size;
@@ -1122,7 +1129,19 @@ static void profile_look( const unsigned char *records, int n, int desktop )
         t->seen = 1;
         t->looks++;
         if (stat == 7 /* SLOCK */ || (kiflag & KI_LOCKBLOCK)) t->locked++;
-        else if (stat == 2 /* SRUN */) { if (e[kl.oncpu] != 0xff) t->running++; else t->ready++; }
+        else if (stat == 2 /* SRUN */)
+        {
+            if (e[kl.oncpu] != 0xff)
+            {
+                t->running++;
+                if (e[kl.oncpu] < 8) { t->ran_on[e[kl.oncpu]]++; core_busy_now[e[kl.oncpu]] = 1; }
+            }
+            else
+            {
+                t->ready++;
+                if (e[kl.oncpu + 1] < 8) t->waited_on[e[kl.oncpu + 1]]++;  /* (ki_lastcpu) */
+            }
+        }
         else if (stat == 3 /* SSLEEP */)
         {
             char key[9];
@@ -1137,6 +1156,24 @@ static void profile_look( const unsigned char *records, int n, int desktop )
                 t->waits[j].n++;
             }
         }
+    }
+    for (j = 0; j < 8; j++) core_busy[j] += core_busy_now[j];
+    core_looks++;
+}
+
+/* (v01.16) " ran on 2 60% 6 40%": the cores with 5% or more of the counts */
+static void put_cores( struct ps4_line *l, const char *what, const int *counts )
+{
+    int c, total = 0, shown = 0;
+
+    for (c = 0; c < 8; c++) total += counts[c];
+    if (!total) return;
+    for (c = 0; c < 8; c++)
+    {
+        if (counts[c] * 20 < total) continue;
+        ps4_line_str( l, shown++ ? " " : what );
+        ps4_line_num( l, c );
+        put_share( l, " ", counts[c], total );
     }
 }
 
@@ -1203,9 +1240,32 @@ static void profile_report( double seconds, int desktop )
                 put_share( &l, " ", t->waits[w].n, t->looks );
             }
             if (w) ps4_line_str( &l, ")" );
+            put_cores( &l, "; ran on cores ", t->ran_on );
+            put_cores( &l, "; stood ready for cores ", t->waited_on );
             log_line( &l );
         }
     }
+    /* (v01.16) how often each core had one of these threads on it: a core idle while threads stood ready
+     * for another says the kernel didn't move them */
+    if (core_looks)
+    {
+        struct ps4_line l;
+        int c;
+
+        l.len = 0;
+        ps4_line_str( &l, "wineps4: cores running the app's threads, the last " );
+        ps4_line_num( &l, (long long)(seconds + 0.5) );
+        ps4_line_str( &l, " s:" );
+        for (c = 0; c < 8; c++)
+        {
+            ps4_line_str( &l, " " );
+            ps4_line_num( &l, c );
+            put_share( &l, " ", core_busy[c], core_looks );
+        }
+        log_line( &l );
+    }
+    memset( core_busy, 0, sizeof(core_busy) );
+    core_looks = 0;
     /* the next window: threads gone are dropped, the others start again */
     for (i = k = 0; i < profile_count; i++)
     {
@@ -1215,6 +1275,8 @@ static void profile_report( double seconds, int desktop )
         profile[k].looks = profile[k].running = profile[k].ready = profile[k].locked = profile[k].asleep = 0;
         profile[k].seen = 0;
         memset( profile[k].waits, 0, sizeof(profile[k].waits) );
+        memset( profile[k].ran_on, 0, sizeof(profile[k].ran_on) );
+        memset( profile[k].waited_on, 0, sizeof(profile[k].waited_on) );
         k++;
     }
     profile_count = k;

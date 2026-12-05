@@ -1453,6 +1453,31 @@ static long raw_syscall5( long number, long a, long b, long c, long d, long e )
     return ret;
 }
 
+/* (v01.16) Settings > Programs' cores (WINEPS4_PROGRAM_CORES, a mask: 0x3f keeps a program off core 6, the
+ * one the app shares with the PS4's system): set for the whole process as it starts, before Wine's threads,
+ * which take it from the thread that creates them. v01.15's thread profile: in GTA IV's busy streets a job
+ * thread stood ready with no core 40-50% of the time, another "ran" 78% of the time for 25% of a core's
+ * CPU, while the 7 cores were ~60% used */
+void ps4_program_cores( void )
+{
+    static const long sizes[] = { 8, 16, 4, 32 };
+    const char *env = getenv( "WINEPS4_PROGRAM_CORES" );
+    uint64_t mask[4] = { 0 };
+    long r = -1;
+    int e = 0;
+    unsigned int k;
+
+    if (!env || !*env || !(mask[0] = strtoull( env, NULL, 0 ))) return;
+    for (k = 0; k < sizeof(sizes) / sizeof(sizes[0]) && r == -1; k++)
+    {
+        r = raw_syscall5( 488 /* SYS_cpuset_setaffinity */, 3 /* CPU_LEVEL_WHICH */, 2 /* CPU_WHICH_PID */, -1,
+                          sizes[k], (long)mask );
+        e = errno;
+    }
+    fprintf( stderr, "wineps4: cores: process %d kept to cores %#llx%s%s\n", (int)getpid(),
+             (unsigned long long)mask[0], r == -1 ? ": refused: " : "", r == -1 ? strerror( e ) : "" );
+}
+
 static void callprobe_masks( const char *who )
 {
     uint64_t tid_mask[4] = { 0 }, pid_mask[4] = { 0 };

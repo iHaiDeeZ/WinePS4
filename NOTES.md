@@ -1539,3 +1539,13 @@ NtReleaseMutex/NtReleaseSemaphore/NtSetEvent answered in the 32-bit ntdll when n
 - Busy stretch profile: main thread 78% in 32-bit code, 13% the syscall dispatcher page; DXVK thread
   12% the unix call dispatcher. The crossing is no longer the main cost: game code is.
 - User: no hangs (pause, map, quit fine).
+
+## v01.16: where GTA IV's threads wait for a core (2026-12-05, untested)
+
+- v01.15's busy stretch: job thread 102062 stood ready with no core 38-48% of each 10 s; 102064 "ran" 78%
+  of the looks but got 25% of a core's CPU; the app's threads together used ~4 of the 7 cores.
+  Suspect: threads stuck behind each other or on core 6 (shared with the PS4's system), the kernel not moving them.
+- Thread profile now adds, per thread, "ran on cores" (ki_oncpu) and "stood ready for cores" (ki_lastcpu),
+  and a line per window: "cores running the app's threads: 0 x% ... 6 y%".
+- Settings > Programs off the shared core (WINEPS4_PROGRAM_CORES=0x3f, default off): cpuset_setaffinity
+  (488, CPU_WHICH_PID) at program start (program_priority), before Wine's threads; logged "kept to cores".

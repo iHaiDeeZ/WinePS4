@@ -1213,6 +1213,7 @@ const Toggle TOGGLES[] = {
     {"Vulkan batch log", "Every 10 s in wine.log: how many of a 32-bit program's Vulkan calls went in batches, how many batches, and which calls sent them", "WINEPS4_VK_BATCH_LOG", "1", ""},
     {"Server request profile", "Every 10 s in wine.log: how many requests Wine's server (wineserver) handled, how much of a core they took, which requests took the most, how many waits had to wait, and which processes asked; applies when WinePS4 starts again", "WINEPS4_SERVER_PROFILE", "1", ""},
     {"32-bit call test","Measures what a 32-bit program's call into Wine costs (DXVK makes thousands a frame) and whether the PS4 allows the cheaper way Linux uses (an LDT selector), in wine.log as each program starts", "WINEPS4_CALL_PROBE", "1", ""},
+    {"Programs off the shared core", "Windows programs' threads run on cores 0-5 only, not on core 6, which the app shares with the PS4's system (a thread there gets what the system leaves); off: all 7 cores, as before v01.16; applies to programs started after", "WINEPS4_PROGRAM_CORES", "0x3f", ""},
     {"Starvation guard","A thread left without a core for a second is raised for a moment; applies when WinePS4 starts again", "WINEPS4_GUARD", "", "0"},
 };
 

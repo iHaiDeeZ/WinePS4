@@ -1839,10 +1839,14 @@ static void start_guard( void )
 /* A program's threads below the desktop's, a launcher's web helper below the games (include/
  * ps4_prio.h); set as the process starts, before Wine starts threads (a process the desktop forked would
  * have kept the priority of the desktop's thread that started it) */
+extern void ps4_program_cores( void );  /* (port/ps4_wine_port.c, v01.16) */
+
 static void program_priority( const char *image )
 {
     const int priority = ps4_is_web_helper( image ) ? PS4_PRIO_WEB : PS4_PRIO_PROGRAM;
     const char *rr = getenv( "WINEPS4_THREADS_RR" );
+
+    ps4_program_cores();
 
     ps4_kit_set_new_thread_priority( priority );
     ps4_kit_set_thread_priority( priority );
