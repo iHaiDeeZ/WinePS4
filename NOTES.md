@@ -1490,3 +1490,11 @@ ones), 39% of their samples in the syscall dispatcher, 34% in the kernel, 18% ga
 - Polls: Wine's linux_wait_objs marks a zero timeout (args.pad = 1, no clock_gettime); ns_wait answers a
   poll nothing can meet without the lock or the clock. The profile line counts them ("polls answered
   without the lock") and says whether signals are blocked or deferred.
+
+v01.13 (logs/v01.13): no hang, signals deferred. Driving 57-60 fps most of the run; the busy street
+28-29 (v01.12: 24-26). Few polls fail (1.7k a 10 s answered without the lock): GTA's job threads take
+and give back locks that are free (348k waits, 287k met at once), Windows mutexes used as critical
+sections. Their samples now: 53% the syscall dispatcher page (the two sysarch FS switches of each
+32-bit call), ~20% ps4_ntsync.c, 18% game code; the kernel's sigprocmask share is gone. What's left
+is the 32-bit crossing itself: only a 32-bit fast path (the table mapped below 4 GiB, NtWait/
+NtReleaseMutex/NtReleaseSemaphore/NtSetEvent answered in the 32-bit ntdll when no one waits) avoids it.
