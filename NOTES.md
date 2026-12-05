@@ -1529,3 +1529,12 @@ NtReleaseMutex/NtReleaseSemaphore/NtSetEvent answered in the 32-bit ntdll when n
 - Fix: include/wine/ps4_fastsync.h reloads %ss (same selector) after each syscall when built for Windows (_WIN32).
 - v01.14 hit the fast path only twice before the crash (log logs/v01.14/wine.log): check the hit count in v01.15.
 - package.sh's copy to out/ failed with ENOMEM again (WSL); recopied from ~/ps4kit-build/out by hand.
+
+## v01.15 results (2026-12-05): WORKS, no crash
+
+- GTA IV ran 12+ minutes, no faults. 32-bit fast path: ~10k calls/10 s while driving quietly, up to
+  1.16M calls/10 s (116k/s) in the busy stretch; unix-side waits stay ~15-37k/10 s (the ones that sleep).
+- Frames per 10 s (desktop quick frames): quiet driving 57-59 fps; busiest stretch 37-47 fps
+  (v01.13's busy street: 28-30). GTA 55-62% of the 7 cores there.
+- Busy stretch profile: main thread 78% in 32-bit code, 13% the syscall dispatcher page; DXVK thread
+  12% the unix call dispatcher. The crossing is no longer the main cost: game code is.
