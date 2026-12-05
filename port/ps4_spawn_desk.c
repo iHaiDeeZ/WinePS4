@@ -1142,6 +1142,12 @@ int ps4_local_child_setup( int outside, int *argc_out, char ***argv_out )
     ps4_control_fd = sock;
     if (!outside) ps4_section_probe();  /* (may wineserver's sections be in direct memory?) */
     snprintf( program_name, sizeof(program_name), "%s", image_name( header.argc > 1 ? list[1] : list[0] ) );
+    {
+        char who[96];
+        void ps4_codeshare_probe( const char *who );  /* (port/ps4_wine_port.c: Settings > Diagnostics > Shared code test) */
+        snprintf( who, sizeof(who), "%s (%s)", program_name, outside ? "outside the 7" : "one of the 7" );
+        ps4_codeshare_probe( who );
+    }
     pthread_attr_init( &attr );
     pthread_attr_setstacksize( &attr, 64 << 10 );
     if (!pthread_create( &thread, &attr, desktop_watch, (void *)(long)sock )) pthread_detach( thread );

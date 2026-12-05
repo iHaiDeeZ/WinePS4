@@ -1322,3 +1322,17 @@ v00.99 RAN (logs/v00.99, Task Manager screenshot): Steam opened and Iron Snout p
   winedevice.exe outside the 7 (about 100-125 MiB of the ~300 MiB pool back). `WINEPS4_ONE_DRIVER_HOST=0`
   in env.txt puts winebus back in its own process.
 - Pool outside the 7 at v01.00: rpcss 99, services 111, winedevice 100 and 125 MiB = 302 MiB used.
+
+## Shared code test: can processes share one copy of Wine's DLLs? (v01.02, 2026-12-05)
+- Outside the 7 each process costs the pool 100-134 MiB, half of it Wine's DLL images, which each process
+  reads into private memory (16 KiB host pages, and port/ps4_wine_vm.c refuses file maps that run code).
+  Direct memory doesn't map across processes (v00.69, 0x8002000d), so the candidates are file mappings
+  (/app0, /data) and named shared memory.
+- Settings > Diagnostics > Shared code test (WINEPS4_CODESHARE_PROBE=1, off by default): the desktop writes
+  /data/WinePS4/codeprobe.bin and makes named shm /wineps4-codeprobe (8 MiB, `mov eax,42; ret` on each
+  16 KiB page; the pkg has /app0/wine/codeprobe.bin). Each program's process, before Wine starts, maps each
+  shared read-only, shared read+exec (else read then mprotect) and private read+exec, reads all 8 MiB,
+  calls the code, and logs what it took from its free flexible memory (outside the 7: the pool).
+  Lines: "wineps4: shared code test: <program> (outside the 7 | one of the 7): ...".
+- If a source maps with exec, runs, and costs an outside process ~0 KiB: build Wine's PE DLLs with 16 KiB
+  section/file alignment and map their images from it.

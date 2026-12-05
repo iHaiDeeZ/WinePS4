@@ -80,6 +80,11 @@ dedupe() {  # dedupe <prefix folder> <lib folder>: the prefix's copies of builti
 }
 dedupe system32 x86_64-windows
 dedupe syswow64 i386-windows
+# the shared code test's file (Settings > Diagnostics > Shared code test, port/ps4_wine_port.c): 8 MiB,
+# mov eax, 42; ret on every 16 KiB page
+python3 -c 'import sys; p = bytearray(8 << 20)
+for o in range(0, 8 << 20, 16 << 10): p[o:o + 6] = bytes((0xb8, 0x2a, 0, 0, 0, 0xc3))
+sys.stdout.buffer.write(p)' > "$STAGE/wine/codeprobe.bin"
 cp "$ROOT/tests/hello.exe" "$STAGE/wine/hello.exe"
 cp "$ROOT/tests/hello32.exe" "$STAGE/wine/hello32.exe"   # the 32-bit test (WoW64)
 cp "$ROOT/tests/window.exe" "$STAGE/wine/window.exe"     # the window test (wineps4.drv)

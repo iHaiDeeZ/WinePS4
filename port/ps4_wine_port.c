@@ -23,6 +23,8 @@
 #include <sys/types.h>
 #include <time.h>
 #include <unistd.h>
+#include <setjmp.h>
+#include <sys/mman.h>
 
 #include <machine/sysarch.h>
 
@@ -1206,4 +1208,184 @@ int ps4_anon_shm( unsigned long long size )
     ret = anon_shm( size );
     ps4_call_leave();
     return ret;
+}
+
+/* --- Shared code test (v01.02; Settings > Diagnostics > Shared code test: WINEPS4_CODESHARE_PROBE=1) ---
+ * Each process outside the PS4's 7 costs the pool those share 100-134 MiB, half of it Wine's DLL images,
+ * which every process reads into memory of its own (WinePS4's memory layer refuses file mappings that run
+ * code). One copy of them for all would need memory that maps in many processes, runs code and is not
+ * counted again in each. The desktop puts the same 8 MiB of code (mov eax, 42; ret on every 16 KiB page)
+ * in /data/WinePS4/codeprobe.bin and in named shared memory /wineps4-codeprobe (the package has a copy as
+ * /app0/wine/codeprobe.bin); each program's process, before Wine starts, maps each one shared read-only,
+ * shared read+exec and private read+exec, calls its code, and says what reading all 8 MiB took from its
+ * memory (outside the 7: the pool). The lines start "wineps4: shared code test". */
+
+#define CODEPROBE_SIZE  ((size_t)8 << 20)
+#define CODEPROBE_PAGE  ((size_t)16 << 10)
+#define CODEPROBE_DATA  "/data/WinePS4/codeprobe.bin"
+#define CODEPROBE_APP   "/app0/wine/codeprobe.bin"
+#define CODEPROBE_SHM   "/wineps4-codeprobe"
+
+int32_t sceKernelAvailableFlexibleMemorySize( size_t *size );
+int32_t sceKernelMunmap( void *addr, size_t len );
+int32_t sceKernelMprotect( const void *addr, size_t len, int prot );
+
+static int codeprobe_on( void )
+{
+    const char *env = getenv( "WINEPS4_CODESHARE_PROBE" );
+    return env && !strcmp( env, "1" );
+}
+
+static void codeprobe_fill( unsigned char *p )
+{
+    static const unsigned char code[] = { 0xb8, 0x2a, 0x00, 0x00, 0x00, 0xc3 };  /* mov eax, 42; ret */
+    size_t off;
+
+    memset( p, 0, CODEPROBE_SIZE );
+    for (off = 0; off < CODEPROBE_SIZE; off += CODEPROBE_PAGE) memcpy( p + off, code, sizeof(code) );
+}
+
+/* The desktop, before any program starts: the file in /data and the named shared memory */
+void ps4_codeshare_probe_init( void )
+{
+    unsigned char *buf;
+    long fd;
+    void *p;
+    int ok = 0;
+
+    if (!codeprobe_on()) return;
+    if (!(buf = malloc( CODEPROBE_SIZE ))) return;
+    codeprobe_fill( buf );
+    if ((fd = open( CODEPROBE_DATA, O_WRONLY | O_CREAT | O_TRUNC, 0644 )) >= 0)
+    {
+        ok = write( (int)fd, buf, CODEPROBE_SIZE ) == (ssize_t)CODEPROBE_SIZE;
+        close( (int)fd );
+    }
+    fprintf( stderr, "wineps4: shared code test: %s %s\n", CODEPROBE_DATA, ok ? "written" : strerror( errno ) );
+    free( buf );
+
+    raw_syscall3( 483 /* SYS_shm_unlink */, (long)CODEPROBE_SHM, 0, 0 );  /* (a run before this one's) */
+    if ((fd = raw_syscall3( 482 /* SYS_shm_open */, (long)CODEPROBE_SHM, O_RDWR | O_CREAT, 0644 )) == -1)
+    {
+        fprintf( stderr, "wineps4: shared code test: named shared memory %s not made: %s\n", CODEPROBE_SHM,
+                 strerror( errno ) );
+        return;
+    }
+    if (ftruncate( (int)fd, CODEPROBE_SIZE ) == -1 ||
+        (p = mmap( NULL, CODEPROBE_SIZE, PROT_READ | PROT_WRITE, MAP_SHARED, (int)fd, 0 )) == MAP_FAILED)
+    {
+        fprintf( stderr, "wineps4: shared code test: named shared memory %s not filled: %s\n", CODEPROBE_SHM,
+                 strerror( errno ) );
+        close( (int)fd );
+        return;
+    }
+    codeprobe_fill( p );
+    sceKernelMunmap( p, CODEPROBE_SIZE );
+    /* the descriptor stays open: the memory lives while the desktop does */
+    fprintf( stderr, "wineps4: shared code test: named shared memory %s made (8 MiB)\n", CODEPROBE_SHM );
+}
+
+static sigjmp_buf codeprobe_jump;
+
+static void codeprobe_fault( int sig )
+{
+    siglongjmp( codeprobe_jump, sig );
+}
+
+/* calls the code at p: 42, or minus the signal it faulted with */
+static int codeprobe_call( void *p )
+{
+    struct sigaction sa, old_segv, old_bus;
+    volatile int result;
+    int sig;
+
+    memset( &sa, 0, sizeof(sa) );
+    sa.sa_handler = codeprobe_fault;
+    sigaction( SIGSEGV, &sa, &old_segv );
+    sigaction( 10 /* FreeBSD's SIGBUS */, &sa, &old_bus );
+    if (!(sig = sigsetjmp( codeprobe_jump, 1 ))) result = ((int (*)(void))p)();
+    else result = -sig;
+    sigaction( SIGSEGV, &old_segv, NULL );
+    sigaction( 10, &old_bus, NULL );
+    return result;
+}
+
+static long long codeprobe_free( void )
+{
+    size_t size = 0;
+    return sceKernelAvailableFlexibleMemorySize( &size ) ? -1 : (long long)size;
+}
+
+static void codeprobe_one( const char *who, const char *what, int fd, int prot, int flags, const char *how )
+{
+    long long before, after, after_unmap;
+    volatile unsigned int sum = 0;
+    const char *how_exec = "";
+    unsigned char *p;
+    size_t off;
+    int result = 0, mapped_prot = prot;
+
+    before = codeprobe_free();
+    p = mmap( NULL, CODEPROBE_SIZE, prot, flags, fd, 0 );
+    if (p == MAP_FAILED && (prot & PROT_EXEC))
+    {
+        /* refused with exec: mapped read-only, then made executable? */
+        const int error = errno;
+        if ((p = mmap( NULL, CODEPROBE_SIZE, PROT_READ, flags, fd, 0 )) != MAP_FAILED)
+        {
+            if (sceKernelMprotect( p, CODEPROBE_SIZE, prot )) { mapped_prot = PROT_READ; how_exec = " (exec refused by mmap and mprotect)"; }
+            else how_exec = " (exec refused by mmap, given by mprotect)";
+        }
+        else errno = error;
+    }
+    if (p == MAP_FAILED)
+    {
+        fprintf( stderr, "wineps4: shared code test: %s: %s %s: NOT MAPPED (%s)\n", who, what, how, strerror( errno ) );
+        return;
+    }
+    for (off = 0; off < CODEPROBE_SIZE; off += CODEPROBE_PAGE) sum += p[off];
+    after = codeprobe_free();
+    if (mapped_prot & PROT_EXEC) result = codeprobe_call( p + CODEPROBE_SIZE - CODEPROBE_PAGE );
+    sceKernelMunmap( p, CODEPROBE_SIZE );
+    after_unmap = codeprobe_free();
+    fprintf( stderr, "wineps4: shared code test: %s: %s %s: mapped%s, contents %s, %s; reading 8 MiB took %lld KiB of "
+             "its memory (%lld KiB back after)\n", who, what, how, how_exec, sum == 0xb8u * (CODEPROBE_SIZE / CODEPROBE_PAGE) ? "right" : "WRONG",
+             !(mapped_prot & PROT_EXEC) ? "no code run" : result == 42 ? "its code RUNS" : "its code faulted",
+             before < 0 || after < 0 ? -1 : (before - after) >> 10, after < 0 || after_unmap < 0 ? -1 : (after_unmap - after) >> 10 );
+}
+
+static void codeprobe_source( const char *who, const char *what, int fd )
+{
+    codeprobe_one( who, what, fd, PROT_READ, MAP_SHARED, "shared read-only" );
+    codeprobe_one( who, what, fd, PROT_READ | PROT_EXEC, MAP_SHARED, "shared read+exec" );
+    codeprobe_one( who, what, fd, PROT_READ | PROT_EXEC, MAP_PRIVATE, "private read+exec" );
+}
+
+/* A program's process, before Wine starts (port/ps4_spawn_desk.c): who is its name and where it runs */
+void ps4_codeshare_probe( const char *who )
+{
+    static const char *files[] = { CODEPROBE_APP, CODEPROBE_DATA };
+    unsigned int i;
+    long fd;
+
+    if (!codeprobe_on()) return;
+    fprintf( stderr, "wineps4: shared code test: %s, its memory %lld KiB free\n", who, codeprobe_free() >> 10 );
+    for (i = 0; i < sizeof(files) / sizeof(files[0]); i++)
+    {
+        if ((fd = open( files[i], O_RDONLY )) < 0)
+        {
+            fprintf( stderr, "wineps4: shared code test: %s: %s not opened (%s)\n", who, files[i], strerror( errno ) );
+            continue;
+        }
+        codeprobe_source( who, files[i], (int)fd );
+        close( (int)fd );
+    }
+    if ((fd = raw_syscall3( 482 /* SYS_shm_open */, (long)CODEPROBE_SHM, O_RDONLY, 0 )) == -1)
+        fprintf( stderr, "wineps4: shared code test: %s: named shared memory %s not opened (%s)\n", who, CODEPROBE_SHM,
+                 strerror( errno ) );
+    else
+    {
+        codeprobe_source( who, "named shared memory", (int)fd );
+        close( (int)fd );
+    }
 }
