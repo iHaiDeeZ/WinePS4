@@ -78,8 +78,8 @@ struct ns_head
     uint32_t head, tail;        /* the list of waiting blocks */
     uint32_t next_wait;
     /* counts for the request profile (since the last report) */
-    uint32_t n_ops, n_waits, n_slept, n_woken, n_slices, n_full;
-    uint32_t pad[1024 - 15];
+    uint32_t n_ops, n_waits, n_slept, n_woken, n_slices, n_full, n_quick;
+    uint32_t pad[1024 - 16];
 };
 
 #define NS_SIZE  (sizeof(struct ns_head) + NS_SLOTS * sizeof(struct ns_obj) + NS_WAITS * sizeof(struct ns_wait))
@@ -127,13 +127,39 @@ static void umtx_wake( volatile uint32_t *addr, int count )
 
 /* --- the table's lock --- */
 
+/* (v01.13) While a thread holds the table's lock, Wine's signal handlers that could come back to it (SIGUSR1:
+ * suspend and system APCs, SIGQUIT: the thread's end, SIGINT) wait: ps4ns_defer_signal (dlls/ntdll/unix/
+ * signal_x86_64.c) notes the signal and returns, and the unlock sends it again to the thread. Two system calls
+ * an operation fewer than blocking signals (v01.09-v01.12); WINEPS4_SYNC_SIGMASK=1: blocked as before. */
+static __thread volatile int ns_held;
+static __thread volatile uint32_t ns_deferred;
+static int ns_mask = -1;
+
+
+int ps4ns_defer_signal( int sig )
+{
+    if (!ns_held || sig <= 0 || sig >= 32) return 0;
+    ns_deferred |= 1u << sig;
+    return 1;
+}
+
 static void ns_lock( sigset_t *old )
 {
     sigset_t all;
     unsigned int i, slept = 0;
 
-    sigfillset( &all );
-    pthread_sigmask( SIG_BLOCK, &all, old );
+    if (ns_mask < 0)
+    {
+        const char *env = getenv( "WINEPS4_SYNC_SIGMASK" );
+        ns_mask = env && !strcmp( env, "1" );
+    }
+    if (ns_mask)
+    {
+        sigfillset( &all );
+        pthread_sigmask( SIG_BLOCK, &all, old );
+    }
+    ns_held = 1;
+    __asm__ volatile( "" ::: "memory" );
     if (__sync_bool_compare_and_swap( &H->lock, 0, 1 )) goto got;
     for (i = 0; i < 100; i++)
     {
@@ -163,7 +189,19 @@ static void ns_unlock( const sigset_t *old )
 {
     H->lock_pid = 0;
     if (__sync_lock_test_and_set( &H->lock, 0 ) == 2) umtx_wake( &H->lock, 1 );
-    pthread_sigmask( SIG_SETMASK, old, NULL );
+    __asm__ volatile( "" ::: "memory" );
+    ns_held = 0;
+    __asm__ volatile( "" ::: "memory" );
+    if (ns_mask)
+        pthread_sigmask( SIG_SETMASK, old, NULL );
+    else if (ns_deferred)
+    {
+        uint32_t sigs = ns_deferred;
+        int sig;
+        ns_deferred = 0;
+        for (sig = 1; sig < 32; sig++)
+            if (sigs & (1u << sig)) pthread_kill( pthread_self(), sig );
+    }
 }
 
 /* --- objects --- */
@@ -385,6 +423,20 @@ static int ns_wait( struct ntsync_wait_args *args, int all )
 
     if (args->count > NTSYNC_MAX_WAIT_COUNT) { errno = EINVAL; return -1; }
 
+    /* (v01.13) a poll (Wine's timeout 0: args->pad, see dlls/ntdll/unix/sync.c) that nothing can meet now: no lock */
+    if (args->pad == 1 && !all)
+    {
+        const struct ns_obj *o;
+        for (i = 0; i < args->count; i++)
+            if (!(o = ns_get( ids[i] )) || ns_can_take( o, args->owner )) break;
+        if (i == args->count && !(args->alert && (o = ns_get( args->alert )) && ns_can_take( o, args->owner )))
+        {
+            __sync_fetch_and_add( &H->n_quick, 1 );
+            errno = ETIMEDOUT;
+            return -1;
+        }
+    }
+
     for (;;)
     {
         ns_lock( &old );
@@ -421,7 +473,7 @@ static int ns_wait( struct ntsync_wait_args *args, int all )
     H->tail = (uint32_t)(w - W) + 1;
     if (!ns_try_meet( w, 0 ))
     {
-        if (args->timeout != ~(uint64_t)0 && ns_now( realtime ) >= args->timeout)
+        if (args->pad == 1 || (args->timeout != ~(uint64_t)0 && ns_now( realtime ) >= args->timeout))
         {
             ns_list_remove( w );
             w->used = 0;
@@ -668,9 +720,11 @@ int ps4ns_stats( char *buf, int size )
     int len;
 
     if (!H) return snprintf( buf, size, "fast waits off" );
-    len = snprintf( buf, size, "fast waits: %u calls, %u waits (%u slept, %u woken by another, %u woke by their own 200 ms), "
-                    "%u objects in use%s", H->n_ops, H->n_waits, H->n_slept, H->n_woken, H->n_slices, H->used,
-                    H->n_full ? " (the table was FULL)" : "" );
+    len = snprintf( buf, size, "fast waits: %u calls, %u waits (%u slept, %u woken by another, %u woke by their own 200 ms; "
+                    "%u polls answered without the lock), %u objects in use%s; signals %s",
+                    H->n_ops, H->n_waits, H->n_slept, H->n_woken, H->n_slices, H->n_quick, H->used,
+                    H->n_full ? " (the table was FULL)" : "", ns_mask == 1 ? "blocked" : "deferred" );
+    H->n_quick = 0;
     H->n_ops = H->n_waits = H->n_slept = H->n_woken = H->n_slices = 0;
     return len;
 }

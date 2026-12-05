@@ -1475,3 +1475,18 @@ screen area not scaled), draws the pointer over it and flips: one copy. Anything
 winwin_draw, PIXELS for the window, a resize, remapping) first copies the held frame into the window's
 pixels (shm_materialize); after direct frames the next drawn frame is a whole one (dirty). Settings >
 Full-screen games shown directly (WINEPS4_FRAMES_DIRECT=0: off, live).
+
+v01.12 A/B (logs/v01.12b): the switch made no difference: the same busy street 24-26 fps on and 23-31
+off (the desktop 2.3 ms a frame direct vs 6.7). v01.11's 48-52 was a lighter place. In busy places
+GTA's two job threads poll their locks ~90k/s (fast waits 680-900k calls a 10 s vs ~80k in light
+ones), 39% of their samples in the syscall dispatcher, 34% in the kernel, 18% game code.
+
+## v01.13: cheaper fast waits (2026-12-05)
+
+- No signal blocking: ps4_ntsync.c's lock sets a thread-local "held" flag; Wine's int/quit/usr1
+  handlers (signal_x86_64.c, after init_handler) call ps4ns_defer_signal, which notes the signal while
+  the lock is held; the unlock sends the noted ones again (pthread_kill self). Two system calls less
+  each operation. Settings > Fast waits: block signals (WINEPS4_SYNC_SIGMASK=1) = the old way.
+- Polls: Wine's linux_wait_objs marks a zero timeout (args.pad = 1, no clock_gettime); ns_wait answers a
+  poll nothing can meet without the lock or the clock. The profile line counts them ("polls answered
+  without the lock") and says whether signals are blocked or deferred.
