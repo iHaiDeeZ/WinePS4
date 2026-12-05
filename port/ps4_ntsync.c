@@ -534,7 +534,19 @@ int ps4ns_pe_info( struct ps4fs_info *info )
     info->objs = O;
     info->waits = W;
     info->pid = my_pid;
+    /* (v01.17) Settings > Fast timer / Fast yields for 32-bit programs (WINEPS4_FAST_QPC=0, WINEPS4_FAST_YIELD=0: off) */
+    env = getenv( "WINEPS4_FAST_QPC" );
+    info->tsc_mul = !(env && !strcmp( env, "0" ));  /* (dlls/ntdll/unix/sync.c sets its value) */
+    env = getenv( "WINEPS4_FAST_YIELD" );
+    info->yield = !(env && !strcmp( env, "0" ));
     return 1;
+}
+
+uint64_t sceKernelGetTscFrequency( void );
+
+unsigned long long ps4ns_tsc_frequency( void )
+{
+    return sceKernelGetTscFrequency();
 }
 
 int ps4ns_stats( char *buf, int size )
@@ -544,11 +556,12 @@ int ps4ns_stats( char *buf, int size )
     if (!H) return snprintf( buf, size, "fast waits off" );
     len = snprintf( buf, size, "fast waits: %u calls, %u waits (%u slept, %u woken by another, %u woke by their own 200 ms; "
                     "%u polls answered without the lock), %u objects in use%s; signals %s; "
-                    "%u calls of 32-bit programs served in their own code (%u polls without the lock)",
+                    "%u calls of 32-bit programs served in their own code (%u polls without the lock), "
+                    "%u timer reads and %u yields of theirs without crossing",
                     H->n_ops, H->n_waits, H->n_slept, H->n_woken, H->n_slices, H->n_quick, H->used,
                     H->n_full ? " (the table was FULL)" : "", ns_mask == 1 ? "blocked" : "deferred",
-                    H->n_pe, H->n_pe_quick );
-    H->n_quick = H->n_pe = H->n_pe_quick = 0;
+                    H->n_pe, H->n_pe_quick, H->n_pe_qpc, H->n_pe_yield );
+    H->n_quick = H->n_pe = H->n_pe_quick = H->n_pe_qpc = H->n_pe_yield = 0;
     H->n_ops = H->n_waits = H->n_slept = H->n_woken = H->n_slices = 0;
     return len;
 }

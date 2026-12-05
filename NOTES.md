@@ -1549,3 +1549,17 @@ NtReleaseMutex/NtReleaseSemaphore/NtSetEvent answered in the 32-bit ntdll when n
   and a line per window: "cores running the app's threads: 0 x% ... 6 y%".
 - Settings > Programs off the shared core (WINEPS4_PROGRAM_CORES=0x3f, default off): cpuset_setaffinity
   (488, CPU_WHICH_PID) at program start (program_priority), before Wine's threads; logged "kept to cores".
+
+## v01.16 results; v01.17: 32-bit timer reads and yields without crossing (2026-12-05, untested)
+
+- v01.16 (Programs off the shared core ON): busy 36-48 fps, quiet 54-56: no change. The core mask didn't hold
+  (threads ran on cores 1-7 anyway; refused in some processes): setting removed from Settings in v01.17.
+- The per-core lines: cores 2-7 85-95% "occupied", but ki_runtime says ~4 cores of work: one GTA thread is in
+  yield loops (Sleep(0)) ~90% of the time; a real job thread still stands ready 43%. Main thread: 12% of its
+  samples still in the syscall dispatcher.
+- v01.17 (wow64.dll): NtQueryPerformanceCounter from rdtsc, scaled by tsc_mul = (1e7 << 32) / sceKernelGetTscFrequency
+  and aligned with ntdll's monotonic_counter() when wow64 asks for the table (dlls/ntdll/unix/sync.c);
+  NtYieldExecution and NtDelayExecution(0, non-alertable) do a raw sched_yield (331). Settings > Fast timer /
+  Fast yields for 32-bit programs (WINEPS4_FAST_QPC=0 / WINEPS4_FAST_YIELD=0); both need the 32-bit fast waits.
+  The profile line counts them ("timer reads and yields of theirs without crossing").
+- GitHub: v01.16 pushed (identity scrub first, see memory pre-publish-scrub) and released with its pkg.
