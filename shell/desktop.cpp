@@ -1185,6 +1185,7 @@ const Toggle TOGGLES[] = {
     {"Hang report", "Writes where Wine is stuck to hang.log when a program runs for 20 s and more", "WINEPS4_HANG_DUMP", "20", ""},
     {"Wine debug messages", "Exceptions, DLL loading and every stub's message in wine.log (WINEDEBUG=+seh,+loaddll)", "WINEDEBUG", "+seh,+loaddll", ""},
     {"Memory log", "Every mapping of WinePS4's memory layer in wine.log (slow)", "WINEPS4_VM_LOG", "1", ""},
+    {"File read log", "Every 10 s, the files each program asks Wine for most and its reads on them (bytes asked and got, reads at the end of the file) in wine.log; applies to programs started after", "WINEPS4_FILE_READ_LOG", "1", ""},
     {"Budget log", "The PS4's budget for the app (open files, threads, memory) in wine.log, what holds files when they run out", "WINEPS4_FILES_LOG", "", "0"},
     {"Keyboard log", "How the USB keyboard's presses arrive and where they go, in wine.log (never which keys)", "WINEPS4_KEY_LOG", "", "0"},
     {"Socket option log", "The socket options the PS4's kernel refuses a program, each once, in wine.log", "WINEPS4_SOCKET_LOG", "", "0"},

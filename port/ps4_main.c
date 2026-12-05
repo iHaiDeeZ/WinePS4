@@ -1846,7 +1846,8 @@ static void program_priority( const char *image )
     const int priority = ps4_is_web_helper( image ) ? PS4_PRIO_WEB : PS4_PRIO_PROGRAM;
     const char *rr = getenv( "WINEPS4_THREADS_RR" );
 
-    ps4_program_cores();
+    /* ps4_program_cores(): (v01.18) not called; its setting left in v01.17 (no effect), but a value saved
+     * before stayed in env.txt and still kept programs to cores 0-5 */
 
     ps4_kit_set_new_thread_priority( priority );
     ps4_kit_set_thread_priority( priority );

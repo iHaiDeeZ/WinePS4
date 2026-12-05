@@ -1563,3 +1563,15 @@ NtReleaseMutex/NtReleaseSemaphore/NtSetEvent answered in the 32-bit ntdll when n
   Fast yields for 32-bit programs (WINEPS4_FAST_QPC=0 / WINEPS4_FAST_YIELD=0); both need the 32-bit fast waits.
   The profile line counts them ("timer reads and yields of theirs without crossing").
 - GitHub: v01.16 pushed (identity scrub first, see memory pre-publish-scrub) and released with its pkg.
+
+## v01.18: file read log (Bully)
+
+Bully Scholarship Edition (Steam) under v01.17: starts, DXVK makes its d3d9 device and an 800x600 window, compiles
+its shaders, opens ~1500 files, then from ~426 s makes no Vulkan calls; its main thread asks wineserver for a file's
+fd ~4900 times a second (get_handle_fd; on the PS4 file fds are never cached because of the file budget's parking)
+and does nothing else; its loader thread sleeps. Which file and what the reads return: unknown, hence
+Settings > Diagnostics > File read log (WINEPS4_FILE_READ_LOG=1, dlls/ntdll/unix/file.c ps4fr_*): every 10 s the
+handles asked for most, reads, bytes asked/got, reads at end of file, the pointer and size at the last read, and
+server_get_unix_fd's callers (runtime addresses; NtReadFile/NtSetInformationFile/NtQueryInformationFile printed
+to place them). Also: ps4_program_cores() no longer called (a WINEPS4_PROGRAM_CORES value saved under v01.16 stayed
+in env.txt after v01.17 removed the setting). Untested.
