@@ -1405,3 +1405,16 @@ v00.99 RAN (logs/v00.99, Task Manager screenshot): Steam opened and Iron Snout p
 - v01.07 batches vkCmdSetDescriptorBufferOffsets2EXT, vkCmdPushConstants2(KHR) and vkCmdSetDepthBias2EXT by
   hand (loader.c) when their info has no pNext: a copy of the info and its arrays; the thunk converts the
   copy when the batch runs. The log's top list fixed (it repeated calls with negative counts).
+
+## v01.08: what limits GTA IV now (2026-12-05)
+
+v01.07 (logs/v01.07; user: 10-14 fps, 7-8 with many cars and buildings): batching works, 870k calls a
+10 s in 6.4k batches, 21k crossing alone (barriers, depth bias with pNext, BeginRendering). DXVK's
+thread is no longer the limit. Now wineserver's thread is: 90% of a core, while GTA IV's worker threads
+(102835, 102836) spend ~80% of their samples in the syscall dispatcher and kernel (64:800003000,
+64:6002e000) and sleep on piperd (waiting for wineserver's reply); 32-bit code only 11% of their time.
+More AI on screen = more of these waits. Suspect: Windows events/semaphores of GTA's job threads going
+through wineserver (select / event_op). v01.08 adds Settings > Diagnostics > Server request profile
+(WINEPS4_SERVER_PROFILE=1, Wine server/request.c): every 10 s the requests, the share of a core, the
+top 12 by time, how many selects waited, and requests by process. If select/event ops lead, the fix is
+fast waits in shared memory (_umtx_op), as Proton's fsync/ntsync.
