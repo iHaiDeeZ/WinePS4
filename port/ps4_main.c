@@ -1159,6 +1159,7 @@ struct reg_default
 #define DLL_OVERRIDES "Software\\\\Wine\\\\DllOverrides"
 #define STEAM_DLLS    "Software\\\\Wine\\\\AppDefaults\\\\steam.exe\\\\DllOverrides"
 #define WEB_DLLS      "Software\\\\Wine\\\\AppDefaults\\\\steamwebhelper.exe\\\\DllOverrides"
+#define GTA4_DLLS     "Software\\\\Wine\\\\AppDefaults\\\\GTAIV.exe\\\\DllOverrides"
 #define FONT_NAMES    "Software\\\\Wine\\\\Fonts\\\\Replacements"
 #define DRIVERS       "Software\\\\Wine\\\\Drivers"
 
@@ -1186,6 +1187,10 @@ static const struct reg_default user_defaults[] =
     { WEB_DLLS, "d3d9", "builtin" },
     { WEB_DLLS, "d3d11", "builtin" },
     { WEB_DLLS, "dxgi", "builtin" },
+    /* (v01.00) GTA IV's 1911.dll makes a Direct3D 12 device and swapchain: Wine's d3d12 (vkd3d) takes only Wine's
+     * own DXGI adapter (IWineDXGIAdapter; DXVK's answered "unknown interface", no device, a crash at once) and
+     * DXVK's DXGI makes swapchains only for DXVK's devices. The game's Direct3D 9 stays DXVK's. */
+    { GTA4_DLLS, "dxgi", "builtin" },
     { DRIVERS, "Audio", "ps4" },
     /* (v00.76) Wine's XInput only: a game's install script runs DirectX's redistributable (DXSETUP), which can put
      * Microsoft's xinput1_3.dll in system32, and that one talks to a real Xbox controller's driver: the PS4's
@@ -1263,6 +1268,51 @@ static const struct reg_edit user_line_edits[] =
     { "Environment", "\"TEMP\"=", "\"TEMP\"=str(2):\"%USERPROFILE%\\\\AppData\\\\Local\\\\Temp\"", "TEMP" },
     { "Environment", "\"TMP\"=", "\"TMP\"=str(2):\"%USERPROFILE%\\\\AppData\\\\Local\\\\Temp\"", "TMP" },
 };
+
+/* (v01.00) Windows' service manager waits 60 s, not Wine's 10, for a starting service to answer: Steam's
+ * SteamService.exe runs outside the 7 at a low priority and took longer, so services.exe gave up on it ("failed
+ * to start") and ended it, and Steam said its service wasn't working. Wine reads it as a string. */
+static const struct reg_default system_defaults[] =
+{
+    { "System\\\\ControlSet001\\\\Control", "ServicesPipeTimeout", "60000" },
+};
+
+static void add_system_defaults( void )
+{
+    char *text;
+    size_t len, before;
+    unsigned int i, added = 0;
+    long size;
+    FILE *f = fopen( PREFIX_DIR "/system.reg", "rb" );
+
+    if (!f) return;
+    fseek( f, 0, SEEK_END );
+    size = ftell( f );
+    fseek( f, 0, SEEK_SET );
+    if (size <= 0 || !(text = malloc( size + 1 )))
+    {
+        fclose( f );
+        return;
+    }
+    if (fread( text, 1, size, f ) != (size_t)size) size = 0;
+    fclose( f );
+    len = size > 0 ? size : 0;
+    text[len] = 0;
+    for (i = 0; len && i < sizeof(system_defaults) / sizeof(system_defaults[0]); i++)
+    {
+        before = len;
+        text = reg_add_value( text, &len, &system_defaults[i] );
+        if (len != before) added++;
+    }
+    if (added && (f = fopen( PREFIX_DIR "/system.reg.new", "wb" )))
+    {
+        const int ok = fwrite( text, 1, len, f ) == len;
+        if (!fflush( f ) && !fsync( fileno( f )) && !fclose( f ) && ok &&
+            !rename( PREFIX_DIR "/system.reg.new", PREFIX_DIR "/system.reg" ))
+            logf_( "wineps4: system.reg defaults added: %u (ServicesPipeTimeout)\n", added );
+    }
+    free( text );
+}
 
 static void add_user_defaults( void )
 {
@@ -1662,6 +1712,7 @@ static void *setup_thread( void *arg )
     make_user_folders();
     trim_windows_startup();
     add_user_defaults();
+    add_system_defaults();
     install_dxvk();
     ps4_start_wineserver_listening();
     /* (its socket is there once the thread has opened it, before the registry loads: the first
