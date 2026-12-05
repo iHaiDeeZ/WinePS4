@@ -1336,3 +1336,21 @@ v00.99 RAN (logs/v00.99, Task Manager screenshot): Steam opened and Iron Snout p
   Lines: "wineps4: shared code test: <program> (outside the 7 | one of the 7): ...".
 - If a source maps with exec, runs, and costs an outside process ~0 KiB: build Wine's PE DLLs with 16 KiB
   section/file alignment and map their images from it.
+
+## v01.02's run: GTA IV plays at 8-10 fps; the 32-bit FS switch; first shared code results (v01.03, 2026-12-05)
+- GTA IV now runs: 1911.dll's D3D12 try finds no window yet ("composition swapchain ... no window") and the
+  game goes on with Direct3D 9 on DXVK 3.1.1, fullscreen 1920x1080. The clip (clips/20261205_045713_*.mp4)
+  shows DXVK's counter at 8-10 fps driving, 18.8 in the menu. GTA SA ran after it (v01.01's x87 fix).
+- Profile while driving: thread 102180 (DXVK's submit thread) 92% of a core, 72% of its samples in
+  `__wine_unix_call_dispatcher`: a 32-bit program's every Unix call sets the FS base by sysarch on the way in
+  and again on the way out (wrfsbase is off), and each D3D9 draw is several Vulkan calls through winevulkan.
+  The game's main thread sleeps 69% waiting on it. Other game threads were "ready with no core" up to 38-44%
+  while the app used about half of its 7 cores.
+- Shared code test (programs only: the switch was turned on after the start, so the desktop made neither
+  the /data file nor the named shm; v01.03 makes them at the next program's start): /app0's file maps
+  shared and private, its contents right, but its code FAULTS when run, and reading 8 MiB of it took 8 MiB
+  of the process's own memory. A file mapping saves nothing on the PS4. Named shm still to see.
+- v01.03: each process logs its core masks ("wineps4: cores:"); Settings > Diagnostics > 32-bit call test
+  (WINEPS4_CALL_PROBE=1): the cost of one sysarch FS switch, and whether I386_SET_LDT gives a selector that
+  reads the right memory and stays right across sleeps. If it does, the dispatchers can load the 32-bit
+  side's selector instead of a second system call (Linux's way).

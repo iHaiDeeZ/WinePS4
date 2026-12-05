@@ -1204,6 +1204,7 @@ const Toggle TOGGLES[] = {
     {"Frames sent apart", "A game's frames go to the desktop from a thread of their own and it doesn't wait for the desktop (off: in its present, as before v00.85)", "WINEPS4_FRAMES_ASYNC", "", "0"},
     {"USB mouse read directly", "The USB mouse's own reports (libSceUsbd) instead of the PS4's mouse library; applies when WinePS4 starts again. Closed other than by Power > Exit: plug the mouse in again for the PS4's menus", "WINEPS4_USB_MOUSE", "", "0"},
     {"Shared code test", "Tests whether programs' processes could share one copy of Windows' DLLs: each program, as it starts, maps the same 8 MiB of code from a file and from shared memory, runs it and says in wine.log what it cost its memory; applies when WinePS4 starts again", "WINEPS4_CODESHARE_PROBE", "1", ""},
+    {"32-bit call test", "Measures what a 32-bit program's call into Wine costs (DXVK makes thousands a frame) and whether the PS4 allows the cheaper way Linux uses (an LDT selector), in wine.log as each program starts", "WINEPS4_CALL_PROBE", "1", ""},
     {"Starvation guard","A thread left without a core for a second is raised for a moment; applies when WinePS4 starts again", "WINEPS4_GUARD", "", "0"},
 };
 

@@ -1248,12 +1248,16 @@ static void codeprobe_fill( unsigned char *p )
 /* The desktop, before any program starts: the file in /data and the named shared memory */
 void ps4_codeshare_probe_init( void )
 {
+    static int done;
     unsigned char *buf;
     long fd;
     void *p;
     int ok = 0;
 
-    if (!codeprobe_on()) return;
+    /* (at the desktop's start, or at the first program's after the switch was turned on: v01.02's run had
+     * it on only after the start, and the programs found neither the file nor the shared memory) */
+    if (done || !codeprobe_on()) return;
+    done = 1;
     if (!(buf = malloc( CODEPROBE_SIZE ))) return;
     codeprobe_fill( buf );
     if ((fd = open( CODEPROBE_DATA, O_WRONLY | O_CREAT | O_TRUNC, 0644 )) >= 0)
@@ -1388,4 +1392,133 @@ void ps4_codeshare_probe( const char *who )
         codeprobe_source( who, "named shared memory", (int)fd );
         close( (int)fd );
     }
+}
+
+/* --- 32-bit call test (v01.03; Settings > Diagnostics > 32-bit call test: WINEPS4_CALL_PROBE=1) --------
+ * GTA IV (v01.02): DXVK's submit thread spent 72% of its time in Wine's Unix call dispatcher. For a 32-bit
+ * program each call into Wine's Unix side sets the FS base twice by system call (sysarch AMD64_SET_FSBASE:
+ * the CPU's wrfsbase is off), and DXVK makes several Vulkan calls a draw. Linux's Wine gives the 32-bit
+ * side an LDT selector instead, whose load sets the base without the kernel: one system call a round trip,
+ * not two. The test: what one sysarch costs, and whether the PS4's kernel takes an LDT entry, whether its
+ * selector reads the right memory, and whether it is still right after the thread slept (a context switch).
+ * Each process also logs its threads' core mask once (CPU_WHICH_TID and CPU_WHICH_PID): "ready with no core"
+ * was up to 44% for GTA IV's threads while the app used half of its 7 cores. */
+
+static long ps4_sysarch( long op, void *arg )
+{
+    return raw_syscall3( 165 /* SYS_sysarch */, op, (long)arg, 0 );
+}
+
+static long raw_syscall5( long number, long a, long b, long c, long d, long e )
+{
+    register long r10 __asm__( "r10" ) = d;
+    register long r8 __asm__( "r8" ) = e;
+    long ret;
+    unsigned char failed;
+
+    __asm__ volatile( "syscall\n\tsetc %1"
+                      : "=a" (ret), "=qm" (failed), "+r" (r10), "+r" (r8)
+                      : "a" (number), "D" (a), "S" (b), "d" (c)
+                      : "rcx", "r9", "r11", "memory", "cc" );
+    if (failed)
+    {
+        errno = (int)ret;
+        return -1;
+    }
+    return ret;
+}
+
+static void callprobe_masks( const char *who )
+{
+    uint64_t tid_mask[4] = { 0 }, pid_mask[4] = { 0 };
+    long r1, r2;
+    int e1, e2;
+
+    r1 = raw_syscall5( 487 /* SYS_cpuset_getaffinity */, 3 /* CPU_LEVEL_WHICH */, 1 /* CPU_WHICH_TID */, -1,
+                       sizeof(tid_mask), (long)tid_mask );
+    e1 = errno;
+    r2 = raw_syscall5( 487, 3, 2 /* CPU_WHICH_PID */, -1, sizeof(pid_mask), (long)pid_mask );
+    e2 = errno;
+    fprintf( stderr, "wineps4: cores: %s: its first thread's mask %s%#llx, the process's %s%#llx\n", who,
+             r1 == -1 ? strerror( e1 ) : "", r1 == -1 ? 0ull : (unsigned long long)tid_mask[0],
+             r2 == -1 ? strerror( e2 ) : "", r2 == -1 ? 0ull : (unsigned long long)pid_mask[0] );
+}
+
+static uint32_t callprobe_value = 0x1ee7c0de;  /* (wineps4.bin is below 4 GiB: an LDT base can point here) */
+
+static void callprobe_fs( const char *who )
+{
+    struct { unsigned int start; void *descs; unsigned int num; } ldt_args;
+    uint64_t fsbase = 0, desc;
+    struct timespec t0, t1, nap = { 0, 2000000 };
+    const uint32_t base = (uint32_t)(uintptr_t)&callprobe_value;
+    unsigned int i, ok_after = 0, tries = 0;
+    uint16_t old_sel, sel;
+    sigset_t all, old;
+    long slot;
+    uint32_t seen = 0;
+    double us;
+
+    if (ps4_sysarch( 128 /* AMD64_GET_FSBASE */, &fsbase ) == -1)
+    {
+        fprintf( stderr, "wineps4: 32-bit call test: %s: AMD64_GET_FSBASE refused (%s)\n", who, strerror( errno ) );
+        return;
+    }
+    clock_gettime( CLOCK_MONOTONIC, &t0 );
+    for (i = 0; i < 20000; i++) ps4_sysarch( 129 /* AMD64_SET_FSBASE */, &fsbase );
+    clock_gettime( CLOCK_MONOTONIC, &t1 );
+    us = ((t1.tv_sec - t0.tv_sec) * 1e9 + (t1.tv_nsec - t0.tv_nsec)) / 1e3 / 20000;
+    fprintf( stderr, "wineps4: 32-bit call test: %s: one FS base switch by sysarch costs %.2f us (a Unix call "
+             "round trip of a 32-bit program: two)\n", who, us );
+
+    if ((uintptr_t)&callprobe_value >> 32)
+    {
+        fprintf( stderr, "wineps4: 32-bit call test: %s: the test's word is above 4 GiB: no LDT test\n", who );
+        return;
+    }
+    /* a 32-bit data segment, DPL 3, present, base = &callprobe_value, limit 4 GiB (4 KiB granules) */
+    desc = 0xffffull | (uint64_t)(base & 0xffffff) << 16 | 0xf2ull << 40 | 0xcfull << 48 | (uint64_t)(base >> 24) << 56;
+    ldt_args.start = 0xffffffffu;  /* LDT_AUTO_ALLOC */
+    ldt_args.descs = &desc;
+    ldt_args.num = 1;
+    if ((slot = ps4_sysarch( 1 /* I386_SET_LDT */, &ldt_args )) == -1)
+    {
+        fprintf( stderr, "wineps4: 32-bit call test: %s: the kernel takes no LDT entry (I386_SET_LDT: %s)\n", who,
+                 strerror( errno ) );
+        return;
+    }
+    sel = (uint16_t)(slot << 3 | 4 | 3);  /* the LDT, RPL 3 */
+
+    /* from here until FS is put back nothing may use the C library's thread data: signals blocked, raw calls */
+    sigfillset( &all );
+    sigprocmask( SIG_SETMASK, &all, &old );
+    __asm__ volatile( "movw %%fs,%0" : "=r" (old_sel) );
+    __asm__ volatile( "movw %0,%%fs" :: "r" (sel) );
+    __asm__ volatile( "movl %%fs:0,%0" : "=r" (seen) );
+    if (seen == callprobe_value)
+    {
+        for (tries = 0; tries < 20; tries++)
+        {
+            uint32_t again;
+            raw_syscall3( 240 /* SYS_nanosleep */, (long)&nap, 0, 0 );  /* (another thread runs meanwhile) */
+            __asm__ volatile( "movl %%fs:0,%0" : "=r" (again) );
+            if (again == callprobe_value) ok_after++;
+        }
+    }
+    /* back: the old selector, then the base (sysarch puts the C library's selector back too) */
+    __asm__ volatile( "movw %0,%%fs" :: "r" (old_sel) );
+    ps4_sysarch( 129 /* AMD64_SET_FSBASE */, &fsbase );
+    sigprocmask( SIG_SETMASK, &old, NULL );
+
+    fprintf( stderr, "wineps4: 32-bit call test: %s: LDT entry %ld taken; its selector %#x %s; after %u sleeps it "
+             "read right %u times (the old selector %#x)\n", who, slot, sel,
+             seen == callprobe_value ? "reads the right memory" : "READS OTHER MEMORY", tries, ok_after, old_sel );
+}
+
+void ps4_call_probe( const char *who )
+{
+    const char *env = getenv( "WINEPS4_CALL_PROBE" );
+
+    callprobe_masks( who );
+    if (env && !strcmp( env, "1" )) callprobe_fs( who );
 }

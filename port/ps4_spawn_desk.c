@@ -553,6 +553,8 @@ int ps4_local_spawn( char *const argv[], char *const envp[], int fd0, int fd1, i
     struct iovec iov;
     int sock = -1, fds[4], nfds = 0, i, id = -1, pid = -1, ret = -EIO, started, outside_now = 0;
     char *strings = NULL, *p;
+
+    { void ps4_codeshare_probe_init( void ); ps4_codeshare_probe_init(); }  /* (Settings > Diagnostics > Shared code test) */
     const char *bin;
     size_t size = 0;
 
@@ -1147,6 +1149,7 @@ int ps4_local_child_setup( int outside, int *argc_out, char ***argv_out )
         void ps4_codeshare_probe( const char *who );  /* (port/ps4_wine_port.c: Settings > Diagnostics > Shared code test) */
         snprintf( who, sizeof(who), "%s (%s)", program_name, outside ? "outside the 7" : "one of the 7" );
         ps4_codeshare_probe( who );
+        { void ps4_call_probe( const char *who ); ps4_call_probe( who ); }  /* (its cores; Settings > Diagnostics > 32-bit call test) */
     }
     pthread_attr_init( &attr );
     pthread_attr_setstacksize( &attr, 64 << 10 );
