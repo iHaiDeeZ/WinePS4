@@ -1285,3 +1285,20 @@ font, which asks the unfinished setup again. Wine's DirectWrite builds its syste
 NT\CurrentVersion\Fonts, and the console's has just coure/sserife/serife/smalle .fon (v00.87 put back the
 package's system.reg; the console prefix has no windows\Fonts folder): no TrueType font at all. v00.99 (Wine
 42041a6): dwrite also lists WINEDATADIR\fonts\*.ttf/ttc/otf (Tahoma, Liberation, ...).
+
+## v00.99's run: Steam opens; its service, GTA IV, and what the 7 cost (v01.00, 2026-12-05)
+
+v00.99 RAN (logs/v00.99, Task Manager screenshot): Steam opened and Iron Snout played from it.
+- Steam's service: services.exe started SteamService.exe /RunAsService outside the 7 (process 81), Wine's service
+  manager waited its 10 s (ServicesPipeTimeout) and gave up ("service Steam Client Service failed to start"),
+  ending it; Steam then had no service pipe (service_log: BOpenService 1060, pipe GLE 2). v01.00: system.reg gets
+  ServicesPipeTimeout "60000" at each start if missing (add_system_defaults).
+- GTA IV (C:\GTA IV\GTAIV.exe): its 1911.dll (imports d3d12 ordinal 101, CreateDXGIFactory2, DCompositionCreateDevice,
+  waveOut) made a D3D12 device: Wine's d3d12 (vkd3d) asked DXVK's adapter for IWineDXGIAdapter (f0db4c7f...,
+  "Unknown interface query"), no device, then a read of 0x2c in 1911.dll+0x3d308 (an object never made). v01.00:
+  AppDefaults\GTAIV.exe dxgi=builtin (Wine's DXGI; the game's d3d9 stays DXVK's). Wine's DXGI adapter on the PS4
+  is wined3d's (GL fails, no3d); d3d12 then finds no matching Vulkan device by UUID/PCI ids and vkd3d picks the
+  first itself. Untested.
+- The 7: never full in this run (desktop, explorer, Steam, its web helper, Iron Snout). The tighter wall is the pool
+  outside the 7 (~310 MiB with Windows' four, 147 MiB with SteamService): each process outside costs 100-134 MiB, of
+  which "Wine's memory" 53-84 MiB (its private copies of Wine's DLLs and heaps).
