@@ -1395,3 +1395,13 @@ v00.99 RAN (logs/v00.99, Task Manager screenshot): Steam opened and Iron Snout p
   thunks with make_vulkan drops the enum entry and table rows (vulkan_thunks.c, loader_thunks.h): redo them.
 - Settings > Diagnostics: "Vulkan call batching" (WINEPS4_VK_BATCH=0 off), "Vulkan batch log"
   (WINEPS4_VK_BATCH_LOG=1: per 10 s, calls batched, batches, the calls that sent them).
+
+## v01.06's run: batching works; DXVK's per-draw calls here are the "2" forms (v01.07, 2026-12-05)
+- No broken batch, no crash. Driving (10 s): ~830k calls batched in 235k batches, 487k still crossing by
+  themselves. What sent the batches: vkCmdSetDescriptorBufferOffsets2EXT 199k, vkCmdPushConstants2KHR 28k,
+  vkCmdPipelineBarrier2 4k, vkCmdSetDepthBias2EXT 4k. DXVK 3.1.1 on RADV Bonaire uses descriptor buffers and
+  the maintenance6 "2" calls, which take an info struct that Wine's thunk converts (not plain).
+- DXVK's submit thread: 92% of a core before -> 35% (still 87% of its samples in the syscall dispatcher page).
+- v01.07 batches vkCmdSetDescriptorBufferOffsets2EXT, vkCmdPushConstants2(KHR) and vkCmdSetDepthBias2EXT by
+  hand (loader.c) when their info has no pNext: a copy of the info and its arrays; the thunk converts the
+  copy when the batch runs. The log's top list fixed (it repeated calls with negative counts).
