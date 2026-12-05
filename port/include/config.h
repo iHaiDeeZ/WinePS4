@@ -69,4 +69,7 @@
 #define PACKAGE_VERSION "11.0"
 #define STDC_HEADERS 1
 
+/* WinePS4 v01.09: Linux's ntsync driver, served in shared memory by port/ps4_ntsync.c (fast waits) */
+#define HAVE_LINUX_NTSYNC_H 1
+
 #endif

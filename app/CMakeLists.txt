@@ -193,7 +193,7 @@ target_compile_options(wine_shell PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-std=c++20> 
 
 # --- The app -------------------------------------------------------------------------------------
 add_executable(wineps4 ${PORT}/ps4_main.c ${PORT}/ps4_wine_port.c ${PORT}/ps4_wine_vm.c ${PORT}/ps4_wine_dirs.c ${PORT}/unused_reals.c ${PORT}/ps4_spawn_desk.c
-    ${PORT}/ps4_unixlibs.c ${PORT}/ps4_net.c ${PORT}/ps4_ifaddrs.c ${PORT}/ps4_audio_desk.c ${PORT}/ps4_kstate.c ${PORT}/ps4_codeprof.c
+    ${PORT}/ps4_unixlibs.c ${PORT}/ps4_net.c ${PORT}/ps4_ifaddrs.c ${PORT}/ps4_audio_desk.c ${PORT}/ps4_kstate.c ${PORT}/ps4_codeprof.c ${PORT}/ps4_ntsync.c
     $<TARGET_OBJECTS:wine_ntdll_unix> ${SERVER_ONE} ${win32u_ONE} ${wineps4drv_ONE} ${MODULE_UNIXLIB_OBJECTS} $<TARGET_OBJECTS:wine_shell>)
 add_dependencies(wineps4 wine_server_one win32u_one wineps4drv_one ${MODULE_UNIXLIB_TARGETS})
 target_include_directories(wineps4 BEFORE PRIVATE ${PORT}/include ${WINE_SRC}/include ${WINEPS4_FREETYPE}/include)
@@ -236,7 +236,7 @@ target_link_libraries(wineps4 PRIVATE --whole-archive ${WINEPS4_RADV_LIBS} ${WIN
 # (port/ps4_spawn_desk.c, program_image_file). Every process maps its image whole into the memory the
 # app's processes share: Mesa is about half of the whole one's 50 MB (v00.72).
 add_executable(wineps4lite ${PORT}/ps4_main.c ${PORT}/ps4_wine_port.c ${PORT}/ps4_wine_vm.c ${PORT}/ps4_wine_dirs.c ${PORT}/unused_reals.c ${PORT}/ps4_spawn_desk.c
-    ${PORT}/ps4_unixlibs.c ${PORT}/ps4_net.c ${PORT}/ps4_ifaddrs.c ${PORT}/ps4_audio_desk.c ${PORT}/ps4_kstate.c ${PORT}/ps4_codeprof.c
+    ${PORT}/ps4_unixlibs.c ${PORT}/ps4_net.c ${PORT}/ps4_ifaddrs.c ${PORT}/ps4_audio_desk.c ${PORT}/ps4_kstate.c ${PORT}/ps4_codeprof.c ${PORT}/ps4_ntsync.c
     $<TARGET_OBJECTS:wine_ntdll_unix> ${SERVER_ONE} ${win32u_ONE} ${wineps4drvlite_ONE} ${MODULE_UNIXLIB_OBJECTS_LITE} $<TARGET_OBJECTS:wine_shell>)
 add_dependencies(wineps4lite wine_server_one win32u_one wineps4drvlite_one ${MODULE_UNIXLIB_TARGETS})
 target_include_directories(wineps4lite BEFORE PRIVATE ${PORT}/include ${WINE_SRC}/include ${WINEPS4_FREETYPE}/include)

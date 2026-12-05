@@ -1418,3 +1418,24 @@ through wineserver (select / event_op). v01.08 adds Settings > Diagnostics > Ser
 (WINEPS4_SERVER_PROFILE=1, Wine server/request.c): every 10 s the requests, the share of a core, the
 top 12 by time, how many selects waited, and requests by process. If select/event ops lead, the fix is
 fast waits in shared memory (_umtx_op), as Proton's fsync/ntsync.
+
+## v01.09: fast waits (2026-12-05)
+
+v01.08 (logs/v01.08b, Server request profile on, GTA IV driving, 8-9.5 flips/s): wineserver handled
+~17,500 requests a second, all synchronization: select 51% of its time (90k a 10 s, a third had to
+wait), release_mutex 26% (60k), event_op 11%, release_semaphore 6%; 95% from GTAIV.exe. Handling them
+took 15% of a core, but the thread ran 93%: the rest is the pipes, poll and replies around each one.
+GTA's main thread slept 68% on piperd (waiting for wineserver's answers), its two job threads ran 10%
+game code and 80% system calls.
+
+Fix: Wine 11's in-process synchronization (made for Linux's ntsync driver) on a driver of our own in
+shared memory, port/ps4_ntsync.c (+ port/include/linux/ntsync.h, HAVE_LINUX_NTSYNC_H in the port's
+config.h). wineserver makes the table (ps4_anon_shm, 1.7 MiB: 32767 objects, 2048 waits at once) and
+sends its descriptor to every process as /dev/ntsync's would go; objects are numbers (base 0x40000000,
+13-bit generation, 15-bit slot), not descriptors: get_inproc_sync_fd's reply carries the number in
+`type` (type in the low 3 bits), get_inproc_alert_fd's in `handle`. One lock for the table (signals
+blocked while held, a dead holder freed after 2 s); waiters sleep on their own word with _umtx_op
+(shared WAIT_UINT/WAKE), 200 ms slices so a lost wake-up only costs time; the changer takes for
+waiters in arrival order, as the driver does. Thread death frees its wait blocks (abandon_inproc_mutexes).
+Settings > Fast waits (WINEPS4_FAST_SYNC=0: off). The request profile adds a "fast waits:" line
+(calls, waits, slept, woken by another, woke by their own slice: >0 means cross-process wakes fail).
