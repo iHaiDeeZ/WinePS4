@@ -24,6 +24,10 @@
 #include <stdlib.h>
 #include <string.h>
 #include <pthread.h>
+#include <errno.h>
+#include <unistd.h>
+#include <sys/mman.h>
+#include <tmmintrin.h>
 
 #include "ntstatus.h"
 #define WIN32_NO_STATUS
@@ -196,6 +200,132 @@ static BOOL queue_frame( const struct ps4_display_header *msg, const void *pixel
     return TRUE;
 }
 
+/* (v01.10) Frames in shared memory. Through the socket a 1920x1080 frame (8 MiB) was copied five times on the
+ * CPU: into the sender's queue, into the socket and out of it (the kernel), into the desktop's canvas order and
+ * into its window (GTA IV at 40 frames a second: the desktop's display client 64% of a core, the sender 30%).
+ * Now the present copies it once, already in the canvas's order, into one of two slots of memory the desktop maps
+ * too, and sends a header saying which; the desktop copies it into its window. A frame that finds both slots
+ * still unread is dropped (the desktop had no time for it, as the queue did). WINEPS4_FRAMES_SHM=0: the socket. */
+extern int ps4_named_shm( const char *name, unsigned long long size );
+extern void ps4_named_shm_unlink( const char *name );
+
+static struct
+{
+    int state;                   /* 0 not tried, 1 on, -1 off */
+    struct ps4_frame_shm *head;
+    size_t map_size;
+    unsigned int number, count, next;
+    char name[64];
+} shm_frames;
+static pthread_mutex_t shm_frames_lock = PTHREAD_MUTEX_INITIALIZER;
+
+static BOOL shm_frames_make( size_t frame_size )
+{
+    size_t slot = (frame_size + 0xffff) & ~(size_t)0xffff, size = PS4_FRAME_SHM_HEAD + 2 * slot;
+    void *p;
+    int fd;
+
+    if (shm_frames.head)
+    {
+        munmap( shm_frames.head, shm_frames.map_size );
+        ps4_named_shm_unlink( shm_frames.name );  /* (the desktop's mapping of it stays until it lets go) */
+        shm_frames.head = NULL;
+    }
+    snprintf( shm_frames.name, sizeof(shm_frames.name), PS4_FRAME_SHM_NAME, (int)getpid(), ++shm_frames.number );
+    if ((fd = ps4_named_shm( shm_frames.name, size )) == -1)
+    {
+        ERR( "no shared memory for frames (%s): %s; through the socket\n", shm_frames.name, strerror( errno ));
+        return FALSE;
+    }
+    p = mmap( NULL, size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0 );
+    close( fd );
+    if (p == MAP_FAILED)
+    {
+        ERR( "frames' shared memory not mapped: %s; through the socket\n", strerror( errno ));
+        ps4_named_shm_unlink( shm_frames.name );
+        return FALSE;
+    }
+    shm_frames.head = p;
+    shm_frames.map_size = size;
+    shm_frames.head->slot_size = (uint32_t)slot;
+    shm_frames.head->magic = PS4_FRAME_SHM_MAGIC;
+    return TRUE;
+}
+
+/* rows into the canvas's order: R8G8B8A8, alpha 255 (shell/winwindows.cpp's to_canvas did this) */
+static void shm_frames_copy( uint32_t *dst, const char *src, unsigned row_bytes, size_t cols, size_t rows, int rgba )
+{
+    const __m128i alpha = _mm_set1_epi32( (int)0xff000000u );
+    const __m128i swap = _mm_setr_epi8( 2, 1, 0, 3, 6, 5, 4, 7, 10, 9, 8, 11, 14, 13, 12, 15 );
+    size_t y, x;
+
+    for (y = 0; y < rows; y++, src += row_bytes, dst += cols)
+    {
+        const uint32_t *s = (const uint32_t *)src;
+        for (x = 0; x + 4 <= cols; x += 4)
+        {
+            __m128i v = _mm_loadu_si128( (const __m128i *)(s + x) );
+            if (!rgba) v = _mm_shuffle_epi8( v, swap );
+            _mm_storeu_si128( (__m128i *)(dst + x), _mm_or_si128( v, alpha ));
+        }
+        for (; x < cols; x++)
+        {
+            const uint32_t v = s[x];
+            dst[x] = rgba ? 0xff000000 | v : 0xff000000 | (v & 0x0000ff00) | ((v >> 16) & 0xff) | ((v & 0xff) << 16);
+        }
+    }
+}
+
+/* TRUE: the frame went (or was dropped) through shared memory */
+static BOOL shm_frame( const struct ps4_display_header *msg, const void *pixels, unsigned row_bytes )
+{
+    const size_t cols = msg->right - msg->left, rows = msg->bottom - msg->top, size = cols * rows * 4;
+    struct ps4_display_header note = *msg;
+    struct ps4_frame_shm *h;
+    unsigned int i, k;
+
+    if (!shm_frames.state)
+    {
+        const char *setting = getenv( "WINEPS4_FRAMES_SHM" );
+        shm_frames.state = (setting && !strcmp( setting, "0" )) || !ps4drv_display_ready() ? -1 : 1;
+    }
+    if (shm_frames.state < 0) return FALSE;
+
+    pthread_mutex_lock( &shm_frames_lock );
+    if ((!shm_frames.head || shm_frames.head->slot_size < size) && !shm_frames_make( size ))
+    {
+        shm_frames.state = -1;
+        pthread_mutex_unlock( &shm_frames_lock );
+        return FALSE;
+    }
+    h = shm_frames.head;
+    for (k = 0; k < 2; k++)
+    {
+        i = (shm_frames.next + k) & 1;
+        if (h->done[i] == h->sent[i]) break;
+    }
+    if (k == 2)  /* both still unread: the desktop had no time for this one */
+    {
+        pthread_mutex_unlock( &shm_frames_lock );
+        return TRUE;
+    }
+    shm_frames_copy( (uint32_t *)((char *)h + PS4_FRAME_SHM_HEAD + (size_t)i * h->slot_size), pixels, row_bytes,
+                     cols, rows, msg->flags & PS4_PIXELS_RGBA );
+    __sync_synchronize();
+    h->sent[i] = ++shm_frames.count;
+    shm_frames.next = i ^ 1;
+    note.type = PS4_DISPLAY_FRAME_SHM;
+    note.client_left = (int)i;
+    note.client_top = (int)shm_frames.number;
+    note.client_right = (int)shm_frames.count;
+    pthread_mutex_unlock( &shm_frames_lock );
+    if (!ps4drv_send( &note, NULL, 0 ))
+    {
+        h->done[i] = h->sent[i];  /* (no desktop: nobody will read it) */
+    }
+    return TRUE;
+}
+
 /* A frame for a window's client area (Vulkan's above, OpenGL's: opengl.c), sent to the desktop as pixels of the
  * top-level window it is in; rows top-down, row_bytes apart */
 void ps4drv_present_pixels( HWND hwnd, const void *pixels, unsigned width, unsigned height, unsigned row_bytes, int bgra )
@@ -220,6 +350,7 @@ void ps4drv_present_pixels( HWND hwnd, const void *pixels, unsigned width, unsig
     msg.bottom = min( msg.top + (int)height, msg.height );
     if (!bgra) msg.flags = PS4_PIXELS_RGBA;
     if (msg.right <= msg.left || msg.bottom <= msg.top) return;
+    if (shm_frame( &msg, pixels, row_bytes )) return;
     if (!queue_frame( &msg, pixels, row_bytes )) ps4drv_send_frame( &msg, pixels, row_bytes );
 }
 

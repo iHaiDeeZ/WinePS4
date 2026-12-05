@@ -1439,3 +1439,16 @@ blocked while held, a dead holder freed after 2 s); waiters sleep on their own w
 waiters in arrival order, as the driver does. Thread death frees its wait blocks (abandon_inproc_mutexes).
 Settings > Fast waits (WINEPS4_FAST_SYNC=0: off). The request profile adds a "fast waits:" line
 (calls, waits, slept, woken by another, woke by their own slice: >0 means cross-process wakes fail).
+
+## v01.10: frames in shared memory (2026-12-05)
+
+v01.09 (logs/v01.09; user: "great performance"): GTA IV 39-43 flips/s (was 8-9). wineserver 369-1100
+requests/s, 1-3% of a core; fast waits 460k calls a 10 s, 230k waits (50k slept, 45k woken by another,
+<15 by their own 200 ms slice: cross-process umtx wakes work). Now the CPU is full: GTA 61% of the 7
+cores, its threads "ready with no core" 22-73%; the desktop's display client 64% of a core and its
+drawing 35%, GTA's frame sender 30%: each 8 MiB frame was copied five times on the CPU (queue, socket in
+and out, to_canvas, into the window). v01.10: wineps4.drv/vulkan.c shm_frame copies the frame once, in
+the canvas's order (SSSE3), into one of two slots of named shared memory (/wineps4-frames-<pid>-<n>,
+port ps4_named_shm), sends PS4_DISPLAY_FRAME_SHM (header only); shell/winwindows.cpp maps it (and
+unlinks the name), copies the slot into the window and sets done[slot]. Both slots unread: the frame
+is dropped. Settings > Frames in shared memory (WINEPS4_FRAMES_SHM=0: the socket).

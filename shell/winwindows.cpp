@@ -15,6 +15,8 @@
 #include <tmmintrin.h>
 #include <sys/socket.h>
 #include <unistd.h>
+#include <sys/mman.h>
+#include <sys/stat.h>
 
 #include "../port/include/ps4_display.h"
 #include "shell.h"
@@ -24,6 +26,8 @@ extern "C" {
 extern volatile int ps4_windows_lock_holder;
 extern void *volatile ps4_windows_lock_caller;
 int pthread_getthreadid_np(void);
+int ps4_named_shm(const char *name, unsigned long long size);  // (port/ps4_wine_port.c)
+void ps4_named_shm_unlink(const char *name);
 }
 
 namespace shell {
@@ -224,11 +228,88 @@ void handle(const ps4_display_header &m, std::vector<uint8_t> &data) {
     changed = true;
 }
 
+// (v01.10) a program's frames in its shared memory (PS4_DISPLAY_FRAME_SHM, wineps4.drv/vulkan.c): mapped
+// once for each of its numbers, the name dropped at once (the memory goes when both let go)
+struct FrameShm {
+    ps4_frame_shm *head = nullptr;
+    size_t size = 0;
+    unsigned number = 0;
+    void release() {
+        if (head)
+            munmap(head, size);
+        head = nullptr;
+        size = 0;
+        number = 0;
+    }
+};
+
+bool frame_shm_map(FrameShm &shm, int pid, unsigned number) {
+    if (shm.head && shm.number == number)
+        return true;
+    shm.release();
+    char name[64];
+    std::snprintf(name, sizeof name, PS4_FRAME_SHM_NAME, pid, number);
+    const int fd = ps4_named_shm(name, 0);
+    if (fd < 0) {
+        std::fprintf(stderr, "shell: display: %s not opened: %s\n", name, std::strerror(errno));
+        return false;
+    }
+    struct stat st;
+    void *p = MAP_FAILED;
+    if (fstat(fd, &st) == 0 && st.st_size > PS4_FRAME_SHM_HEAD)
+        p = mmap(nullptr, static_cast<size_t>(st.st_size), PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+    close(fd);
+    ps4_named_shm_unlink(name);
+    if (p == MAP_FAILED) {
+        std::fprintf(stderr, "shell: display: %s not mapped: %s\n", name, std::strerror(errno));
+        return false;
+    }
+    shm.head = static_cast<ps4_frame_shm *>(p);
+    shm.size = static_cast<size_t>(st.st_size);
+    shm.number = number;
+    if (shm.head->magic != PS4_FRAME_SHM_MAGIC || PS4_FRAME_SHM_HEAD + 2ull * shm.head->slot_size > shm.size) {
+        std::fprintf(stderr, "shell: display: %s isn't a program's frames\n", name);
+        shm.release();
+        return false;
+    }
+    std::fprintf(stderr, "shell: display: process %d's frames in shared memory (%zu KiB)\n", pid, shm.size >> 10);
+    return true;
+}
+
+// FRAME_SHM: the slot's rows into the window, as PIXELS without the conversion (the program did it)
+void handle_frame_shm(const ps4_display_header &m, FrameShm &shm) {
+    const unsigned slot = static_cast<unsigned>(m.client_left) & 1;
+    ps4_frame_shm *h = shm.head;
+    const uint32_t *src = reinterpret_cast<const uint32_t *>(reinterpret_cast<const char *>(h) + PS4_FRAME_SHM_HEAD +
+                                                            static_cast<size_t>(slot) * h->slot_size);
+    {
+        std::lock_guard guard(lock);
+        WinWindow &w = windows[m.hwnd];
+        w.pid = m.pid;
+        resize_pixels(w, m.width, m.height);
+        const int cols = m.right - m.left;
+        if (m.left >= 0 && m.top >= 0 && m.right <= w.bw && m.bottom <= w.bh && cols > 0 && m.bottom > m.top &&
+            static_cast<size_t>(cols) * (m.bottom - m.top) * 4 <= h->slot_size) {
+            if (w.dx1 <= w.dx0)
+                w.dx0 = m.left, w.dy0 = m.top, w.dx1 = m.right, w.dy1 = m.bottom;
+            else
+                w.dx0 = std::min(w.dx0, m.left), w.dy0 = std::min(w.dy0, m.top), w.dx1 = std::max(w.dx1, m.right),
+                w.dy1 = std::max(w.dy1, m.bottom);
+            for (int y = m.top; y < m.bottom; y++, src += cols)
+                std::memcpy(&w.pixels[static_cast<size_t>(y) * w.bw + m.left], src, static_cast<size_t>(cols) * 4);
+            changed = true;
+        }
+    }
+    __sync_synchronize();
+    h->done[slot] = static_cast<uint32_t>(m.client_right);  // (the program may write it again)
+}
+
 void *client_thread(void *arg) {
     const int fd = static_cast<int>(reinterpret_cast<intptr_t>(arg));
     int pid = 0;
     std::vector<uint8_t> data;
     ps4_display_header m;
+    FrameShm shm;
     ps4_thread_register();  // (the freeze report's thread stacks)
     ps4_thread_name("display client");
     while (read_all(fd, &m, sizeof(m))) {
@@ -246,9 +327,15 @@ void *client_thread(void *arg) {
             connected.insert(pid);
             continue;
         }
+        if (m.type == PS4_DISPLAY_FRAME_SHM) {
+            if (frame_shm_map(shm, pid ? pid : m.pid, static_cast<unsigned>(m.client_top)))
+                handle_frame_shm(m, shm);
+            continue;
+        }
         handle(m, data);
     }
     close(fd);
+    shm.release();
     // the program ended: its windows go
     std::lock_guard guard(lock);
     layout_changed = true;

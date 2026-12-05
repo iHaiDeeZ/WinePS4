@@ -1210,6 +1210,31 @@ int ps4_anon_shm( unsigned long long size )
     return ret;
 }
 
+/* Named shared memory (v01.10: programs' frames for the desktop, wineps4.drv/vulkan.c and shell/winwindows.cpp):
+ * size > 0 makes it (a left-over of the name goes first), 0 opens it; -1 and errno on failure */
+int ps4_named_shm( const char *name, unsigned long long size )
+{
+    long fd;
+
+    if (size) raw_syscall3( 483 /* SYS_shm_unlink */, (long)name, 0, 0 );
+    if ((fd = raw_syscall3( 482 /* SYS_shm_open */, (long)name, size ? O_RDWR | O_CREAT : O_RDWR, 0600 )) == -1)
+        return -1;
+    if (size && ftruncate( (int)fd, (off_t)size ) == -1)
+    {
+        const int error = errno;
+        close( (int)fd );
+        raw_syscall3( 483, (long)name, 0, 0 );
+        errno = error;
+        return -1;
+    }
+    return (int)fd;
+}
+
+void ps4_named_shm_unlink( const char *name )
+{
+    raw_syscall3( 483 /* SYS_shm_unlink */, (long)name, 0, 0 );
+}
+
 /* --- Shared code test (v01.02; Settings > Diagnostics > Shared code test: WINEPS4_CODESHARE_PROBE=1) ---
  * Each process outside the PS4's 7 costs the pool those share 100-134 MiB, half of it Wine's DLL images,
  * which every process reads into memory of its own (WinePS4's memory layer refuses file mappings that run

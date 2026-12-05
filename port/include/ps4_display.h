@@ -33,6 +33,23 @@ enum ps4_display_msg
     PS4_DISPLAY_CURSOR,     /* the program's mouse cursor (flags = PS4_CURSOR_*), drawn by the desktop over
                                its windows: hwnd = the cursor's handle; left, top = its hot spot; width,
                                height = its size; IMAGE: width * height Windows ARGB pixels follow */
+    PS4_DISPLAY_FRAME_SHM,  /* (v01.10) a frame in the program's shared memory (struct ps4_frame_shm), as PIXELS
+                               but nothing follows: client_left = its slot, client_top = the memory's number
+                               (named PS4_FRAME_SHM_NAME), client_right = the frame's count; its pixels are the
+                               desktop's canvas order already (R8G8B8A8, alpha 255), rows packed */
+};
+
+/* FRAME_SHM: a program's frames for the desktop, two slots; the desktop copies a slot into its window and
+ * sets done[slot] = sent[slot]; the program writes only a slot whose done equals its sent */
+#define PS4_FRAME_SHM_NAME  "/wineps4-frames-%d-%u"   /* pid, number */
+#define PS4_FRAME_SHM_MAGIC 0x46534d31
+#define PS4_FRAME_SHM_HEAD  4096
+struct ps4_frame_shm
+{
+    uint32_t magic;
+    uint32_t slot_size;              /* bytes; slot i at PS4_FRAME_SHM_HEAD + i * slot_size */
+    volatile uint32_t sent[2];       /* the program: the count of the frame in it */
+    volatile uint32_t done[2];       /* the desktop: the count of the frame it took from it */
 };
 
 /* CURSOR: none (SetCursor(NULL), ShowCursor(FALSE): games hide it), one of Windows' own (right = its
