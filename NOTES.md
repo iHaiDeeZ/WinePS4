@@ -1538,3 +1538,4 @@ NtReleaseMutex/NtReleaseSemaphore/NtSetEvent answered in the 32-bit ntdll when n
   (v01.13's busy street: 28-30). GTA 55-62% of the 7 cores there.
 - Busy stretch profile: main thread 78% in 32-bit code, 13% the syscall dispatcher page; DXVK thread
   12% the unix call dispatcher. The crossing is no longer the main cost: game code is.
+- User: no hangs (pause, map, quit fine).
