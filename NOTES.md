@@ -1518,3 +1518,14 @@ NtReleaseMutex/NtReleaseSemaphore/NtSetEvent answered in the 32-bit ntdll when n
   WINEPS4_SYNC_SIGMASK=1. Server profile line adds "N calls of 32-bit programs served in their own code".
 - wow64.dll is rebuilt by hand: make -j8 dlls/wow64/all in ~/wine-ps4-build/build/wine-wow64, copied to
   install/wine-wow64/lib/wine/x86_64-windows/ (old copy: ~/wine-ps4-build/wow64.dll.pre-v0114).
+
+## v01.14 result: GTA IV crashed while loading; v01.15 fix (2026-12-05, untested)
+
+- GTA IV died at 40 s with an access violation in 32-bit ntdll at the `ret $0xc` of a syscall thunk, reading
+  0xF610 = the low 16 bits of esp: %ss was unusable. Cause: the PS4's AMD CPU leaves %ss's hidden attributes
+  stale after SYSRET (Linux calls it X86_BUG_SYSRET_SS_ATTRS); 64-bit code doesn't care, but wow64cpu returns
+  to 32-bit code with a far jump that keeps %ss. The Unix side never hit it because the dispatcher's way back
+  (the sysarch FS switch: a full iret) reloads it. wow64.dll's raw syscalls (umtx wake/wait, thr_kill) didn't.
+- Fix: include/wine/ps4_fastsync.h reloads %ss (same selector) after each syscall when built for Windows (_WIN32).
+- v01.14 hit the fast path only twice before the crash (log logs/v01.14/wine.log): check the hit count in v01.15.
+- package.sh's copy to out/ failed with ENOMEM again (WSL); recopied from ~/ps4kit-build/out by hand.
