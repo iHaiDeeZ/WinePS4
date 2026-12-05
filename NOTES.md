@@ -1354,3 +1354,17 @@ v00.99 RAN (logs/v00.99, Task Manager screenshot): Steam opened and Iron Snout p
   (WINEPS4_CALL_PROBE=1): the cost of one sysarch FS switch, and whether I386_SET_LDT gives a selector that
   reads the right memory and stays right across sleeps. If it does, the dispatchers can load the 32-bit
   side's selector instead of a second system call (Linux's way).
+
+## v01.03's run: no shared code on the PS4; one FS switch costs 1.19 us; LDT retried (v01.04, 2026-12-05)
+- Shared code test, all sources (/app0 file, /data file, named shm), all processes: maps fine, contents right,
+  but code run from any of them FAULTS (shared or private, exec at mmap or by mprotect). Code pages must stay
+  in each process's own memory (direct or flexible, as now): sharing Wine's DLL code is not possible.
+- What reading 8 MiB costs a process among the 7: /app0 file 7-8 MiB, named shm 8 MiB, /data file 0 KiB (the
+  file's pages aren't counted to the process). So read-only, non-code parts of DLL images (.rdata, resources)
+  could be mapped from /data copies at no cost to the 7, if 16 KiB aligned. Outside the 7 every figure read
+  0 KiB: sceKernelAvailableFlexibleMemorySize there doesn't see these mappings, so unknown for the pool.
+- 32-bit call test (GTAIV.exe): one sysarch AMD64_SET_FSBASE = 1.19 us, two per Unix call round trip.
+  I386_SET_LDT: EINVAL, but the arguments were padded (FreeBSD's i386_ldt_args packs its pointer): v01.04
+  packs them and also tries slot 1.
+- Core masks: cpuset_getaffinity said ERANGE with 32 bytes: v01.04 tries 8, 16, 4, 32.
+- Settings > Diagnostics scrolls by rows (D-pad, right stick, wheel) with a scroll bar: 27 switches.

@@ -3463,10 +3463,21 @@ Rect custom_color_rect(const Window &w) { const Rect a = settings_area(w); retur
 // window's edge: Thread profile couldn't be switched on)
 constexpr int TOGGLE_COLUMNS = 3, TOGGLE_ROWS = (static_cast<int>(std::size(TOGGLES)) + TOGGLE_COLUMNS - 1) / TOGGLE_COLUMNS,
               TOGGLE_PITCH = 100;
+// v01.04: the page scrolls by whole rows (the D-pad, the right stick, the wheel): 26 switches no longer fit
+// a 1080p screen. The footer's note is one more row.
+int toggle_rows_visible(const Window &w) { return std::max(1, (settings_area(w).h - 60) / TOGGLE_PITCH); }
+int toggle_scroll_max(const Window &w) { return std::max(0, TOGGLE_ROWS + 1 - toggle_rows_visible(w)); }
+int toggle_scroll(const Window &w) { return std::clamp(static_cast<int>(w.scroll), 0, toggle_scroll_max(w)); }
 Rect toggle_rect(const Window &w, int i) {
     const Rect a = settings_area(w);
     const int cw = (a.w - 16 * (TOGGLE_COLUMNS - 1)) / TOGGLE_COLUMNS;
-    return Rect{a.x + i / TOGGLE_ROWS * (cw + 16), a.y + 60 + i % TOGGLE_ROWS * TOGGLE_PITCH, cw, TOGGLE_PITCH - 8};
+    return Rect{a.x + i / TOGGLE_ROWS * (cw + 16), a.y + 60 + (i % TOGGLE_ROWS - toggle_scroll(w)) * TOGGLE_PITCH, cw,
+                TOGGLE_PITCH - 8};
+}
+// whether switch i is on the page as it is scrolled
+bool toggle_shown(const Window &w, int i) {
+    const int row = i % TOGGLE_ROWS - toggle_scroll(w);
+    return row >= 0 && row < toggle_rows_visible(w);
 }
 // a page's cards, one under the other (System, Bluetooth & devices)
 Rect card_at(const Window &w, int top, int h) { const Rect a = settings_area(w); return Rect{a.x, a.y + top, a.w, h}; }
@@ -5156,7 +5167,7 @@ std::string settings_hit(const Window &w, float px, float py) {
         }
     } else if (w.page == PAGE_DIAGNOSTICS) {
         for (int i = 0; i < static_cast<int>(std::size(TOGGLES)); i++)
-            if (toggle_rect(w, i).contains(px, py))
+            if (toggle_shown(w, i) && toggle_rect(w, i).contains(px, py))
                 return "toggle" + std::to_string(i);
     }
     return {};
@@ -5311,6 +5322,7 @@ void use_background(const Background &b) {
 void settings_click(Window &w, const std::string &part) {
     if (part.rfind("page", 0) == 0) {
         w.page = number_after(part, "page");
+        w.scroll = 0;
     } else if (part.rfind("theme", 0) == 0) {
         apply_theme(number_after(part, "theme") == 1);
         save_desktop();
@@ -6291,17 +6303,32 @@ void draw_settings(Canvas &c, Window &w) {
             }
         }
     } else if (w.page == PAGE_DIAGNOSTICS) {
+        w.scroll = static_cast<float>(toggle_scroll(w));  // (kept within the page: scrolling back is at once)
         for (int i = 0; i < static_cast<int>(std::size(TOGGLES)); i++) {
+            if (!toggle_shown(w, i))
+                continue;
             const Rect r = toggle_rect(w, i);
             panel(c, r.x, r.y, r.w, r.h, 6, hover == id + "toggle" + std::to_string(i) ? CARD_HOT : CARD, CARD_BORDER);
             c.text(r.x + 22, r.y + 32, TOGGLES[i].title, 16, TEXT, Weight::Regular, r.w - 150);
             c.text_wrapped(r.x + 22, r.y + 54, TOGGLES[i].detail, 13, TEXT3, r.w - 44, 17);
             draw_switch(c, Rect{r.x, r.y, r.w, 52}, toggle_on(TOGGLES[i]));
         }
-        c.text_wrapped(a.x, a.y + 60 + TOGGLE_ROWS * TOGGLE_PITCH + 14,
-                       "The switches go to /data/WinePS4/env.txt and apply the next time a program starts. "
-                       "Logs: /data/WinePS4/wine.log, crash.log, hang.log.",
-                       14, TEXT3, a.w, 22);
+        const int note_row = TOGGLE_ROWS - toggle_scroll(w);
+        if (note_row >= 0 && note_row < toggle_rows_visible(w))
+            c.text_wrapped(a.x, a.y + 60 + note_row * TOGGLE_PITCH + 14,
+                           "The switches go to /data/WinePS4/env.txt and apply the next time a program starts. "
+                           "Logs: /data/WinePS4/wine.log, crash.log, hang.log.",
+                           14, TEXT3, a.w, 22);
+        if (toggle_scroll_max(w) > 0) {
+            // the scroll bar, at the page's right edge, and a hint while more is below
+            const int top = a.y + 60, h = toggle_rows_visible(w) * TOGGLE_PITCH - 8;
+            const int bh = std::max(40, h * toggle_rows_visible(w) / (TOGGLE_ROWS + 1));
+            const int by = top + (h - bh) * toggle_scroll(w) / toggle_scroll_max(w);
+            c.fill_round_rect(a.x + a.w + 10, top, 6, h, 3, CARD);
+            c.fill_round_rect(a.x + a.w + 10, by, 6, bh, 3, TEXT3);
+            if (toggle_scroll(w) < toggle_scroll_max(w))
+                c.text(a.x + a.w - 330, a.y + 40, "More below: D-pad, right stick or wheel", 13, TEXT3);
+        }
     }
 }
 

@@ -1431,14 +1431,22 @@ static long raw_syscall5( long number, long a, long b, long c, long d, long e )
 static void callprobe_masks( const char *who )
 {
     uint64_t tid_mask[4] = { 0 }, pid_mask[4] = { 0 };
-    long r1, r2;
-    int e1, e2;
+    static const long sizes[] = { 8, 16, 4, 32 };  /* (v01.03: 32 bytes was ERANGE: the kernel's set is smaller) */
+    long r1 = -1, r2 = -1;
+    int e1 = 0, e2 = 0;
+    unsigned int k;
 
-    r1 = raw_syscall5( 487 /* SYS_cpuset_getaffinity */, 3 /* CPU_LEVEL_WHICH */, 1 /* CPU_WHICH_TID */, -1,
-                       sizeof(tid_mask), (long)tid_mask );
-    e1 = errno;
-    r2 = raw_syscall5( 487, 3, 2 /* CPU_WHICH_PID */, -1, sizeof(pid_mask), (long)pid_mask );
-    e2 = errno;
+    for (k = 0; k < sizeof(sizes) / sizeof(sizes[0]) && r1 == -1; k++)
+    {
+        r1 = raw_syscall5( 487 /* SYS_cpuset_getaffinity */, 3 /* CPU_LEVEL_WHICH */, 1 /* CPU_WHICH_TID */, -1,
+                           sizes[k], (long)tid_mask );
+        e1 = errno;
+    }
+    for (k = 0; k < sizeof(sizes) / sizeof(sizes[0]) && r2 == -1; k++)
+    {
+        r2 = raw_syscall5( 487, 3, 2 /* CPU_WHICH_PID */, -1, sizes[k], (long)pid_mask );
+        e2 = errno;
+    }
     fprintf( stderr, "wineps4: cores: %s: its first thread's mask %s%#llx, the process's %s%#llx\n", who,
              r1 == -1 ? strerror( e1 ) : "", r1 == -1 ? 0ull : (unsigned long long)tid_mask[0],
              r2 == -1 ? strerror( e2 ) : "", r2 == -1 ? 0ull : (unsigned long long)pid_mask[0] );
@@ -1448,7 +1456,8 @@ static uint32_t callprobe_value = 0x1ee7c0de;  /* (wineps4.bin is below 4 GiB: a
 
 static void callprobe_fs( const char *who )
 {
-    struct { unsigned int start; void *descs; unsigned int num; } ldt_args;
+    /* FreeBSD amd64's i386_ldt_args: the pointer is packed (v01.03 padded it: EINVAL) */
+    struct __attribute__((packed)) { unsigned int start; void *descs; unsigned int num; } ldt_args;
     uint64_t fsbase = 0, desc;
     struct timespec t0, t1, nap = { 0, 2000000 };
     const uint32_t base = (uint32_t)(uintptr_t)&callprobe_value;
@@ -1482,6 +1491,14 @@ static void callprobe_fs( const char *who )
     ldt_args.descs = &desc;
     ldt_args.num = 1;
     if ((slot = ps4_sysarch( 1 /* I386_SET_LDT */, &ldt_args )) == -1)
+    {
+        const int first = errno;
+        ldt_args.start = 1;  /* a fixed slot, should the kernel not hand them out */
+        if ((slot = ps4_sysarch( 1, &ldt_args )) != -1) slot = 1;
+        else fprintf( stderr, "wineps4: 32-bit call test: %s: I386_SET_LDT refused for any slot (%s), slot 1 (%s)\n",
+                      who, strerror( first ), strerror( errno ) );
+    }
+    if (slot == -1)
     {
         fprintf( stderr, "wineps4: 32-bit call test: %s: the kernel takes no LDT entry (I386_SET_LDT: %s)\n", who,
                  strerror( errno ) );
