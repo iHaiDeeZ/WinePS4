@@ -64,6 +64,12 @@ struct WinWindow {
     int client_left = 0, client_top = 0;  // the client area's corner, on the screen
     int caption_bottom = 0;               // where Windows' title bar ends (PS4_WINDOW_CAPTION)
     int dx0 = 0, dy0 = 0, dx1 = 0, dy1 = 0;  // the pixels changed since the scene had them (none: dx1 <= dx0)
+    // (v01.12) a whole-screen frame it holds in its program's shared memory (FRAME_SHM): shown from there
+    // straight onto the screen (winwin_direct), copied into pixels only when the desktop draws it itself
+    ps4_frame_shm *shm = nullptr;
+    unsigned shm_slot = 0;
+    uint32_t shm_count = 0;
+    bool shm_newer = false;  // the held frame is newer than pixels
 };
 
 // A program's cursor, as its display driver last set it (PS4_DISPLAY_CURSOR)
@@ -81,6 +87,7 @@ std::map<int, ProgramCursor> cursors;                             // by process
 std::map<std::pair<int, uint64_t>, ps4ui::Image> pictures;        // programs' cursor pictures (process, handle)
 uint64_t next_order = 1;
 std::atomic<bool> changed{false};
+std::atomic<bool> direct_frames{true};  // (v01.12) Settings: whole-screen frames held and shown straight
 bool layout_changed = true;  // (lock) a window came, went, moved, changed, was raised: winwin_patch can't
 std::vector<WinTextEvent> text_events;  // (PS4_DISPLAY_TEXT) until the desktop takes them
 
@@ -104,10 +111,41 @@ bool read_all(int fd, void *data, size_t size) {
     return true;
 }
 
+// (with lock held) the frame a window holds: given back to its program
+void shm_release(WinWindow &w) {
+    if (!w.shm)
+        return;
+    __sync_synchronize();
+    w.shm->done[w.shm_slot] = w.shm_count;
+    w.shm = nullptr;
+    w.shm_newer = false;
+}
+
+const uint32_t *shm_pixels(const WinWindow &w) {
+    return reinterpret_cast<const uint32_t *>(reinterpret_cast<const char *>(w.shm) + PS4_FRAME_SHM_HEAD +
+                                              static_cast<size_t>(w.shm_slot) * w.shm->slot_size);
+}
+
+// (with lock held) the held frame into the window's pixels, for the desktop's own drawing
+void shm_materialize(WinWindow &w) {
+    if (!w.shm || !w.shm_newer)
+        return;
+    std::memcpy(w.pixels.data(), shm_pixels(w), static_cast<size_t>(w.bw) * w.bh * 4);
+    w.shm_newer = false;
+    w.dx0 = 0, w.dy0 = 0, w.dx1 = w.bw, w.dy1 = w.bh;
+}
+
+void materialize_all() {
+    for (auto &[hwnd, w] : windows)
+        shm_materialize(w);
+}
+
 // (with lock held) the kept pixels made bw x bh, what was there staying at its place
 void resize_pixels(WinWindow &w, int bw, int bh) {
     if (bw == w.bw && bh == w.bh)
         return;
+    shm_materialize(w);
+    shm_release(w);  // (a frame of the old size)
     layout_changed = true;  // (what is drawn of it may change size)
     std::vector<uint32_t> pixels(static_cast<size_t>(bw) * bh, 0xff000000);
     for (int y = 0; y < std::min(bh, w.bh); y++)
@@ -161,6 +199,7 @@ void handle(const ps4_display_header &m, std::vector<uint8_t> &data) {
         WinWindow &w = windows[m.hwnd];
         w.pid = m.pid;
         resize_pixels(w, m.width, m.height);
+        shm_materialize(w);
         const int cols = m.right - m.left;
         if (m.left < 0 || m.top < 0 || m.right > w.bw || m.bottom > w.bh || cols <= 0)
             break;
@@ -180,6 +219,7 @@ void handle(const ps4_display_header &m, std::vector<uint8_t> &data) {
         windows[m.hwnd].title.assign(data.begin(), data.end());
         break;
     case PS4_DISPLAY_DESTROY:
+        shm_release(windows[m.hwnd]);
         windows.erase(m.hwnd);
         break;
     case PS4_DISPLAY_RAISE: {
@@ -246,6 +286,14 @@ struct FrameShm {
 bool frame_shm_map(FrameShm &shm, int pid, unsigned number) {
     if (shm.head && shm.number == number)
         return true;
+    if (shm.head) {
+        std::lock_guard guard(lock);  // (windows holding frames of the old memory: copied out, let go)
+        for (auto &[hwnd, w] : windows)
+            if (w.shm == shm.head) {
+                shm_materialize(w);
+                w.shm = nullptr;
+            }
+    }
     shm.release();
     char name[64];
     std::snprintf(name, sizeof name, PS4_FRAME_SHM_NAME, pid, number);
@@ -287,6 +335,20 @@ void handle_frame_shm(const ps4_display_header &m, FrameShm &shm) {
         WinWindow &w = windows[m.hwnd];
         w.pid = m.pid;
         resize_pixels(w, m.width, m.height);
+        if (direct_frames && m.left == 0 && m.top == 0 && m.right == m.width && m.bottom == m.height &&
+            m.width == PS4_DISPLAY_WIDTH && m.height == PS4_DISPLAY_HEIGHT &&
+            static_cast<size_t>(m.width) * m.height * 4 <= h->slot_size) {
+            // a whole-screen frame: held (the one held before given back), shown from where it is
+            shm_release(w);
+            w.shm = h;
+            w.shm_slot = slot;
+            w.shm_count = static_cast<uint32_t>(m.client_right);
+            w.shm_newer = true;
+            changed = true;
+            return;
+        }
+        shm_materialize(w);
+        shm_release(w);
         const int cols = m.right - m.left;
         if (m.left >= 0 && m.top >= 0 && m.right <= w.bw && m.bottom <= w.bh && cols > 0 && m.bottom > m.top &&
             static_cast<size_t>(cols) * (m.bottom - m.top) * 4 <= h->slot_size) {
@@ -335,7 +397,6 @@ void *client_thread(void *arg) {
         handle(m, data);
     }
     close(fd);
-    shm.release();
     // the program ended: its windows go
     std::lock_guard guard(lock);
     layout_changed = true;
@@ -345,6 +406,10 @@ void *client_thread(void *arg) {
         it = it->first.first == pid ? pictures.erase(it) : std::next(it);
     for (auto it = windows.begin(); it != windows.end();)
         it = it->second.pid == pid ? windows.erase(it) : std::next(it);
+    for (auto &[hwnd, w] : windows)  // (another process's window showing this one's memory: none should)
+        if (shm.head && w.shm == shm.head)
+            w.shm = nullptr;
+    shm.release();
     changed = true;
     return nullptr;
 }
@@ -469,9 +534,33 @@ bool winwin_full_screen() {
     return w.bw >= PS4_DISPLAY_WIDTH && w.bh >= PS4_DISPLAY_HEIGHT;  // (its pixels cover all of the screen, not only its rect)
 }
 
+// (v01.12) the top window, a full-screen one holding a whole-screen frame, straight from its program's shared
+// memory onto the screen: one copy of the frame (it went window -> scene -> screen before)
+bool winwin_direct(uint32_t *dst, int sw, int sh, const std::function<void(uint32_t *, const uint32_t *)> &copy) {
+    std::lock_guard guard(lock);
+    if (layout_changed)
+        return false;
+    const auto list = stacked();
+    if (list.empty())
+        return false;
+    const WinWindow *top = list.back().second;
+    if (!top->shm || (top->flags & PS4_WINDOW_POPUP) || !is_full_screen(*top) || top->x != 0 || top->y != 0 ||
+        top->bw != sw || top->bh != sh)
+        return false;
+    copy(dst, shm_pixels(*top));
+    auto own = windows.find(list.back().first);
+    own->second.dx0 = own->second.dx1 = 0;  // (the scene isn't it: the desktop draws it whole when it draws again)
+    return true;
+}
+
+void winwin_set_direct(bool on) {
+    direct_frames = on;
+}
+
 bool winwin_patch(ps4ui::Canvas &c, int taskbar_top, int shadow, std::vector<WinRect> &out) {
     std::lock_guard guard(lock);
     out.clear();
+    materialize_all();
     if (layout_changed)
         return false;
     const int cw = c.width(), ch = c.height();
@@ -531,6 +620,7 @@ bool winwin_patch(ps4ui::Canvas &c, int taskbar_top, int shadow, std::vector<Win
 void winwin_draw(ps4ui::Canvas &c, WinLayer layer, const std::function<void(ps4ui::Canvas &, const WinFrame &)> &under,
                  const std::function<void(ps4ui::Canvas &, const WinFrame &)> &over, bool hidden) {
     std::lock_guard guard(lock);
+    materialize_all();
     uint32_t *const dst = c.data();
     const int cw = c.width(), ch = c.height();
     const auto list = stacked();

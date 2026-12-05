@@ -1202,6 +1202,7 @@ const Toggle TOGGLES[] = {
     {"Threads take turns", "Programs' threads get Windows-like time slices (round robin): games' busy waits don't hold a core", "WINEPS4_THREADS_RR", "", "0"},
     {"GPU handover wait", "A GPU program started after another one ended waits 5 s and lets the PS4 finish resetting its compositor before it draws (Worms' game and GTA started twice broke the PS4's GPU)", "WINEPS4_GPU_WAIT", "", "0"},
     {"Frames in shared memory", "A game's frames go to the desktop through memory both map: copied once, not through the socket (five copies of each 8 MiB frame before v01.10); off: through the socket; applies to programs started after", "WINEPS4_FRAMES_SHM", "", "0"},
+    {"Full-screen games shown directly", "A full-screen game's frame goes from its memory straight onto the screen (one copy, not three) while nothing of the desktop is over it; off: through its window and the desktop's scene, as before v01.12", "WINEPS4_FRAMES_DIRECT", "", "0"},
     {"Frames sent apart","A game's frames go to the desktop from a thread of their own and it doesn't wait for the desktop (off: in its present, as before v00.85)", "WINEPS4_FRAMES_ASYNC", "", "0"},
     {"USB mouse read directly", "The USB mouse's own reports (libSceUsbd) instead of the PS4's mouse library; applies when WinePS4 starts again. Closed other than by Power > Exit: plug the mouse in again for the PS4's menus", "WINEPS4_USB_MOUSE", "", "0"},
     {"Shared code test", "Tests whether programs' processes could share one copy of Windows' DLLs: each program, as it starts, maps the same 8 MiB of code from a file and from shared memory, runs it and says in wine.log what it cost its memory; applies when WinePS4 starts again", "WINEPS4_CODESHARE_PROBE", "1", ""},
@@ -7183,6 +7184,44 @@ void copy_rect(uint32_t *dst, const uint32_t *src, const WinRect &r) {
         rows(y0, y1);
 }
 
+// (v01.12) Settings > Full-screen games shown directly (WINEPS4_FRAMES_DIRECT=0: off): a full-screen game's whole
+// frame copied from its memory onto the screen once, not into its window, the scene and then the screen
+bool present_direct(const Image &pointer, float px, float py, int hx, int hy) {
+    static std::string setting = "-";
+    const std::string now = env_get("WINEPS4_FRAMES_DIRECT");
+    if (now != setting) {
+        setting = now;
+        winwin_set_direct(now != "0");
+    }
+    if (now == "0" || area_w != W || area_h != H || !quick_frame_allowed())
+        return false;
+    uint32_t *const dst = screen_back_buffer();
+    if (!winwin_direct(dst, W, H, [](uint32_t *d, const uint32_t *s) {
+            parallel_rows(0, H, static_cast<size_t>(W) * H, [&](int a, int b) {
+                std::memcpy(d + static_cast<size_t>(a) * W, s + static_cast<size_t>(a) * W, static_cast<size_t>(b - a) * W * 4);
+                __builtin_ia32_sfence();
+            });
+        }))
+        return false;
+    const int ox = static_cast<int>(px) - hx, oy = static_cast<int>(py) - hy;
+    for (int y = 0; y < pointer.height; y++) {
+        const int sy = oy + y;
+        if (sy < 0 || sy >= H)
+            continue;
+        for (int x = 0; x < pointer.width; x++) {
+            const int sx = ox + x;
+            if (sx < 0 || sx >= W)
+                continue;
+            const uint32_t p = pointer.pixels[static_cast<size_t>(y) * pointer.width + x];
+            if (p >> 24)
+                dst[static_cast<size_t>(sy) * W + sx] = over(dst[static_cast<size_t>(sy) * W + sx], p);
+        }
+    }
+    scene_changed();  // (both of the screen's buffers: the scene copied whole when it is shown again)
+    screen_flip();
+    return true;
+}
+
 void present(const Canvas &scene, const Image &pointer, float px, float py, int hx = 1, int hy = 1) {
     BufferState &state = buffer_state[screen_back_index()];
     uint32_t *const dst = screen_back_buffer();
@@ -7492,7 +7531,7 @@ extern "C" void ps4_shell_run(const char *) {
     const Image no_pointer;  // (a program hid its cursor)
     Canvas scene(W, H);
     metrics = &scene;
-    bool dirty = true, programs_dirty = false;
+    bool dirty = true, programs_dirty = false, direct_shown = false;
     int last_minute = -1;
     double last = now_seconds(), last_job_frame = 0;
     float last_px = -1, last_py = -1;
@@ -8122,6 +8161,20 @@ extern "C" void ps4_shell_run(const char *) {
 
         ps4_desktop_phase("the performance log");
         perf_tick(t);
+        const bool pointer_moved = in.x != last_px || in.y != last_py || cursor != last_cursor || cursor_sig != last_cursor_sig;
+        const double direct_from = now_seconds();
+        if (!dirty && (programs_dirty || (pointer_moved && direct_shown)) && present_direct(*cursor, in.x, in.y, hx, hy)) {
+            // (v01.12) a full-screen game's frame straight from its memory to the screen
+            perf_frame(now_seconds() - direct_from, true);
+            direct_shown = true;
+            programs_dirty = false;
+            last_px = in.x, last_py = in.y, last_cursor = cursor, last_cursor_sig = cursor_sig;
+            continue;
+        }
+        if (direct_shown && (dirty || programs_dirty || pointer_moved)) {
+            dirty = true;  // (the scene is behind what was shown: drawn whole)
+            direct_shown = false;
+        }
         if (dirty || programs_dirty) {
             const double drawn_from = now_seconds();
             ps4_desktop_phase("drawing");

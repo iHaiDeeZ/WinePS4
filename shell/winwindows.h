@@ -54,6 +54,10 @@ WinRect winwin_button_rect(const WinFrame &f, int button);
 // shadow px around one, is over it; out gets the screen rects copied. false: nothing copied, the
 // whole scene must be drawn (winwin_draw).
 bool winwin_patch(ps4ui::Canvas &c, int taskbar_top, int shadow, std::vector<WinRect> &out);
+// (v01.12) the full-screen program's whole-screen frame straight onto the screen (sw x sh, copy(dst, src) copies
+// it whole); false: not now (draw as before)
+bool winwin_direct(uint32_t *dst, int sw, int sh, const std::function<void(uint32_t *, const uint32_t *)> &copy);
+void winwin_set_direct(bool on);
 // Whether the active window is a program's full-screen one (Steam's Big Picture, a game): it covers
 // the desktop and its taskbar, which need not be drawn under it
 bool winwin_full_screen();

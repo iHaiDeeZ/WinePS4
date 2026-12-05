@@ -1462,3 +1462,16 @@ Edit the Wine tree's wineps4.drv, then copy back to wine-overlay/.
 v01.11 (logs/v01.11): WORKS. "process 259's frames in shared memory (16260 KiB)"; GTA IV 48-52 flips/s
 (was ~42); the display client 67% -> 15% of a core, the desktop and wineserver 23% -> 9% of the 7 cores.
 Left: the desktop's drawing 31% (10.5 ms a frame: window -> scene -> screen, two more copies).
+
+## v01.12: full-screen games shown directly (2026-12-05)
+
+After v01.11 a full-screen game's frame still went slot -> window pixels (display client) -> scene
+(winwin_patch) -> screen (present): three 8 MiB copies, the desktop's drawing 31% of a core.
+v01.12 (shell/winwindows.cpp, shell/desktop.cpp): a whole-screen FRAME_SHM frame (0,0 to 1920x1080) is
+held by its window (WinWindow::shm, slot, count; the one held before given back to the program); the
+desktop loop's present_direct copies it straight onto the screen's back buffer (winwin_direct: the top
+window is that full-screen one, not a popup; quick_frame_allowed: nothing of the desktop's over it; the
+screen area not scaled), draws the pointer over it and flips: one copy. Anything else (winwin_patch,
+winwin_draw, PIXELS for the window, a resize, remapping) first copies the held frame into the window's
+pixels (shm_materialize); after direct frames the next drawn frame is a whole one (dirty). Settings >
+Full-screen games shown directly (WINEPS4_FRAMES_DIRECT=0: off, live).
