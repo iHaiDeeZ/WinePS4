@@ -1452,3 +1452,9 @@ the canvas's order (SSSE3), into one of two slots of named shared memory (/winep
 port ps4_named_shm), sends PS4_DISPLAY_FRAME_SHM (header only); shell/winwindows.cpp maps it (and
 unlinks the name), copies the slot into the window and sets done[slot]. Both slots unread: the frame
 is dropped. Settings > Frames in shared memory (WINEPS4_FRAMES_SHM=0: the socket).
+
+v01.10 (logs/v01.10): 41.5-42.4 flips/s steady, but the frames still went through the socket: the
+driver is built from the Wine tree's dlls/wineps4.drv, not wine-overlay/ (the overlay is copied in by
+scripts/apply-display-edits.py at setup only), and that directory has its own ps4_display.h. v01.11:
+vulkan.c and ps4_display.h copied into the Wine tree (committed there); the overlay keeps the same.
+Edit the Wine tree's wineps4.drv, then copy back to wine-overlay/.
