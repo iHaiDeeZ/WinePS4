@@ -1091,7 +1091,7 @@ index 44fcfa7..e66524f 100644
 2.53.0
 
 
-From 2651912be3a1aad91a90a2833e1312a0ec3eb967 Mon Sep 17 00:00:00 2001
+From ab6595366b6b5e769f1ddfc384a7099aeed7a920 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sun, 1 Nov 2026 03:11:50 +0300
 Subject: [PATCH 13/70] programs fill the shared data page themselves (wineboot
@@ -1121,7 +1121,7 @@ index f40d41f..41f5884 100644
 2.53.0
 
 
-From 90e29674410e9ad3ffc58dffb83a893ff33a1a5f Mon Sep 17 00:00:00 2001
+From fa99cccba1eac300502baaacc0295c83f602ccf0 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sun, 1 Nov 2026 04:24:13 +0300
 Subject: [PATCH 14/70] wineps4.drv display driver + the desktop input pipe in
@@ -2053,7 +2053,7 @@ index 3e8ab2e..3048ccf 100644
 2.53.0
 
 
-From 6b5c634711a7fbcdc1e41eb6abd45444b9921f57 Mon Sep 17 00:00:00 2001
+From 8a04f9b29defb184009c35ad8941d9f8e7ee14ee Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sun, 1 Nov 2026 04:34:30 +0300
 Subject: [PATCH 15/70] wineps4.drv: work area above the 60 px taskbar
@@ -2079,7 +2079,7 @@ index 93fdcfb..e947d31 100755
 2.53.0
 
 
-From af0965aa6bc9f2a34ff5586844a0660da1f53b2a Mon Sep 17 00:00:00 2001
+From f1d5ebcde39de6774feed1710a20754b84fdc562 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sun, 1 Nov 2026 05:12:22 +0300
 Subject: [PATCH 16/70] programs start programs with one fork (an orphan cannot
@@ -2149,7 +2149,7 @@ index 4c2e7eb..67836bb 100644
 2.53.0
 
 
-From e522bb1370611936c26405c3b984e0e2e9009f29 Mon Sep 17 00:00:00 2001
+From 9014dcfefa6509929924077986efad9fb583458b Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sun, 1 Nov 2026 05:37:29 +0300
 Subject: [PATCH 17/70] spawn steps and failed children logged
@@ -2227,7 +2227,7 @@ index 67836bb..3007370 100644
 2.53.0
 
 
-From ea3cbbf972e23f2ee73cabc6cfe3f2795c620466 Mon Sep 17 00:00:00 2001
+From 6b68d13f628d4b6efd271406d1fa2fbab53e52f8 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sun, 1 Nov 2026 05:45:16 +0300
 Subject: [PATCH 18/70] programs start processes from an app thread with an
@@ -2323,7 +2323,7 @@ index 3007370..1bd8aee 100644
 2.53.0
 
 
-From 491ce5e30e62e7650c69a8ab3ee8d50cb070cc3a Mon Sep 17 00:00:00 2001
+From 07a6606c236f70c60e08c5e88a0c00c853127ad8 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sun, 1 Nov 2026 06:06:53 +0300
 Subject: [PATCH 19/70] the new process environment strings in malloc memory
@@ -2365,7 +2365,7 @@ index 1bd8aee..88d28c6 100644
 2.53.0
 
 
-From 892873489067b68defd34126bf97af98365560ab Mon Sep 17 00:00:00 2001
+From 1ff86d38f1ac140eaac9ef992e3c6040213e99ad Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sun, 1 Nov 2026 09:28:47 +0300
 Subject: [PATCH 20/70] WinePS4: wineboot runs once per app start (the desktop
@@ -2412,7 +2412,7 @@ index 88d28c6..9b07ec0 100644
 2.53.0
 
 
-From b13ad1ef3a4578b1ff346c0643100095216d0473 Mon Sep 17 00:00:00 2001
+From ce9ceeac23d4c8ef1a7440ff143a483a1ebff7ce Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sun, 1 Nov 2026 17:13:44 +0300
 Subject: [PATCH 21/70] PS4: programs never run wineboot (the desktop does,
@@ -2446,7 +2446,7 @@ index e0d4c6d..9a22128 100644
 2.53.0
 
 
-From 947f88752bee92f5fc6d1713481c88db741cf0d8 Mon Sep 17 00:00:00 2001
+From 323b79da2521f00bec1bb55b395523be82ca2e94 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sun, 1 Nov 2026 17:14:01 +0300
 Subject: [PATCH 22/70] PS4: processes started from programs are logged
@@ -2471,7 +2471,7 @@ index 9b07ec0..8460cd3 100644
 2.53.0
 
 
-From 8d9d4ac998d9294c83655eed440a04ae1893e3df Mon Sep 17 00:00:00 2001
+From 7daab136827c8b3b81233ccb54107823067a9022 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sun, 1 Nov 2026 17:36:46 +0300
 Subject: [PATCH 23/70] PS4: the desktop can have the server kill every program
@@ -2597,7 +2597,7 @@ index 9408763..ccca2bd 100755
 2.53.0
 
 
-From 4fca7680a58381e89d92907a71ea7cdcc408d85d Mon Sep 17 00:00:00 2001
+From e54107c7b9df502296baf83f9b652100e42b553a Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sun, 1 Nov 2026 19:45:19 +0300
 Subject: [PATCH 24/70] PS4: a new process keeps the shared syscall dispatcher
@@ -2652,7 +2652,7 @@ index 6d01de4..ccb9716 100644
 2.53.0
 
 
-From b1111f49eb0fc917c258af3125209a48761e7cc8 Mon Sep 17 00:00:00 2001
+From 95b878f71cd58e978a91ebfebdfdbc440bfb1bae Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sun, 1 Nov 2026 20:00:09 +0300
 Subject: [PATCH 25/70] PS4: CreateProcess has the desktop start the process
@@ -2689,7 +2689,7 @@ index 8460cd3..84b5a3a 100644
 2.53.0
 
 
-From fde1c22fc589c56b5b2ece770adb9a36904c353c Mon Sep 17 00:00:00 2001
+From 28a2ae3dbe8205470914208439502d3413d23e0f Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Wed, 4 Nov 2026 00:22:33 +0300
 Subject: [PATCH 26/70] PS4: the desktop stays when its last program ends
@@ -2729,7 +2729,7 @@ index a36253e..6fb58db 100644
 2.53.0
 
 
-From a078eaa8946d422fc5fc5238759cdcb6d527358b Mon Sep 17 00:00:00 2001
+From b3168b49d38eda2a1a4911547b6a186e01d3bc57 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Wed, 4 Nov 2026 01:20:23 +0300
 Subject: [PATCH 27/70] PS4: crypt32 reads its root certificates from WinePS4
@@ -2760,7 +2760,7 @@ index 345051c..22113be 100644
 2.53.0
 
 
-From a4ee9e980578a46ec12489bd0386904b790637db Mon Sep 17 00:00:00 2001
+From aaa0ee20abdc78275574e4123d98b04530b32620 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Wed, 4 Nov 2026 02:29:46 +0300
 Subject: [PATCH 28/70] PS4: windows report their title bar, client area and
@@ -2972,7 +2972,7 @@ index ccca2bd..cf8302b 100755
 2.53.0
 
 
-From 76fa2947684d2ed3e8d51497e4f13173da3eae96 Mon Sep 17 00:00:00 2001
+From e76881f70a89e406bfdef8febacb0ab83ef78910 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Wed, 4 Nov 2026 02:32:19 +0300
 Subject: [PATCH 29/70] PS4: a process the desktop starts is named by its image
@@ -3024,7 +3024,7 @@ index 84b5a3a..fa78872 100644
 2.53.0
 
 
-From b22b25456d9d9d9c046f487ce3dff35f86248b7b Mon Sep 17 00:00:00 2001
+From 590f556d788260f79704215cf2291a4a89874fac Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Wed, 4 Nov 2026 03:15:35 +0300
 Subject: [PATCH 30/70] PS4: a window gets a taskbar button by Windows' rule
@@ -3054,7 +3054,7 @@ index 5413f34..6da5fbe 100755
 2.53.0
 
 
-From 5c3b61688fcf27b7b59bbc1fc07529fad2b4d4ec Mon Sep 17 00:00:00 2001
+From 855412cc907b08086c5365ffffd91bc4952c6e87 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Wed, 4 Nov 2026 04:45:01 +0300
 Subject: [PATCH 31/70] PS4: a Chromium browser's first process gets the
@@ -3154,7 +3154,7 @@ index fa78872..6827f0e 100644
 2.53.0
 
 
-From 97928f88d49902c3e15ff5a818ce77d1f423a329 Mon Sep 17 00:00:00 2001
+From e1509f4b3a2bede108cfba834263ed92954c84a7 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Wed, 4 Nov 2026 05:46:17 +0300
 Subject: [PATCH 32/70] PS4: wineserver parks idle files for the app's budget
@@ -3662,7 +3662,7 @@ index 77ea355..87e214b 100644
 2.53.0
 
 
-From 74314df563b182f74f63b1fe82406aaa58cd2b59 Mon Sep 17 00:00:00 2001
+From e95ee8fdc31b13718c87b88f2beabb1489baa6aa Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Wed, 4 Nov 2026 05:46:17 +0300
 Subject: [PATCH 33/70] PS4: helper programs that would only take one of the 7
@@ -3725,7 +3725,7 @@ index 6827f0e..ad54f06 100644
 2.53.0
 
 
-From aa7b20b57a6d6b0a7fec11d53688eb88d58e9c46 Mon Sep 17 00:00:00 2001
+From c7768075de6c3c764ce4e8f1634cb08834c8ef92 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Wed, 4 Nov 2026 22:24:50 +0300
 Subject: [PATCH 34/70] PS4: nsiproxy's interfaces from the PS4's kernel: the
@@ -3808,7 +3808,7 @@ index c7d1f73..4b8e608 100644
 2.53.0
 
 
-From 0428e4678e314586f41027b377c0b331e57ce9fb Mon Sep 17 00:00:00 2001
+From 1edc1ca77aeac630b96da61f54f6234ddc7235c3 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Wed, 4 Nov 2026 22:51:13 +0300
 Subject: [PATCH 35/70] PS4: dnsapi's Unix half (the DNS servers from the PS4's
@@ -4151,7 +4151,7 @@ index 002d2b4..8623de1 100644
 2.53.0
 
 
-From e83d22beb82d7f74c3b2a9031d4fcc1cbd44653b Mon Sep 17 00:00:00 2001
+From ebe2cf17af77d73d239a50dae14a5d02e9bdd105 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Thu, 5 Nov 2026 00:02:53 +0300
 Subject: [PATCH 36/70] PS4: bcrypt's Unix half on OpenSSL's libcrypto (RSA and
@@ -5094,7 +5094,7 @@ index 0000000..7792869
 2.53.0
 
 
-From f4a85ec1d83c56b3295f0b8687f970cc289715e5 Mon Sep 17 00:00:00 2001
+From 82c9748202d155ee25c376dccafd6410ccd86cc6 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Thu, 5 Nov 2026 02:18:26 +0300
 Subject: [PATCH 37/70] PS4: the PS4's keyboard for a text field clicked: msctf
@@ -5327,7 +5327,7 @@ index 6da5fbe..43df3fd 100755
 2.53.0
 
 
-From 97f01243e4f923fdbad56ae169fa4f957b84e7c3 Mon Sep 17 00:00:00 2001
+From 5e19234c7c0413ac010d6a65da88d31675b44e64 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Thu, 5 Nov 2026 02:25:56 +0300
 Subject: [PATCH 38/70] PS4: GlobalMemoryStatusEx's RAM and free memory from
@@ -5361,7 +5361,7 @@ index 350bcea..8c4300c 100644
 2.53.0
 
 
-From deef81707f7cd9f45a5ca2e5cbe4091d2973afd3 Mon Sep 17 00:00:00 2001
+From 73d20d6b1253e6df68d64cc53ce797c4d7ee49b6 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Thu, 5 Nov 2026 03:17:55 +0300
 Subject: [PATCH 39/70] PS4: sections in anonymous shared memory (not files of
@@ -5493,7 +5493,7 @@ index 85ea73a..44a8965 100644
 2.53.0
 
 
-From 7a1686bc4a9bca19787e7a38a81a3b9e12f85fe5 Mon Sep 17 00:00:00 2001
+From 259bfe1b00809848d5c38d5ed8993831ef588d5c Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Thu, 5 Nov 2026 03:37:49 +0300
 Subject: [PATCH 40/70] PS4: Vulkan in wineps4.drv: headless surfaces from
@@ -5820,7 +5820,7 @@ index 0000000..cb6ef6f
 2.53.0
 
 
-From 8f81fe8f900ec5afd5ca0f5a7c4013318c353c29 Mon Sep 17 00:00:00 2001
+From b32d012f9a3483f002c726c322abe8978b9fe13f Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Thu, 5 Nov 2026 23:20:58 +0300
 Subject: [PATCH 41/70] PS4: Steam's error reporter and hardware updater left
@@ -5937,7 +5937,7 @@ index cf8302b..bb5b2aa 100755
 2.53.0
 
 
-From 35e7b97d1bdf7568ae2094eb31a5ca587d60c696 Mon Sep 17 00:00:00 2001
+From 0bd1cf839087553102ef5e98c93eb07108a8895c Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Fri, 6 Nov 2026 00:24:23 +0300
 Subject: [PATCH 42/70] PS4: shared sections of an image copied into shared
@@ -7965,7 +7965,7 @@ index 44a8965..a0f678f 100644
 2.53.0
 
 
-From ef060f4bb66a4f8960e0bffc308e1ecb61771fcd Mon Sep 17 00:00:00 2001
+From d539055d513e79fe11845f1ecb97ccc45cabf762 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Fri, 6 Nov 2026 02:31:17 +0300
 Subject: [PATCH 43/70] PS4: a 32-bit process's placed memory map reserves its
@@ -8001,7 +8001,7 @@ index 3c9bc02..c1da066 100644
 2.53.0
 
 
-From f30fc4a7037c3f69dc2010e2c3f588be37e99a67 Mon Sep 17 00:00:00 2001
+From 9cd4d84a78bcaeeb8179bd6e4efe96b289dc9d93 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Fri, 6 Nov 2026 04:06:56 +0300
 Subject: [PATCH 44/70] PS4: 32-bit programs large address aware by default, as
@@ -8134,7 +8134,7 @@ index 8f0f622..e82a9f2 100644
 2.53.0
 
 
-From cff9836c6c4376d73c439f1c9d771d417626f12f Mon Sep 17 00:00:00 2001
+From fd32ffde2f8bd9db7a0d00e735a48c5eacd05e17 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Fri, 6 Nov 2026 08:04:14 +0300
 Subject: [PATCH 45/70] PS4: a crash's trace in wine.log (the module and offset
@@ -8312,7 +8312,7 @@ index d3f2243..b2c75c4 100644
 2.53.0
 
 
-From 8c96b8673b1862759b87d72d2a47897f7a928c8b Mon Sep 17 00:00:00 2001
+From 2a9da6603f3ec081a5755db4646f2d992efb730c Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Fri, 6 Nov 2026 10:50:14 +0300
 Subject: [PATCH 46/70] PS4: an unnamed section of a program among the 7 in the
@@ -8677,7 +8677,7 @@ index ec36688..50660f2 100644
 2.53.0
 
 
-From 8185fa622cf31df270c6d38dbce604299bca130d Mon Sep 17 00:00:00 2001
+From 0b2891c1c4058aca3fad20469d23272be467d2b3 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Mon, 30 Nov 2026 22:49:44 +0300
 Subject: [PATCH 47/70] PS4: the PS4's controllers as Xbox 360 controllers for
@@ -9212,7 +9212,7 @@ index bd4351f..785bf89 100644
 2.53.0
 
 
-From c86547797d5db42b8a56201b01a18a2ce1876761 Mon Sep 17 00:00:00 2001
+From 71ef3f187d1b65810bb85f267faee01c0a579f72 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Mon, 30 Nov 2026 22:49:44 +0300
 Subject: [PATCH 48/70] PS4: programs' cursors and the mouse in games:
@@ -9773,7 +9773,7 @@ index 3048ccf..ee974fe 100644
 2.53.0
 
 
-From 9aedd396d190b57ff69fa234e3b7b99d6e0fb393 Mon Sep 17 00:00:00 2001
+From e89a37bf63cb8311b6bc46b7c377d9fc9c8229ba Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Mon, 30 Nov 2026 22:49:44 +0300
 Subject: [PATCH 49/70] PS4: a process that opens a game controller (\??\HID#
@@ -9828,7 +9828,7 @@ index 42c8253..8f1aad0 100644
 2.53.0
 
 
-From 3de53b818435b271b2272cfc54c428d7ff0ba006 Mon Sep 17 00:00:00 2001
+From fdb5d0008d624c3f3c723541da6ea57d3f190a2f Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Tue, 1 Dec 2026 02:44:25 +0300
 Subject: [PATCH 50/70] PS4: OpenGL in wineps4.drv on win32u's EGL driver:
@@ -10241,7 +10241,7 @@ index daaf41c..c1da48c 100644
 2.53.0
 
 
-From adf78382950bba354859aab4f3a30c922b2500e9 Mon Sep 17 00:00:00 2001
+From 4cea2cb8accd6781b279a23856a0afa6fbaf4a12 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Tue, 1 Dec 2026 04:48:19 +0300
 Subject: [PATCH 51/70] PS4: Steam's install-script runner (SteamService.exe
@@ -10291,7 +10291,7 @@ index 14448b9..4a1319b 100644
 2.53.0
 
 
-From b913a5bfd4e3afd1ed228fcb9b2fd3003afe096a Mon Sep 17 00:00:00 2001
+From 179fa8f704f98a4b529081d593f98b16dd7fbe12 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Wed, 2 Dec 2026 18:03:52 +0300
 Subject: [PATCH 52/70] PS4: wmvcore without winegstreamer: the readers return
@@ -10396,7 +10396,7 @@ index a5225d7..2e08a32 100644
 2.53.0
 
 
-From b8f76f17c53d0b04ae9f55d168a294cd1e37caa9 Mon Sep 17 00:00:00 2001
+From 0d5d8937d0a463b0404e6b5a275400c068565062 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Wed, 2 Dec 2026 22:19:04 +0300
 Subject: [PATCH 53/70] PS4: a thread's Windows priority on the PS4
@@ -10498,7 +10498,7 @@ index 24cd058..058e13d 100644
 2.53.0
 
 
-From d80f16184367d8d575699075a8264f6c24a8f303 Mon Sep 17 00:00:00 2001
+From a7cfcc865842b490678341739ecc42b8c95a4394 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Wed, 2 Dec 2026 22:52:48 +0300
 Subject: [PATCH 54/70] PS4: an audio stream reports 30 ms of latency at least
@@ -10548,7 +10548,7 @@ index 0fac7b6..78972d4
 2.53.0
 
 
-From 933eb901f372b37ca5509b20a3896b3ad2ae5def Mon Sep 17 00:00:00 2001
+From eb6ec39a9054323035cea96eb0fc5c4e2f13d24f Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Wed, 2 Dec 2026 23:39:26 +0300
 Subject: [PATCH 55/70] PS4: frames go to the desktop from a thread of their
@@ -10815,7 +10815,7 @@ index c1da48c..cf9fe17 100644
 2.53.0
 
 
-From 646a8f69c970a73413eb987147a7497a1ee90b79 Mon Sep 17 00:00:00 2001
+From 933dd0771623691d7e67f4a9a496e033496f0949 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Thu, 3 Dec 2026 01:02:40 +0300
 Subject: [PATCH 56/70] PS4: wineserver syncs a registry file before renaming
@@ -10846,7 +10846,7 @@ index bb7897e..d0f6ecc 100644
 2.53.0
 
 
-From 365ae5ae8f7d500bffb99bb6c19e70f6797c7db6 Mon Sep 17 00:00:00 2001
+From a158181664e6586f2903d6e82d4a529e8ad4c85e Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sat, 5 Dec 2026 01:22:30 +0300
 Subject: [PATCH 57/70] PS4: dsound resamples linearly unless
@@ -10942,7 +10942,7 @@ index dbc84cb..2638356 100644
 2.53.0
 
 
-From cf503ab09916b6527d86494c3175b6fd41c6197c Mon Sep 17 00:00:00 2001
+From bcc965262cda84771ea7408426d4f858683cc4a9 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sat, 5 Dec 2026 02:04:12 +0300
 Subject: [PATCH 58/70] PS4: windows.ui UISettings2 TextScaleFactor 1.0 and its
@@ -10996,7 +10996,7 @@ index a58becf..86f1fb6 100644
 2.53.0
 
 
-From 42041a653917b5592995b3bb4dc8e6d15c9fc073 Mon Sep 17 00:00:00 2001
+From 269f3699582aad72c9280cb612c7dee34636b94a Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sat, 5 Dec 2026 06:16:22 +0300
 Subject: [PATCH 59/70] PS4: dwrite lists Wine's own data fonts as system fonts
@@ -11070,7 +11070,7 @@ index b343d65..647d920 100644
 2.53.0
 
 
-From d1f0ac1a7049c9dc30a089c82b63f2b3f5694f7d Mon Sep 17 00:00:00 2001
+From f844df97dd3483c1d71f0c92f2751c3edbf15812 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sat, 5 Dec 2026 07:28:47 +0300
 Subject: [PATCH 60/70] ntdll: PS4: clear a pending x87 exception raised inside
@@ -11105,7 +11105,7 @@ index ebacf69..8695e8e 100644
 2.53.0
 
 
-From 37dd088612ec9467c948c6d34f7df9a12ccf245d Mon Sep 17 00:00:00 2001
+From 2661be318296585d93fb1de2767faa693d1b1b41 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sat, 5 Dec 2026 07:28:47 +0300
 Subject: [PATCH 61/70] dcomp, dxgi: PS4: a minimal DirectComposition;
@@ -11584,7 +11584,7 @@ index ebdb42a..26815d9 100644
 2.53.0
 
 
-From 327f909ad34090766f8d14173162b463d5c077aa Mon Sep 17 00:00:00 2001
+From a81bbbb8ad8419e4fdec1b3e97bbc730871e7f06 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sat, 5 Dec 2026 08:45:12 +0300
 Subject: [PATCH 62/70] winevulkan: PS4: batch a 32-bit program's plain vkCmd*
@@ -13831,7 +13831,7 @@ index dc22cf5..518a627 100644
 2.53.0
 
 
-From d15345282921ccf51768ca175e3116ce453cc4ec Mon Sep 17 00:00:00 2001
+From 84d9f0ca700d5e1c1f33d0861e6a421f3dbf6159 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sat, 5 Dec 2026 09:05:58 +0300
 Subject: [PATCH 63/70] winevulkan: PS4: batch
@@ -13899,7 +13899,7 @@ index 49911f0..2c6b0f8 100644
 2.53.0
 
 
-From 63074d31e33812af7faaf0dc0b53f0f101729826 Mon Sep 17 00:00:00 2001
+From dccb902d4a112b14688f56915fa1545b20d1bf0a Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sat, 5 Dec 2026 09:06:10 +0300
 Subject: [PATCH 64/70] winevulkan: PS4: the batch log lists each call once
@@ -13925,7 +13925,7 @@ index 2c6b0f8..5ec6464 100644
 2.53.0
 
 
-From 76ed4dd568958a1c71580684596dda65c4ee3f16 Mon Sep 17 00:00:00 2001
+From 82966836315d5b34b1a1e3ad6d6566b121ed0a07 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sat, 5 Dec 2026 09:32:05 +0300
 Subject: [PATCH 65/70] WinePS4: wineserver request profile
@@ -14078,7 +14078,7 @@ index fdac66a..8df1c8d 100644
 2.53.0
 
 
-From 088dd39f086fac12aa875fd9330d2d3aadacdb6f Mon Sep 17 00:00:00 2001
+From 32fefa3d1acd4b26ac751003eff4f8bb3449a72e Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sat, 5 Dec 2026 10:33:13 +0300
 Subject: [PATCH 66/70] WinePS4: in-process sync on the PS4
@@ -14395,7 +14395,7 @@ index 3aed496..2ec9bdd 100644
 2.53.0
 
 
-From 0aeea5f28fc39ade80fe3fd42ea3595b733545fa Mon Sep 17 00:00:00 2001
+From 405932016e0c115ba6809144f10597f72bd24874 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sat, 5 Dec 2026 11:28:37 +0300
 Subject: [PATCH 67/70] WinePS4: wineps4.drv: frames in shared memory
@@ -14606,7 +14606,7 @@ index cf9fe17..ce4b3d5 100644
 2.53.0
 
 
-From d0169db93e38240de28c19ae3b4e14641f15315b Mon Sep 17 00:00:00 2001
+From 52415809c98a7a4bc1a3dc9abb4caf795296491a Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sat, 5 Dec 2026 13:25:21 +0300
 Subject: [PATCH 68/70] WinePS4: fast waits defer signals, polls without the
@@ -14695,7 +14695,7 @@ index 1ca0993..1244972 100644
 2.53.0
 
 
-From fd3f80a47d956146d41d8cb528d1f0becb306eda Mon Sep 17 00:00:00 2001
+From e6faceae523bce3abd29007602513c60ff631a0a Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sat, 5 Dec 2026 13:53:27 +0300
 Subject: [PATCH 69/70] WinePS4: 32-bit fast waits in wow64.dll, shared table
@@ -15412,7 +15412,7 @@ index 0000000..23ace0b
 2.53.0
 
 
-From 4953585e64a378099f6918dd7c7b3c457d9d308c Mon Sep 17 00:00:00 2001
+From cc1587e178f85a95b7265ab728b8a78872228f17 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sat, 5 Dec 2026 14:08:33 +0300
 Subject: [PATCH 70/70] WinePS4: reload %ss after raw syscalls in Windows code
