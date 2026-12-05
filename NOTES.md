@@ -1302,3 +1302,23 @@ v00.99 RAN (logs/v00.99, Task Manager screenshot): Steam opened and Iron Snout p
 - The 7: never full in this run (desktop, explorer, Steam, its web helper, Iron Snout). The tighter wall is the pool
   outside the 7 (~310 MiB with Windows' four, 147 MiB with SteamService): each process outside costs 100-134 MiB, of
   which "Wine's memory" 53-84 MiB (its private copies of Wine's DLLs and heaps).
+
+## v01.00's run: GTA IV needs DirectComposition; one driver host; x87 hang (v01.01, 2026-12-05)
+- With Wine's dxgi (v01.00) GTA IV gets its D3D12 device, command queue and Vulkan device, then 1911.dll
+  (its D3D12 renderer) calls `DCompositionCreateDevice(NULL, IID_IDCompositionDevice)`: Wine's dcomp was a
+  stub (E_NOTIMPL), the renderer's setup gave up, and a later call used its null object (read of 0x2c at
+  1911.dll+0x3d308, from +0x3945f). Its setup (1911.dll+0x39dfe..0x3a0b5): factory
+  CreateSwapChainForComposition (also a stub), device CreateTargetForHwnd(its window, topmost), CreateVisual,
+  visual SetContent(swapchain), target SetRoot(visual), device Commit.
+- Wine (dlls/dcomp): a minimal IDCompositionDevice/Target/Visual that keeps the content and says yes;
+  dxgi: a composition swapchain is made with CreateSwapChainForHwnd on the program's active window (else its
+  largest visible top-level window), alpha mode unspecified, stretch scaling. Logs
+  "dxgi: a composition swapchain (WxH) presents to the program's window".
+- After the crash GTA IV's thread hung, not ended: the PS4 libc lock's fwait raised the x87 exception GTA IV
+  left pending (SIGFPE in the Unix side -> ARRAY_BOUNDS_EXCEEDED, undispatchable). ntdll's fpe_handler now
+  clears the pending x87 state when the fault is inside the Unix side. The hung GTA IV kept the GPU, so the
+  two GTA SA starts after it found no EGL config and no Vulkan device (exit 3): not a GTA SA fault.
+- One driver host: winebus's Group is set to "System Bus Extender" (MountMgr's), so both drivers share one
+  winedevice.exe outside the 7 (about 100-125 MiB of the ~300 MiB pool back). `WINEPS4_ONE_DRIVER_HOST=0`
+  in env.txt puts winebus back in its own process.
+- Pool outside the 7 at v01.00: rpcss 99, services 111, winedevice 100 and 125 MiB = 302 MiB used.

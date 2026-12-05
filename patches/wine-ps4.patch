@@ -1,7 +1,7 @@
 From b317c792bf7d22f3c20fada9876a07c027672815 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sat, 31 Oct 2026 17:24:27 +0300
-Subject: [PATCH 01/59] WinePS4: first PS4 edits (signal context, GS, 16 KiB
+Subject: [PATCH 01/61] WinePS4: first PS4 edits (signal context, GS, 16 KiB
  pages, paths, in-process wineserver)
 
 ---
@@ -242,7 +242,7 @@ index 432a591..122208b 100644
 From 6ba7e01f45ee9ec4e8997385c566144ab1550e53 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sat, 31 Oct 2026 17:35:43 +0300
-Subject: [PATCH 02/59] WinePS4: wineserver main fixes
+Subject: [PATCH 02/61] WinePS4: wineserver main fixes
 
 ---
  server/main.c | 7 +++----
@@ -286,7 +286,7 @@ index 33b127b..4b4c083 100644
 From 9f77cbb583f218c0e08a86119fe26e074386bcd0 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sat, 31 Oct 2026 20:29:13 +0300
-Subject: [PATCH 03/59] ntdll: set up the prefix (dosdevices) before starting
+Subject: [PATCH 03/61] ntdll: set up the prefix (dosdevices) before starting
  the in-process server
 
 ---
@@ -314,7 +314,7 @@ index 3507172..e9660ef 100644
 From dab06a9774f2a58d35ca99ab826feaeaa02c0141 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sat, 31 Oct 2026 21:00:06 +0300
-Subject: [PATCH 04/59] server: send the first thread its request pipe in the
+Subject: [PATCH 04/61] server: send the first thread its request pipe in the
  in-process start
 
 ---
@@ -355,7 +355,7 @@ index 4b4c083..da7531c 100644
 From d72d17ca4a8575b39569846b4aec9335a6bbb195 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sat, 31 Oct 2026 21:33:31 +0300
-Subject: [PATCH 05/59] ntdll: take the host address space limit from the PS4
+Subject: [PATCH 05/61] ntdll: take the host address space limit from the PS4
  memory layer
 
 ---
@@ -383,7 +383,7 @@ index 296db73..c5621ae 100644
 From cee3501f63b42ab1574817e9cd1bf7f0975b38fd Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sat, 31 Oct 2026 22:06:18 +0300
-Subject: [PATCH 06/59] ntdll, server: keep the syscall dispatcher pointer at
+Subject: [PATCH 06/61] ntdll, server: keep the syscall dispatcher pointer at
  7ffe1000 with 16 KiB host pages (one host page for the USD)
 
 ---
@@ -466,7 +466,7 @@ index 905d528..0f787a1 100644
 From 6b25b0966fbee097654e862ad4b51998b6313e52 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sat, 31 Oct 2026 23:43:18 +0300
-Subject: [PATCH 07/59] WinePS4: 32-bit programs (WoW64): cs 0x33, fs 0x13 with
+Subject: [PATCH 07/61] WinePS4: 32-bit programs (WoW64): cs 0x33, fs 0x13 with
  its base switched by sysarch at the Unix side boundaries; wow64cpu skips
  reloading an unchanged fs
 
@@ -677,7 +677,7 @@ index 4a49989..f4fb64c 100644
 From 92ac010d735ddb5e01e2f400909ffcbc95c8feee Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sun, 1 Nov 2026 01:05:56 +0300
-Subject: [PATCH 08/59] WinePS4: signal handlers installed with the kernel
+Subject: [PATCH 08/61] WinePS4: signal handlers installed with the kernel
  sigaction (libthr wrapper needs the C library FS, which 32-bit code does not
  have)
 
@@ -721,7 +721,7 @@ index dd223f7..d9600d2 100644
 From 937f9d44650ce53f4a239bbefe13be64e8b111bd Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sun, 1 Nov 2026 01:19:07 +0300
-Subject: [PATCH 09/59] WinePS4: signals of threads that are not Wine's go to
+Subject: [PATCH 09/61] WinePS4: signals of threads that are not Wine's go to
  the handler before Wine's
 
 ---
@@ -859,7 +859,7 @@ index d9600d2..515989c 100644
 From 389a695ad345828b757c71dcc95e87743c4a6220 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sun, 1 Nov 2026 01:29:00 +0300
-Subject: [PATCH 10/59] WinePS4: wineserver does not kill the app when a
+Subject: [PATCH 10/61] WinePS4: wineserver does not kill the app when a
  program ends
 
 ---
@@ -893,7 +893,7 @@ index a06aa83..81e8555 100644
 From ce49d9cec3f007b70014ba6aace28d86b7b759d6 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sun, 1 Nov 2026 02:21:33 +0300
-Subject: [PATCH 11/59] WinePS4: a process per program: wineserver listens
+Subject: [PATCH 11/61] WinePS4: a process per program: wineserver listens
  (absolute socket path), ntdll connects, new processes exec /app0/wineps4.bin,
  thr_kill2 across processes
 
@@ -1048,7 +1048,7 @@ index 122208b..44fcfa7 100644
 From cc36d27af8fac614b7694b55514cd924bbb9c85f Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sun, 1 Nov 2026 02:51:49 +0300
-Subject: [PATCH 12/59] WinePS4: the app wineserver never closes its socket
+Subject: [PATCH 12/61] WinePS4: the app wineserver never closes its socket
  (callers logged); no wineboot at program start
 
 ---
@@ -1094,7 +1094,7 @@ index 44fcfa7..e66524f 100644
 From 2651912be3a1aad91a90a2833e1312a0ec3eb967 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sun, 1 Nov 2026 03:11:50 +0300
-Subject: [PATCH 13/59] programs fill the shared data page themselves (wineboot
+Subject: [PATCH 13/61] programs fill the shared data page themselves (wineboot
  is skipped)
 
 ---
@@ -1124,7 +1124,7 @@ index f40d41f..41f5884 100644
 From 90e29674410e9ad3ffc58dffb83a893ff33a1a5f Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sun, 1 Nov 2026 04:24:13 +0300
-Subject: [PATCH 14/59] wineps4.drv display driver + the desktop input pipe in
+Subject: [PATCH 14/61] wineps4.drv display driver + the desktop input pipe in
  the server
 
 ---
@@ -2056,7 +2056,7 @@ index 3e8ab2e..3048ccf 100644
 From 6b5c634711a7fbcdc1e41eb6abd45444b9921f57 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sun, 1 Nov 2026 04:34:30 +0300
-Subject: [PATCH 15/59] wineps4.drv: work area above the 60 px taskbar
+Subject: [PATCH 15/61] wineps4.drv: work area above the 60 px taskbar
 
 ---
  dlls/wineps4.drv/display.c | 2 +-
@@ -2082,7 +2082,7 @@ index 93fdcfb..e947d31 100755
 From af0965aa6bc9f2a34ff5586844a0660da1f53b2a Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sun, 1 Nov 2026 05:12:22 +0300
-Subject: [PATCH 16/59] programs start programs with one fork (an orphan cannot
+Subject: [PATCH 16/61] programs start programs with one fork (an orphan cannot
  exec on the PS4); exec failures logged
 
 ---
@@ -2152,7 +2152,7 @@ index 4c2e7eb..67836bb 100644
 From e522bb1370611936c26405c3b984e0e2e9009f29 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sun, 1 Nov 2026 05:37:29 +0300
-Subject: [PATCH 17/59] spawn steps and failed children logged
+Subject: [PATCH 17/61] spawn steps and failed children logged
 
 ---
  dlls/ntdll/unix/process.c | 26 ++++++++++++++++++++++++++
@@ -2230,7 +2230,7 @@ index 67836bb..3007370 100644
 From ea3cbbf972e23f2ee73cabc6cfe3f2795c620466 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sun, 1 Nov 2026 05:45:16 +0300
-Subject: [PATCH 18/59] programs start processes from an app thread with an
+Subject: [PATCH 18/61] programs start processes from an app thread with an
  ordinary stack (ps4_spawn)
 
 ---
@@ -2326,7 +2326,7 @@ index 3007370..1bd8aee 100644
 From 491ce5e30e62e7650c69a8ab3ee8d50cb070cc3a Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sun, 1 Nov 2026 06:06:53 +0300
-Subject: [PATCH 19/59] the new process environment strings in malloc memory
+Subject: [PATCH 19/61] the new process environment strings in malloc memory
 
 ---
  dlls/ntdll/unix/process.c | 11 +++++++----
@@ -2368,7 +2368,7 @@ index 1bd8aee..88d28c6 100644
 From 892873489067b68defd34126bf97af98365560ab Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sun, 1 Nov 2026 09:28:47 +0300
-Subject: [PATCH 20/59] WinePS4: wineboot runs once per app start (the desktop
+Subject: [PATCH 20/61] WinePS4: wineboot runs once per app start (the desktop
  starts it with WINEPS4_BOOT); programs wait for its event
 
 ---
@@ -2415,7 +2415,7 @@ index 88d28c6..9b07ec0 100644
 From b13ad1ef3a4578b1ff346c0643100095216d0473 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sun, 1 Nov 2026 17:13:44 +0300
-Subject: [PATCH 21/59] PS4: programs never run wineboot (the desktop does,
+Subject: [PATCH 21/61] PS4: programs never run wineboot (the desktop does,
  once); spawned processes logged
 
 ---
@@ -2449,7 +2449,7 @@ index e0d4c6d..9a22128 100644
 From 947f88752bee92f5fc6d1713481c88db741cf0d8 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sun, 1 Nov 2026 17:14:01 +0300
-Subject: [PATCH 22/59] PS4: processes started from programs are logged
+Subject: [PATCH 22/61] PS4: processes started from programs are logged
 
 ---
  dlls/ntdll/unix/process.c | 1 +
@@ -2474,7 +2474,7 @@ index 9b07ec0..8460cd3 100644
 From 8d9d4ac998d9294c83655eed440a04ae1893e3df Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sun, 1 Nov 2026 17:36:46 +0300
-Subject: [PATCH 23/59] PS4: the desktop can have the server kill every program
+Subject: [PATCH 23/61] PS4: the desktop can have the server kill every program
  process; unwinding skips addresses outside the app
 
 ---
@@ -2600,7 +2600,7 @@ index 9408763..ccca2bd 100755
 From 4fca7680a58381e89d92907a71ea7cdcc408d85d Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sun, 1 Nov 2026 19:45:19 +0300
-Subject: [PATCH 24/59] PS4: a new process keeps the shared syscall dispatcher
+Subject: [PATCH 24/61] PS4: a new process keeps the shared syscall dispatcher
  pointer instead of writing back its own 0
 
 ---
@@ -2655,7 +2655,7 @@ index 6d01de4..ccb9716 100644
 From b1111f49eb0fc917c258af3125209a48761e7cc8 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sun, 1 Nov 2026 20:00:09 +0300
-Subject: [PATCH 25/59] PS4: CreateProcess has the desktop start the process
+Subject: [PATCH 25/61] PS4: CreateProcess has the desktop start the process
  (it collects every one)
 
 ---
@@ -2692,7 +2692,7 @@ index 8460cd3..84b5a3a 100644
 From fde1c22fc589c56b5b2ece770adb9a36904c353c Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Wed, 4 Nov 2026 00:22:33 +0300
-Subject: [PATCH 26/59] PS4: the desktop stays when its last program ends
+Subject: [PATCH 26/61] PS4: the desktop stays when its last program ends
  (explorer.exe runs with the app)
 
 ---
@@ -2732,7 +2732,7 @@ index a36253e..6fb58db 100644
 From a078eaa8946d422fc5fc5238759cdcb6d527358b Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Wed, 4 Nov 2026 01:20:23 +0300
-Subject: [PATCH 27/59] PS4: crypt32 reads its root certificates from WinePS4
+Subject: [PATCH 27/61] PS4: crypt32 reads its root certificates from WinePS4
  (the package, or the data folder)
 
 ---
@@ -2763,7 +2763,7 @@ index 345051c..22113be 100644
 From a4ee9e980578a46ec12489bd0386904b790637db Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Wed, 4 Nov 2026 02:29:46 +0300
-Subject: [PATCH 28/59] PS4: windows report their title bar, client area and
+Subject: [PATCH 28/61] PS4: windows report their title bar, client area and
  state; the desktop sends window commands (title bar buttons, taskbar)
 
 ---
@@ -2975,7 +2975,7 @@ index ccca2bd..cf8302b 100755
 From 76fa2947684d2ed3e8d51497e4f13173da3eae96 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Wed, 4 Nov 2026 02:32:19 +0300
-Subject: [PATCH 29/59] PS4: a process the desktop starts is named by its image
+Subject: [PATCH 29/61] PS4: a process the desktop starts is named by its image
  path, not the command line's first word
 
 ---
@@ -3027,7 +3027,7 @@ index 84b5a3a..fa78872 100644
 From b22b25456d9d9d9c046f487ce3dff35f86248b7b Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Wed, 4 Nov 2026 03:15:35 +0300
-Subject: [PATCH 30/59] PS4: a window gets a taskbar button by Windows' rule
+Subject: [PATCH 30/61] PS4: a window gets a taskbar button by Windows' rule
  (not owned, not a tool window, or WS_EX_APPWINDOW)
 
 ---
@@ -3057,7 +3057,7 @@ index 5413f34..6da5fbe 100755
 From 5c3b61688fcf27b7b59bbc1fc07529fad2b4d4ec Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Wed, 4 Nov 2026 04:45:01 +0300
-Subject: [PATCH 31/59] PS4: a Chromium browser's first process gets the
+Subject: [PATCH 31/61] PS4: a Chromium browser's first process gets the
  switches that keep it in one process (the PS4 runs 7 for the app)
 
 ---
@@ -3157,7 +3157,7 @@ index fa78872..6827f0e 100644
 From 97928f88d49902c3e15ff5a818ce77d1f423a329 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Wed, 4 Nov 2026 05:46:17 +0300
-Subject: [PATCH 32/59] PS4: wineserver parks idle files for the app's budget
+Subject: [PATCH 32/61] PS4: wineserver parks idle files for the app's budget
  of open files (about 250 for all its processes): closed, opened again by name
  at the same file pointer when next used; files lent to programs are not kept
  in their fd cache
@@ -3665,7 +3665,7 @@ index 77ea355..87e214b 100644
 From 74314df563b182f74f63b1fe82406aaa58cd2b59 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Wed, 4 Nov 2026 05:46:17 +0300
-Subject: [PATCH 33/59] PS4: helper programs that would only take one of the 7
+Subject: [PATCH 33/61] PS4: helper programs that would only take one of the 7
  processes are refused (Steam's start-up probes, install scripts and overlay)
 
 ---
@@ -3728,7 +3728,7 @@ index 6827f0e..ad54f06 100644
 From aa7b20b57a6d6b0a7fec11d53688eb88d58e9c46 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Wed, 4 Nov 2026 22:24:50 +0300
-Subject: [PATCH 34/59] PS4: nsiproxy's interfaces from the PS4's kernel: the
+Subject: [PATCH 34/61] PS4: nsiproxy's interfaces from the PS4's kernel: the
  hardware address from SIOCGIFCONF's link level entries, FreeBSD's ioctl
  numbers for the flags and the MTU (port/ps4_ifaddrs.c)
 
@@ -3811,7 +3811,7 @@ index c7d1f73..4b8e608 100644
 From 0428e4678e314586f41027b377c0b331e57ce9fb Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Wed, 4 Nov 2026 22:51:13 +0300
-Subject: [PATCH 35/59] PS4: dnsapi's Unix half (the DNS servers from the PS4's
+Subject: [PATCH 35/61] PS4: dnsapi's Unix half (the DNS servers from the PS4's
  network settings, addresses through its resolver) and nsiproxy's IPv4 route
  table (FreeBSD's routing sysctl, else the interfaces' networks), so
  GetAdaptersAddresses succeeds
@@ -4154,7 +4154,7 @@ index 002d2b4..8623de1 100644
 From e83d22beb82d7f74c3b2a9031d4fcc1cbd44653b Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Thu, 5 Nov 2026 00:02:53 +0300
-Subject: [PATCH 36/59] PS4: bcrypt's Unix half on OpenSSL's libcrypto (RSA and
+Subject: [PATCH 36/61] PS4: bcrypt's Unix half on OpenSSL's libcrypto (RSA and
  ECC public keys, signature checks, AES CBC/ECB/CFB8/GCM): crypt32 verifies
  ECDSA certificate chains through it
 
@@ -5097,7 +5097,7 @@ index 0000000..7792869
 From f4a85ec1d83c56b3295f0b8687f970cc289715e5 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Thu, 5 Nov 2026 02:18:26 +0300
-Subject: [PATCH 37/59] PS4: the PS4's keyboard for a text field clicked: msctf
+Subject: [PATCH 37/61] PS4: the PS4's keyboard for a text field clicked: msctf
  tells the display driver which field Chromium's text services focus (a text
  store, a password context); the driver sends that and the carets win32u shows
  to the desktop
@@ -5330,7 +5330,7 @@ index 6da5fbe..43df3fd 100755
 From 97f01243e4f923fdbad56ae169fa4f957b84e7c3 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Thu, 5 Nov 2026 02:25:56 +0300
-Subject: [PATCH 38/59] PS4: GlobalMemoryStatusEx's RAM and free memory from
+Subject: [PATCH 38/61] PS4: GlobalMemoryStatusEx's RAM and free memory from
  the app's direct and flexible memory (port/ps4_wine_vm.c): neither the Linux
  nor the BSD branch is built, so programs saw none free
 
@@ -5364,7 +5364,7 @@ index 350bcea..8c4300c 100644
 From deef81707f7cd9f45a5ca2e5cbe4091d2973afd3 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Thu, 5 Nov 2026 03:17:55 +0300
-Subject: [PATCH 39/59] PS4: sections in anonymous shared memory (not files of
+Subject: [PATCH 39/61] PS4: sections in anonymous shared memory (not files of
  the app's budget), IPv4 options on IPv6 sockets as FreeBSD takes them (IP_TOS
  as IPV6_TCLASS), a log of refused socket options, Chromium's GPU shader
  caches off the disk
@@ -5496,7 +5496,7 @@ index 85ea73a..44a8965 100644
 From 7a1686bc4a9bca19787e7a38a81a3b9e12f85fe5 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Thu, 5 Nov 2026 03:37:49 +0300
-Subject: [PATCH 40/59] PS4: Vulkan in wineps4.drv: headless surfaces from
+Subject: [PATCH 40/61] PS4: Vulkan in wineps4.drv: headless surfaces from
  ps4-kit's window system, each presented frame sent to the desktop as the
  window's pixels (R8G8B8A8 flagged); D3DKMT gets no Vulkan instance (it would
  open the GPU in every process that asks)
@@ -5823,7 +5823,7 @@ index 0000000..cb6ef6f
 From 8f81fe8f900ec5afd5ca0f5a7c4013318c353c29 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Thu, 5 Nov 2026 23:20:58 +0300
-Subject: [PATCH 41/59] PS4: Steam's error reporter and hardware updater left
+Subject: [PATCH 41/61] PS4: Steam's error reporter and hardware updater left
  out, Chromium as on a low-end device; the desktop's input to the server never
  blocks (a server that stopped reading froze the whole app): dropped and
  reported
@@ -5940,7 +5940,7 @@ index cf8302b..bb5b2aa 100755
 From 35e7b97d1bdf7568ae2094eb31a5ca587d60c696 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Fri, 6 Nov 2026 00:24:23 +0300
-Subject: [PATCH 42/59] PS4: shared sections of an image copied into shared
+Subject: [PATCH 42/61] PS4: shared sections of an image copied into shared
  memory through a mapping (the kernel takes no pwrite on it, Iron Snout failed
  as for another platform), a private copy where one shares a 16 KiB page;
  wineps4.drv is also the audio driver (mmdevapi streams to the desktop mixer);
@@ -7968,7 +7968,7 @@ index 44a8965..a0f678f 100644
 From ef060f4bb66a4f8960e0bffc308e1ecb61771fcd Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Fri, 6 Nov 2026 02:31:17 +0300
-Subject: [PATCH 43/59] PS4: a 32-bit process's placed memory map reserves its
+Subject: [PATCH 43/61] PS4: a 32-bit process's placed memory map reserves its
  address range instead of committing it (committed pages are backed with
  direct memory at once, which the driver's mapping then covers)
 
@@ -8004,7 +8004,7 @@ index 3c9bc02..c1da066 100644
 From f30fc4a7037c3f69dc2010e2c3f588be37e99a67 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Fri, 6 Nov 2026 04:06:56 +0300
-Subject: [PATCH 44/59] PS4: 32-bit programs large address aware by default, as
+Subject: [PATCH 44/61] PS4: 32-bit programs large address aware by default, as
  Proton has them (WINEPS4_LARGE_ADDRESS_AWARE=0: the 2 GiB their header asks
  for); wineserver says where its thread is (waiting for its programs, a
  request and the process that made it, a file's event, its timers) for the
@@ -8137,7 +8137,7 @@ index 8f0f622..e82a9f2 100644
 From cff9836c6c4376d73c439f1c9d771d417626f12f Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Fri, 6 Nov 2026 08:04:14 +0300
-Subject: [PATCH 45/59] PS4: a crash's trace in wine.log (the module and offset
+Subject: [PATCH 45/61] PS4: a crash's trace in wine.log (the module and offset
  of the fault, the registers, the calls by unwind data on x64 and frame
  pointers on x86) and the program ends at once, instead of Wine's debugger,
  whose winedbg.exe and console took two of the PS4's 7 processes and much of
@@ -8315,7 +8315,7 @@ index d3f2243..b2c75c4 100644
 From 8c96b8673b1862759b87d72d2a47897f7a928c8b Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Fri, 6 Nov 2026 10:50:14 +0300
-Subject: [PATCH 46/59] PS4: an unnamed section of a program among the 7 in the
+Subject: [PATCH 46/61] PS4: an unnamed section of a program among the 7 in the
  desktop's direct memory, out of the flexible memory the app's processes
  share: wineserver allocates and zeroes it and gives it back 2 s after its fd
  ends, get_mapping_info says where (protocol 931), ntdll maps a view from
@@ -8680,7 +8680,7 @@ index ec36688..50660f2 100644
 From 8185fa622cf31df270c6d38dbce604299bca130d Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Mon, 30 Nov 2026 22:49:44 +0300
-Subject: [PATCH 47/59] PS4: the PS4's controllers as Xbox 360 controllers for
+Subject: [PATCH 47/61] PS4: the PS4's controllers as Xbox 360 controllers for
  programs: winebus's PS4 bus (bus_ps4.c, in SDL's place in the unix call
  table) gets each controller's state from the WinePS4 desktop over
  /data/WinePS4/.pad and makes it an XInput-compatible HID gamepad (045e:028e,
@@ -9215,7 +9215,7 @@ index bd4351f..785bf89 100644
 From c86547797d5db42b8a56201b01a18a2ce1876761 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Mon, 30 Nov 2026 22:49:44 +0300
-Subject: [PATCH 48/59] PS4: programs' cursors and the mouse in games:
+Subject: [PATCH 48/61] PS4: programs' cursors and the mouse in games:
  wineps4.drv sends the cursor a program sets (hidden, one of Windows' own by
  its OCR_ number, or its picture once per cursor: wineandroid's helpers); the
  wineserver keeps the cursor's position, ClipCursor's rect and its
@@ -9776,7 +9776,7 @@ index 3048ccf..ee974fe 100644
 From 9aedd396d190b57ff69fa234e3b7b99d6e0fb393 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Mon, 30 Nov 2026 22:49:44 +0300
-Subject: [PATCH 49/59] PS4: a process that opens a game controller (\??\HID#
+Subject: [PATCH 49/61] PS4: a process that opens a game controller (\??\HID#
  or \??\WINEXINPUT#) says so to the WinePS4 desktop (ps4_controller_opened),
  which gives it the PS4's controllers while its window is in front
 
@@ -9831,7 +9831,7 @@ index 42c8253..8f1aad0 100644
 From 3de53b818435b271b2272cfc54c428d7ff0ba006 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Tue, 1 Dec 2026 02:44:25 +0300
-Subject: [PATCH 50/59] PS4: OpenGL in wineps4.drv on win32u's EGL driver:
+Subject: [PATCH 50/61] PS4: OpenGL in wineps4.drv on win32u's EGL driver:
  Mesa's surfaceless platform (Zink on RADV, linked into WinePS4's image), a
  window's surface an EGL pbuffer of its client area (made again when it
  changes size), each SwapBuffers reads the frame back and sends it to the
@@ -10244,7 +10244,7 @@ index daaf41c..c1da48c 100644
 From adf78382950bba354859aab4f3a30c922b2500e9 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Tue, 1 Dec 2026 04:48:19 +0300
-Subject: [PATCH 51/59] PS4: Steam's install-script runner (SteamService.exe
+Subject: [PATCH 51/61] PS4: Steam's install-script runner (SteamService.exe
  /installscript) is no longer left out: with Steam's service running, a game's
  launch stood at Running install script for good; it runs outside the PS4's 7
  as a background program
@@ -10294,7 +10294,7 @@ index 14448b9..4a1319b 100644
 From b913a5bfd4e3afd1ed228fcb9b2fd3003afe096a Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Wed, 2 Dec 2026 18:03:52 +0300
-Subject: [PATCH 52/59] PS4: wmvcore without winegstreamer: the readers return
+Subject: [PATCH 52/61] PS4: wmvcore without winegstreamer: the readers return
  an error, as Windows without the codec, not a delay import that ended the
  program (GTA San Andreas, its videos)
 
@@ -10399,7 +10399,7 @@ index a5225d7..2e08a32 100644
 From b8f76f17c53d0b04ae9f55d168a294cd1e37caa9 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Wed, 2 Dec 2026 22:19:04 +0300
-Subject: [PATCH 53/59] PS4: a thread's Windows priority on the PS4
+Subject: [PATCH 53/61] PS4: a thread's Windows priority on the PS4
  (scePthreadSetprio from the process's program priority, 10 a step, 40 for
  time critical, never above 650): SetThreadPriority changed nothing,
  DirectSound's and mmdevapi's time critical threads ran with the game's busy
@@ -10501,7 +10501,7 @@ index 24cd058..058e13d 100644
 From d80f16184367d8d575699075a8264f6c24a8f303 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Wed, 2 Dec 2026 22:52:48 +0300
-Subject: [PATCH 54/59] PS4: an audio stream reports 30 ms of latency at least
+Subject: [PATCH 54/61] PS4: an audio stream reports 30 ms of latency at least
  and keeps 100 ms in the desktop's ring: DirectSound keeps 3 times its
  stream's latency written ahead, 32 ms with the period's, and GTA San Andreas'
  sound ran dry
@@ -10551,7 +10551,7 @@ index 0fac7b6..78972d4
 From 933eb901f372b37ca5509b20a3896b3ad2ae5def Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Wed, 2 Dec 2026 23:39:26 +0300
-Subject: [PATCH 55/59] PS4: frames go to the desktop from a thread of their
+Subject: [PATCH 55/61] PS4: frames go to the desktop from a thread of their
  own (a 1080p frame written in the present held the program until the desktop
  read it); Audio log reports how late the program wrote when a stream runs low
 
@@ -10818,7 +10818,7 @@ index c1da48c..cf9fe17 100644
 From 646a8f69c970a73413eb987147a7497a1ee90b79 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Thu, 3 Dec 2026 01:02:40 +0300
-Subject: [PATCH 56/59] PS4: wineserver syncs a registry file before renaming
+Subject: [PATCH 56/61] PS4: wineserver syncs a registry file before renaming
  it over the old one (the PS4 restarted by hand kept the rename and not the
  data: system.reg had 0 bytes and no program started)
 
@@ -10849,7 +10849,7 @@ index bb7897e..d0f6ecc 100644
 From 365ae5ae8f7d500bffb99bb6c19e70f6797c7db6 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sat, 5 Dec 2026 01:22:30 +0300
-Subject: [PATCH 57/59] PS4: dsound resamples linearly unless
+Subject: [PATCH 57/61] PS4: dsound resamples linearly unless
  WINEPS4_SOUND_FIR=1 (the FIR took a whole PS4 core in GTA San Andreas mixing
  and still ran late; the game waited on the mixer lock)
 
@@ -10945,7 +10945,7 @@ index dbc84cb..2638356 100644
 From cf503ab09916b6527d86494c3175b6fd41c6197c Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sat, 5 Dec 2026 02:04:12 +0300
-Subject: [PATCH 58/59] PS4: windows.ui UISettings2 TextScaleFactor 1.0 and its
+Subject: [PATCH 58/61] PS4: windows.ui UISettings2 TextScaleFactor 1.0 and its
  changed event accepted (E_NOTIMPL sent Steam Chromium into a recursion until
  its stack overflowed)
 
@@ -10999,7 +10999,7 @@ index a58becf..86f1fb6 100644
 From 42041a653917b5592995b3bb4dc8e6d15c9fc073 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sat, 5 Dec 2026 06:16:22 +0300
-Subject: [PATCH 59/59] PS4: dwrite lists Wine's own data fonts as system fonts
+Subject: [PATCH 59/61] PS4: dwrite lists Wine's own data fonts as system fonts
  (HKLM Fonts had lost them: Steam's Chromium found no Tahoma and recursed
  until its stack overflowed)
 
@@ -11066,6 +11066,520 @@ index b343d65..647d920 100644
      *ret = paths;
      *ret_count = count;
  
+-- 
+2.53.0
+
+
+From d1f0ac1a7049c9dc30a089c82b63f2b3f5694f7d Mon Sep 17 00:00:00 2001
+From: iHaiDeeZ <ihaideezi@gmail.com>
+Date: Sat, 5 Dec 2026 07:28:47 +0300
+Subject: [PATCH 60/61] ntdll: PS4: clear a pending x87 exception raised inside
+ the Unix side
+
+---
+ dlls/ntdll/unix/signal_x86_64.c | 10 ++++++++++
+ 1 file changed, 10 insertions(+)
+
+diff --git a/dlls/ntdll/unix/signal_x86_64.c b/dlls/ntdll/unix/signal_x86_64.c
+index ebacf69..8695e8e 100644
+--- a/dlls/ntdll/unix/signal_x86_64.c
++++ b/dlls/ntdll/unix/signal_x86_64.c
+@@ -2588,6 +2588,16 @@ static void fpe_handler( int signal, siginfo_t *siginfo, void *sigcontext )
+ 
+ #ifdef __PS4_WINE__
+     if (ps4_foreign_signal( get_current_teb(), signal, siginfo, sigcontext )) return;
++    /* An x87 exception a program left pending (its own control word unmasks them: GTA IV) is raised by the
++     * next x87 wait, and the PS4's C library has an fwait after each lock's cmpxchg: a program's thread that
++     * entered Wine's Unix side (its exit after a crash, v00.99) faulted there and could not even end. Wine's
++     * Unix side does none of the program's x87 arithmetic: the pending state is cleared and the wait goes on. */
++    if (is_inside_syscall( RSP_sig((ucontext_t *)sigcontext) ) && FPU_sig((ucontext_t *)sigcontext))
++    {
++        XMM_SAVE_AREA32 *fx = FPU_sig((ucontext_t *)sigcontext);
++        fx->StatusWord &= ~0x80ff;
++        return;
++    }
+ #endif
+     ucontext = init_handler( sigcontext );
+     EXCEPTION_RECORD rec = { .ExceptionAddress = (void *)RIP_sig(ucontext) };
+-- 
+2.53.0
+
+
+From 37dd088612ec9467c948c6d34f7df9a12ccf245d Mon Sep 17 00:00:00 2001
+From: iHaiDeeZ <ihaideezi@gmail.com>
+Date: Sat, 5 Dec 2026 07:28:47 +0300
+Subject: [PATCH 61/61] dcomp, dxgi: PS4: a minimal DirectComposition;
+ composition swapchains present to the program window
+
+---
+ dlls/dcomp/Makefile.in |   1 +
+ dlls/dcomp/device.c    | 357 ++++++++++++++++++++++++++++++++++++++++-
+ dlls/dxgi/factory.c    |  57 ++++++-
+ 3 files changed, 410 insertions(+), 5 deletions(-)
+
+diff --git a/dlls/dcomp/Makefile.in b/dlls/dcomp/Makefile.in
+index d48b901..99090e5 100644
+--- a/dlls/dcomp/Makefile.in
++++ b/dlls/dcomp/Makefile.in
+@@ -1,4 +1,5 @@
+ MODULE    = dcomp.dll
++IMPORTS   = uuid
+ 
+ EXTRADLLFLAGS = -Wb,--prefer-native
+ 
+diff --git a/dlls/dcomp/device.c b/dlls/dcomp/device.c
+index 2744d75..df50ff2 100644
+--- a/dlls/dcomp/device.c
++++ b/dlls/dcomp/device.c
+@@ -15,21 +15,372 @@
+  * License along with this library; if not, write to the Free Software
+  * Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA 02110-1301, USA
+  */
++
++/* PS4 (WinePS4 v01.01): a minimal DirectComposition, enough for a program that shows one swapchain in its
++ * window (GTA IV's D3D12 renderer: a target for its window, one visual, the swapchain as its content).
++ * dxgi's CreateSwapChainForComposition makes that swapchain present to the program's window directly, so
++ * the device, target and visual only need to exist and say yes; nothing is composed. */
++
++#define COBJMACROS
+ #include <stdarg.h>
+ 
+ #include "windef.h"
+ #include "winbase.h"
+ #include "objidl.h"
+ #include "dxgi.h"
++#include "initguid.h"
++#include "dcomp.h"
+ #include "wine/debug.h"
+ 
+ WINE_DEFAULT_DEBUG_CHANNEL(dcomp);
+ 
+-HRESULT WINAPI DCompositionCreateDevice(IDXGIDevice *dxgi_device, REFIID iid, void **device)
++struct composition_target
+ {
+-    FIXME("%p, %s, %p.\n", dxgi_device, debugstr_guid(iid), device);
++    IDCompositionTarget IDCompositionTarget_iface;
++    LONG refcount;
++    IDCompositionVisual *root;
++};
+ 
+-    return E_NOTIMPL;
++struct composition_visual
++{
++    IDCompositionVisual IDCompositionVisual_iface;
++    LONG refcount;
++    IUnknown *content;
++};
++
++struct composition_device
++{
++    IDCompositionDevice IDCompositionDevice_iface;
++    LONG refcount;
++};
++
++/* the target */
++
++static inline struct composition_target *impl_from_IDCompositionTarget(IDCompositionTarget *iface)
++{
++    return CONTAINING_RECORD(iface, struct composition_target, IDCompositionTarget_iface);
++}
++
++static HRESULT STDMETHODCALLTYPE target_QueryInterface(IDCompositionTarget *iface, REFIID iid, void **out)
++{
++    if (IsEqualIID(iid, &IID_IDCompositionTarget) || IsEqualIID(iid, &IID_IUnknown))
++    {
++        IDCompositionTarget_AddRef(iface);
++        *out = iface;
++        return S_OK;
++    }
++    WARN("%s not available.\n", debugstr_guid(iid));
++    *out = NULL;
++    return E_NOINTERFACE;
++}
++
++static ULONG STDMETHODCALLTYPE target_AddRef(IDCompositionTarget *iface)
++{
++    return InterlockedIncrement(&impl_from_IDCompositionTarget(iface)->refcount);
++}
++
++static ULONG STDMETHODCALLTYPE target_Release(IDCompositionTarget *iface)
++{
++    struct composition_target *target = impl_from_IDCompositionTarget(iface);
++    ULONG refcount = InterlockedDecrement(&target->refcount);
++
++    if (!refcount)
++    {
++        if (target->root) IDCompositionVisual_Release(target->root);
++        free(target);
++    }
++    return refcount;
++}
++
++static HRESULT STDMETHODCALLTYPE target_SetRoot(IDCompositionTarget *iface, IDCompositionVisual *visual)
++{
++    struct composition_target *target = impl_from_IDCompositionTarget(iface);
++
++    TRACE("%p, %p.\n", iface, visual);
++    if (visual) IDCompositionVisual_AddRef(visual);
++    if (target->root) IDCompositionVisual_Release(target->root);
++    target->root = visual;
++    return S_OK;
++}
++
++static const IDCompositionTargetVtbl target_vtbl =
++{
++    target_QueryInterface,
++    target_AddRef,
++    target_Release,
++    target_SetRoot,
++};
++
++/* the visual: its content is kept; everything else is accepted and ignored */
++
++static inline struct composition_visual *impl_from_IDCompositionVisual(IDCompositionVisual *iface)
++{
++    return CONTAINING_RECORD(iface, struct composition_visual, IDCompositionVisual_iface);
++}
++
++static HRESULT STDMETHODCALLTYPE visual_QueryInterface(IDCompositionVisual *iface, REFIID iid, void **out)
++{
++    if (IsEqualIID(iid, &IID_IDCompositionVisual) || IsEqualIID(iid, &IID_IUnknown))
++    {
++        IDCompositionVisual_AddRef(iface);
++        *out = iface;
++        return S_OK;
++    }
++    WARN("%s not available.\n", debugstr_guid(iid));
++    *out = NULL;
++    return E_NOINTERFACE;
++}
++
++static ULONG STDMETHODCALLTYPE visual_AddRef(IDCompositionVisual *iface)
++{
++    return InterlockedIncrement(&impl_from_IDCompositionVisual(iface)->refcount);
++}
++
++static ULONG STDMETHODCALLTYPE visual_Release(IDCompositionVisual *iface)
++{
++    struct composition_visual *visual = impl_from_IDCompositionVisual(iface);
++    ULONG refcount = InterlockedDecrement(&visual->refcount);
++
++    if (!refcount)
++    {
++        if (visual->content) IUnknown_Release(visual->content);
++        free(visual);
++    }
++    return refcount;
++}
++
++static HRESULT STDMETHODCALLTYPE visual_SetOffsetXAnimation(IDCompositionVisual *iface, IDCompositionAnimation *a) { return S_OK; }
++static HRESULT STDMETHODCALLTYPE visual_SetOffsetX(IDCompositionVisual *iface, float x) { return S_OK; }
++static HRESULT STDMETHODCALLTYPE visual_SetOffsetYAnimation(IDCompositionVisual *iface, IDCompositionAnimation *a) { return S_OK; }
++static HRESULT STDMETHODCALLTYPE visual_SetOffsetY(IDCompositionVisual *iface, float y) { return S_OK; }
++static HRESULT STDMETHODCALLTYPE visual_SetTransformObject(IDCompositionVisual *iface, IDCompositionTransform *t) { return S_OK; }
++static HRESULT STDMETHODCALLTYPE visual_SetTransform(IDCompositionVisual *iface, const D2D_MATRIX_3X2_F *m) { return S_OK; }
++static HRESULT STDMETHODCALLTYPE visual_SetTransformParent(IDCompositionVisual *iface, IDCompositionVisual *v) { return S_OK; }
++static HRESULT STDMETHODCALLTYPE visual_SetEffect(IDCompositionVisual *iface, IDCompositionEffect *e) { return S_OK; }
++static HRESULT STDMETHODCALLTYPE visual_SetBitmapInterpolationMode(IDCompositionVisual *iface,
++        enum DCOMPOSITION_BITMAP_INTERPOLATION_MODE mode) { return S_OK; }
++static HRESULT STDMETHODCALLTYPE visual_SetBorderMode(IDCompositionVisual *iface, enum DCOMPOSITION_BORDER_MODE mode) { return S_OK; }
++static HRESULT STDMETHODCALLTYPE visual_SetClipObject(IDCompositionVisual *iface, IDCompositionClip *c) { return S_OK; }
++static HRESULT STDMETHODCALLTYPE visual_SetClip(IDCompositionVisual *iface, const D2D_RECT_F *r) { return S_OK; }
++
++static HRESULT STDMETHODCALLTYPE visual_SetContent(IDCompositionVisual *iface, IUnknown *content)
++{
++    struct composition_visual *visual = impl_from_IDCompositionVisual(iface);
++
++    TRACE("%p, %p.\n", iface, content);
++    if (content) IUnknown_AddRef(content);
++    if (visual->content) IUnknown_Release(visual->content);
++    visual->content = content;
++    return S_OK;
++}
++
++static HRESULT STDMETHODCALLTYPE visual_AddVisual(IDCompositionVisual *iface, IDCompositionVisual *v, BOOL above,
++        IDCompositionVisual *reference) { return S_OK; }
++static HRESULT STDMETHODCALLTYPE visual_RemoveVisual(IDCompositionVisual *iface, IDCompositionVisual *v) { return S_OK; }
++static HRESULT STDMETHODCALLTYPE visual_RemoveAllVisuals(IDCompositionVisual *iface) { return S_OK; }
++static HRESULT STDMETHODCALLTYPE visual_SetCompositeMode(IDCompositionVisual *iface, enum DCOMPOSITION_COMPOSITE_MODE mode) { return S_OK; }
++
++static const IDCompositionVisualVtbl visual_vtbl =
++{
++    visual_QueryInterface,
++    visual_AddRef,
++    visual_Release,
++    visual_SetOffsetXAnimation,
++    visual_SetOffsetX,
++    visual_SetOffsetYAnimation,
++    visual_SetOffsetY,
++    visual_SetTransformObject,
++    visual_SetTransform,
++    visual_SetTransformParent,
++    visual_SetEffect,
++    visual_SetBitmapInterpolationMode,
++    visual_SetBorderMode,
++    visual_SetClipObject,
++    visual_SetClip,
++    visual_SetContent,
++    visual_AddVisual,
++    visual_RemoveVisual,
++    visual_RemoveAllVisuals,
++    visual_SetCompositeMode,
++};
++
++/* the device */
++
++static inline struct composition_device *impl_from_IDCompositionDevice(IDCompositionDevice *iface)
++{
++    return CONTAINING_RECORD(iface, struct composition_device, IDCompositionDevice_iface);
++}
++
++static HRESULT STDMETHODCALLTYPE device_QueryInterface(IDCompositionDevice *iface, REFIID iid, void **out)
++{
++    if (IsEqualIID(iid, &IID_IDCompositionDevice) || IsEqualIID(iid, &IID_IUnknown))
++    {
++        IDCompositionDevice_AddRef(iface);
++        *out = iface;
++        return S_OK;
++    }
++    WARN("%s not available.\n", debugstr_guid(iid));
++    *out = NULL;
++    return E_NOINTERFACE;
++}
++
++static ULONG STDMETHODCALLTYPE device_AddRef(IDCompositionDevice *iface)
++{
++    return InterlockedIncrement(&impl_from_IDCompositionDevice(iface)->refcount);
++}
++
++static ULONG STDMETHODCALLTYPE device_Release(IDCompositionDevice *iface)
++{
++    struct composition_device *device = impl_from_IDCompositionDevice(iface);
++    ULONG refcount = InterlockedDecrement(&device->refcount);
++
++    if (!refcount) free(device);
++    return refcount;
++}
++
++static HRESULT STDMETHODCALLTYPE device_Commit(IDCompositionDevice *iface) { return S_OK; }
++static HRESULT STDMETHODCALLTYPE device_WaitForCommitCompletion(IDCompositionDevice *iface) { return S_OK; }
++
++static HRESULT STDMETHODCALLTYPE device_GetFrameStatistics(IDCompositionDevice *iface,
++        DCOMPOSITION_FRAME_STATISTICS *statistics)
++{
++    LARGE_INTEGER now, frequency;
++
++    if (!statistics) return E_INVALIDARG;
++    QueryPerformanceCounter(&now);
++    QueryPerformanceFrequency(&frequency);
++    memset(statistics, 0, sizeof(*statistics));
++    statistics->lastFrameTime = now;
++    statistics->currentCompositionRate.Numerator = 60;
++    statistics->currentCompositionRate.Denominator = 1;
++    statistics->currentTime = now;
++    statistics->timeFrequency = frequency;
++    statistics->nextEstimatedFrameTime.QuadPart = now.QuadPart + frequency.QuadPart / 60;
++    return S_OK;
++}
++
++static HRESULT STDMETHODCALLTYPE device_CreateTargetForHwnd(IDCompositionDevice *iface, HWND hwnd, BOOL topmost,
++        IDCompositionTarget **out)
++{
++    struct composition_target *target;
++
++    TRACE("%p, %p, %d, %p.\n", iface, hwnd, topmost, out);
++    if (!out) return E_INVALIDARG;
++    if (!(target = calloc(1, sizeof(*target)))) return E_OUTOFMEMORY;
++    target->IDCompositionTarget_iface.lpVtbl = &target_vtbl;
++    target->refcount = 1;
++    *out = &target->IDCompositionTarget_iface;
++    return S_OK;
++}
++
++static HRESULT STDMETHODCALLTYPE device_CreateVisual(IDCompositionDevice *iface, IDCompositionVisual **out)
++{
++    struct composition_visual *visual;
++
++    TRACE("%p, %p.\n", iface, out);
++    if (!out) return E_INVALIDARG;
++    if (!(visual = calloc(1, sizeof(*visual)))) return E_OUTOFMEMORY;
++    visual->IDCompositionVisual_iface.lpVtbl = &visual_vtbl;
++    visual->refcount = 1;
++    *out = &visual->IDCompositionVisual_iface;
++    return S_OK;
++}
++
++#define NOT_DONE(name) FIXME("%p: %s isn't there (WinePS4's dcomp has a target, visuals and swapchain content).\n", iface, name)
++
++static HRESULT STDMETHODCALLTYPE device_CreateSurface(IDCompositionDevice *iface, UINT width, UINT height,
++        DXGI_FORMAT format, DXGI_ALPHA_MODE alpha, IDCompositionSurface **out)
++{ NOT_DONE("CreateSurface"); *out = NULL; return E_NOTIMPL; }
++static HRESULT STDMETHODCALLTYPE device_CreateVirtualSurface(IDCompositionDevice *iface, UINT width, UINT height,
++        DXGI_FORMAT format, DXGI_ALPHA_MODE alpha, IDCompositionVirtualSurface **out)
++{ NOT_DONE("CreateVirtualSurface"); *out = NULL; return E_NOTIMPL; }
++static HRESULT STDMETHODCALLTYPE device_CreateSurfaceFromHandle(IDCompositionDevice *iface, HANDLE handle, IUnknown **out)
++{ NOT_DONE("CreateSurfaceFromHandle"); *out = NULL; return E_NOTIMPL; }
++static HRESULT STDMETHODCALLTYPE device_CreateSurfaceFromHwnd(IDCompositionDevice *iface, HWND hwnd, IUnknown **out)
++{ NOT_DONE("CreateSurfaceFromHwnd"); *out = NULL; return E_NOTIMPL; }
++static HRESULT STDMETHODCALLTYPE device_CreateTranslateTransform(IDCompositionDevice *iface, IDCompositionTranslateTransform **out)
++{ NOT_DONE("CreateTranslateTransform"); *out = NULL; return E_NOTIMPL; }
++static HRESULT STDMETHODCALLTYPE device_CreateScaleTransform(IDCompositionDevice *iface, IDCompositionScaleTransform **out)
++{ NOT_DONE("CreateScaleTransform"); *out = NULL; return E_NOTIMPL; }
++static HRESULT STDMETHODCALLTYPE device_CreateRotateTransform(IDCompositionDevice *iface, IDCompositionRotateTransform **out)
++{ NOT_DONE("CreateRotateTransform"); *out = NULL; return E_NOTIMPL; }
++static HRESULT STDMETHODCALLTYPE device_CreateSkewTransform(IDCompositionDevice *iface, IDCompositionSkewTransform **out)
++{ NOT_DONE("CreateSkewTransform"); *out = NULL; return E_NOTIMPL; }
++static HRESULT STDMETHODCALLTYPE device_CreateMatrixTransform(IDCompositionDevice *iface, IDCompositionMatrixTransform **out)
++{ NOT_DONE("CreateMatrixTransform"); *out = NULL; return E_NOTIMPL; }
++static HRESULT STDMETHODCALLTYPE device_CreateTransformGroup(IDCompositionDevice *iface, IDCompositionTransform **transforms,
++        UINT count, IDCompositionTransform **out)
++{ NOT_DONE("CreateTransformGroup"); *out = NULL; return E_NOTIMPL; }
++static HRESULT STDMETHODCALLTYPE device_CreateTranslateTransform3D(IDCompositionDevice *iface, IDCompositionTranslateTransform3D **out)
++{ NOT_DONE("CreateTranslateTransform3D"); *out = NULL; return E_NOTIMPL; }
++static HRESULT STDMETHODCALLTYPE device_CreateScaleTransform3D(IDCompositionDevice *iface, IDCompositionScaleTransform3D **out)
++{ NOT_DONE("CreateScaleTransform3D"); *out = NULL; return E_NOTIMPL; }
++static HRESULT STDMETHODCALLTYPE device_CreateRotateTransform3D(IDCompositionDevice *iface, IDCompositionRotateTransform3D **out)
++{ NOT_DONE("CreateRotateTransform3D"); *out = NULL; return E_NOTIMPL; }
++static HRESULT STDMETHODCALLTYPE device_CreateMatrixTransform3D(IDCompositionDevice *iface, IDCompositionMatrixTransform3D **out)
++{ NOT_DONE("CreateMatrixTransform3D"); *out = NULL; return E_NOTIMPL; }
++static HRESULT STDMETHODCALLTYPE device_CreateTransform3DGroup(IDCompositionDevice *iface, IDCompositionTransform3D **transforms,
++        UINT count, IDCompositionTransform3D **out)
++{ NOT_DONE("CreateTransform3DGroup"); *out = NULL; return E_NOTIMPL; }
++static HRESULT STDMETHODCALLTYPE device_CreateEffectGroup(IDCompositionDevice *iface, IDCompositionEffectGroup **out)
++{ NOT_DONE("CreateEffectGroup"); *out = NULL; return E_NOTIMPL; }
++static HRESULT STDMETHODCALLTYPE device_CreateRectangleClip(IDCompositionDevice *iface, IDCompositionRectangleClip **out)
++{ NOT_DONE("CreateRectangleClip"); *out = NULL; return E_NOTIMPL; }
++static HRESULT STDMETHODCALLTYPE device_CreateAnimation(IDCompositionDevice *iface, IDCompositionAnimation **out)
++{ NOT_DONE("CreateAnimation"); *out = NULL; return E_NOTIMPL; }
++
++static HRESULT STDMETHODCALLTYPE device_CheckDeviceState(IDCompositionDevice *iface, BOOL *valid)
++{
++    if (!valid) return E_INVALIDARG;
++    *valid = TRUE;
++    return S_OK;
++}
++
++static const IDCompositionDeviceVtbl device_vtbl =
++{
++    device_QueryInterface,
++    device_AddRef,
++    device_Release,
++    device_Commit,
++    device_WaitForCommitCompletion,
++    device_GetFrameStatistics,
++    device_CreateTargetForHwnd,
++    device_CreateVisual,
++    device_CreateSurface,
++    device_CreateVirtualSurface,
++    device_CreateSurfaceFromHandle,
++    device_CreateSurfaceFromHwnd,
++    device_CreateTranslateTransform,
++    device_CreateScaleTransform,
++    device_CreateRotateTransform,
++    device_CreateSkewTransform,
++    device_CreateMatrixTransform,
++    device_CreateTransformGroup,
++    device_CreateTranslateTransform3D,
++    device_CreateScaleTransform3D,
++    device_CreateRotateTransform3D,
++    device_CreateMatrixTransform3D,
++    device_CreateTransform3DGroup,
++    device_CreateEffectGroup,
++    device_CreateRectangleClip,
++    device_CreateAnimation,
++    device_CheckDeviceState,
++};
++
++HRESULT WINAPI DCompositionCreateDevice(IDXGIDevice *dxgi_device, REFIID iid, void **out)
++{
++    struct composition_device *device;
++    HRESULT hr;
++
++    TRACE("%p, %s, %p.\n", dxgi_device, debugstr_guid(iid), out);
++    if (!out) return E_INVALIDARG;
++    *out = NULL;
++    if (!(device = calloc(1, sizeof(*device)))) return E_OUTOFMEMORY;
++    device->IDCompositionDevice_iface.lpVtbl = &device_vtbl;
++    device->refcount = 1;
++    hr = IDCompositionDevice_QueryInterface(&device->IDCompositionDevice_iface, iid, out);
++    IDCompositionDevice_Release(&device->IDCompositionDevice_iface);
++    return hr;
+ }
+ 
+ HRESULT WINAPI DCompositionCreateDevice2(IUnknown *rendering_device, REFIID iid, void **device)
+diff --git a/dlls/dxgi/factory.c b/dlls/dxgi/factory.c
+index ebdb42a..26815d9 100644
+--- a/dlls/dxgi/factory.c
++++ b/dlls/dxgi/factory.c
+@@ -378,13 +378,66 @@ static void STDMETHODCALLTYPE dxgi_factory_UnregisterOcclusionStatus(IWineDXGIFa
+     FIXME("iface %p, cookie %#lx stub!\n", iface, cookie);
+ }
+ 
++/* PS4 (WinePS4 v01.01): a composition swapchain presents to the program's own window. Nothing on the console
++ * composes visuals (dcomp is minimal), and the programs seen use one swapchain filling their window (GTA IV's
++ * D3D12 renderer: CreateSwapChainForComposition, then a dcomp target for its window, one visual, Commit). */
++struct composition_window_search
++{
++    DWORD pid;
++    HWND window;
++    LONG area;
++};
++
++static BOOL CALLBACK find_composition_window(HWND window, LPARAM param)
++{
++    struct composition_window_search *search = (struct composition_window_search *)param;
++    DWORD pid = 0;
++    RECT rect;
++    LONG area;
++
++    GetWindowThreadProcessId(window, &pid);
++    if (pid != search->pid || !IsWindowVisible(window) || GetWindow(window, GW_OWNER)) return TRUE;
++    if (!GetClientRect(window, &rect)) return TRUE;
++    area = (rect.right - rect.left) * (rect.bottom - rect.top);
++    if (!search->window || area > search->area)
++    {
++        search->window = window;
++        search->area = area;
++    }
++    return TRUE;
++}
++
+ static HRESULT STDMETHODCALLTYPE dxgi_factory_CreateSwapChainForComposition(IWineDXGIFactory *iface,
+         IUnknown *device, const DXGI_SWAP_CHAIN_DESC1 *desc, IDXGIOutput *output, IDXGISwapChain1 **swapchain)
+ {
+-    FIXME("iface %p, device %p, desc %p, output %p, swapchain %p stub!\n",
++    struct composition_window_search search = { GetCurrentProcessId() };
++    DXGI_SWAP_CHAIN_DESC1 window_desc;
++    HWND window;
++
++    TRACE("iface %p, device %p, desc %p, output %p, swapchain %p.\n",
+             iface, device, desc, output, swapchain);
+ 
+-    return E_NOTIMPL;
++    if (!device || !desc || !swapchain)
++        return DXGI_ERROR_INVALID_CALL;
++
++    window = GetActiveWindow();
++    if (!window)
++    {
++        EnumWindows(find_composition_window, (LPARAM)&search);
++        window = search.window;
++    }
++    if (!window)
++    {
++        ERR("A composition swapchain, and the program has no window to show it in.\n");
++        return E_NOTIMPL;
++    }
++
++    window_desc = *desc;
++    window_desc.AlphaMode = DXGI_ALPHA_MODE_UNSPECIFIED;
++    window_desc.Scaling = DXGI_SCALING_STRETCH;
++    MESSAGE("dxgi: a composition swapchain (%ux%u) presents to the program's window %p.\n",
++            desc->Width, desc->Height, window);
++    return IWineDXGIFactory_CreateSwapChainForHwnd(iface, device, window, &window_desc, NULL, output, swapchain);
+ }
+ 
+ static UINT STDMETHODCALLTYPE dxgi_factory_GetCreationFlags(IWineDXGIFactory *iface)
 -- 
 2.53.0
 

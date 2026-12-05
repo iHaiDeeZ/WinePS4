@@ -1123,6 +1123,25 @@ static void trim_windows_startup( void )
             strcat( back, " " );
             strcat( back, startup_line_edits[i].name );
         }
+    /* (v01.01) One winedevice.exe for Windows' drivers: winebus (the controllers) joins MountMgr's group (the
+     * drives, nsiproxy), and Wine's service manager starts a group's drivers in one process. Each winedevice.exe
+     * outside the 7 cost 100-128 MiB of the pool those processes share (v00.99: 103 and 128). A controller
+     * driver that stood would hold the drives with it (why it had its own since v00.72): WINEPS4_ONE_DRIVER_HOST=0
+     * in env.txt puts it back in its own group, WinePlugPlay. */
+    {
+        const char *one = getenv( "WINEPS4_ONE_DRIVER_HOST" );
+        const struct reg_edit group =
+        {
+            "System\\\\ControlSet001\\\\Services\\\\winebus", "\"Group\"=",
+            one && !strcmp( one, "0" ) ? "\"Group\"=\"WinePlugPlay\"" : "\"Group\"=\"System Bus Extender\"",
+            one && !strcmp( one, "0" ) ? "winebus's own driver process" : "winebus with MountMgr's drivers"
+        };
+        if (len && apply_reg_line( &text, &len, &group ) && strlen( back ) < sizeof(back) - 40)
+        {
+            strcat( back, " " );
+            strcat( back, group.name );
+        }
+    }
     if ((demand[0] || off[0] || back[0]) && (f = fopen( PREFIX_DIR "/system.reg.new", "wb" )))
     {
         const int ok = fwrite( text, 1, len, f ) == len;
