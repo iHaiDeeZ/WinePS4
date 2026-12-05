@@ -1498,3 +1498,23 @@ sections. Their samples now: 53% the syscall dispatcher page (the two sysarch FS
 32-bit call), ~20% ps4_ntsync.c, 18% game code; the kernel's sigprocmask share is gone. What's left
 is the 32-bit crossing itself: only a 32-bit fast path (the table mapped below 4 GiB, NtWait/
 NtReleaseMutex/NtReleaseSemaphore/NtSetEvent answered in the 32-bit ntdll when no one waits) avoids it.
+
+## v01.14: 32-bit fast path in wow64.dll (2026-12-05, untested)
+
+- The table's layout, lock and object code moved into the Wine tree's include/wine/ps4_fastsync.h
+  (no C library: raw FreeBSD syscalls, `long long` because wow64.dll is LLP64); port/ps4_ntsync.c uses it.
+- The lock word is 64-bit: low half = holder (Unix thread: its kernel thread id from thr_self; wow64.dll:
+  0x80000000 | Windows TID), high half = signals deferred while held. Contended waiters count in
+  lock_waiters and sleep with _umtx_op WAIT (64-bit compare), 20 ms slices; dead-process holder freed after 2 s.
+  ps4ns_defer_signal(sig, wintid) now checks the holder (signal_x86_64.c passes the TEB's thread id);
+  the unlock re-sends them (Unix: pthread_kill; wow64: thr_self + thr_kill).
+- wow64.dll (dlls/wow64/sync.c): NtWaitForSingleObject/MultipleObjects, NtSetEvent, NtResetEvent,
+  NtReleaseMutant, NtReleaseSemaphore are met right there when nothing has to sleep: handle -> table id
+  through ntdll's inproc cache (read without references: ids carry a generation), lock, take/set/release,
+  wake sleepers (umtx from Windows code). Sleeping, alertable-with-nothing-ready, abandoned mutexes, cache
+  misses and semaphore overflow go the normal way. Polls nothing can meet: answered without the lock.
+- ntdll tells wow64 where things are through NtQueryInformationProcess class 0x5034 (PS4FS_INFO_CLASS).
+- Settings > Fast waits for 32-bit programs (WINEPS4_FAST_SYNC_32=0: off); also off with
+  WINEPS4_SYNC_SIGMASK=1. Server profile line adds "N calls of 32-bit programs served in their own code".
+- wow64.dll is rebuilt by hand: make -j8 dlls/wow64/all in ~/wine-ps4-build/build/wine-wow64, copied to
+  install/wine-wow64/lib/wine/x86_64-windows/ (old copy: ~/wine-ps4-build/wow64.dll.pre-v0114).
