@@ -1557,7 +1557,7 @@ Window *open_window(Kind kind, const std::string &path = std::string()) {
         w.title = "Terminal";
         break;
     case Kind::Settings:
-        w.w = 1100, w.h = 1000, w.x = 410, w.y = 30;  // (Diagnostics' switches, in two columns)
+        w.w = 1320, w.h = 1000, w.x = 300, w.y = 30;  // (Diagnostics' switches, in two columns)
         w.bg_tab = background.kind == BgKind::Color;
         w.title = "Settings";
         break;
@@ -3459,26 +3459,14 @@ Rect swatch_rect(const Window &w, int i) {
     return Rect{a.x + (i % 8) * (SWATCH + 16), a.y + 244 + (i / 8) * (SWATCH + 16), SWATCH, SWATCH};
 }
 Rect custom_color_rect(const Window &w) { const Rect a = settings_area(w); return Rect{a.x, a.y + 244 + 2 * (SWATCH + 16) + 10, 240, 40}; }
-// Diagnostics' switches in three columns (one under the other; with two, v00.86's 21st and 22nd were below the
-// window's edge: Thread profile couldn't be switched on)
-constexpr int TOGGLE_COLUMNS = 3, TOGGLE_ROWS = (static_cast<int>(std::size(TOGGLES)) + TOGGLE_COLUMNS - 1) / TOGGLE_COLUMNS,
-              TOGGLE_PITCH = 100;
-// v01.04: the page scrolls by whole rows (the D-pad, the right stick, the wheel): 26 switches no longer fit
-// a 1080p screen. The footer's note is one more row.
-int toggle_rows_visible(const Window &w) { return std::max(1, (settings_area(w).h - 60) / TOGGLE_PITCH); }
-int toggle_scroll_max(const Window &w) { return std::max(0, TOGGLE_ROWS + 1 - toggle_rows_visible(w)); }
-int toggle_scroll(const Window &w) { return std::clamp(static_cast<int>(w.scroll), 0, toggle_scroll_max(w)); }
-Rect toggle_rect(const Window &w, int i) {
-    const Rect a = settings_area(w);
-    const int cw = (a.w - 16 * (TOGGLE_COLUMNS - 1)) / TOGGLE_COLUMNS;
-    return Rect{a.x + i / TOGGLE_ROWS * (cw + 16), a.y + 60 + (i % TOGGLE_ROWS - toggle_scroll(w)) * TOGGLE_PITCH, cw,
-                TOGGLE_PITCH - 8};
-}
-// whether switch i is on the page as it is scrolled
-bool toggle_shown(const Window &w, int i) {
-    const int row = i % TOGGLE_ROWS - toggle_scroll(w);
-    return row >= 0 && row < toggle_rows_visible(w);
-}
+// Diagnostics' switches (v01.05): two columns, each row as tall as its longer description, 14 px between rows
+// (v01.04's three columns of 92 px cards: descriptions of 5-6 lines ran into the card below). The page scrolls
+// by rows (the D-pad, the right stick, the wheel); drawing lays it out, and clicks use the cards it drew.
+constexpr int TOGGLE_COLUMNS = 2, TOGGLE_ROWS = (static_cast<int>(std::size(TOGGLES)) + TOGGLE_COLUMNS - 1) / TOGGLE_COLUMNS,
+              TOGGLE_GAP = 14, TOGGLE_TITLE_H = 52, TOGGLE_LINE_H = 18, TOGGLE_PAD = 18;
+Rect toggle_drawn[std::size(TOGGLES)];  // where each switch was drawn (h 0: not shown)
+Rect toggle_rect(const Window &, int i) { return toggle_drawn[i]; }
+bool toggle_shown(const Window &, int i) { return toggle_drawn[i].h > 0; }
 // a page's cards, one under the other (System, Bluetooth & devices)
 Rect card_at(const Window &w, int top, int h) { const Rect a = settings_area(w); return Rect{a.x, a.y + top, a.w, h}; }
 // the programs given the controllers (true) or the pointer (false) with L1+L2+R1+R2, by name
@@ -6303,30 +6291,62 @@ void draw_settings(Canvas &c, Window &w) {
             }
         }
     } else if (w.page == PAGE_DIAGNOSTICS) {
-        w.scroll = static_cast<float>(toggle_scroll(w));  // (kept within the page: scrolling back is at once)
-        for (int i = 0; i < static_cast<int>(std::size(TOGGLES)); i++) {
-            if (!toggle_shown(w, i))
-                continue;
-            const Rect r = toggle_rect(w, i);
-            panel(c, r.x, r.y, r.w, r.h, 6, hover == id + "toggle" + std::to_string(i) ? CARD_HOT : CARD, CARD_BORDER);
-            c.text(r.x + 22, r.y + 32, TOGGLES[i].title, 16, TEXT, Weight::Regular, r.w - 150);
-            c.text_wrapped(r.x + 22, r.y + 54, TOGGLES[i].detail, 13, TEXT3, r.w - 44, 17);
-            draw_switch(c, Rect{r.x, r.y, r.w, 52}, toggle_on(TOGGLES[i]));
+        const int n = static_cast<int>(std::size(TOGGLES));
+        const int cw = (a.w - 20 * (TOGGLE_COLUMNS - 1)) / TOGGLE_COLUMNS, text_w = cw - 44;
+        const int top = a.y + 64, bottom = a.y + a.h;
+        const char *const note = "The switches go to /data/WinePS4/env.txt and apply the next time a program starts. "
+                                 "Logs: /data/WinePS4/wine.log, crash.log, hang.log.";
+        // each row's height: its longer description's lines
+        int row_h[TOGGLE_ROWS];
+        for (int r = 0; r < TOGGLE_ROWS; r++) {
+            int lines = 1;
+            for (int k = 0; k < TOGGLE_COLUMNS; k++) {
+                const int i = r * TOGGLE_COLUMNS + k;
+                if (i < n)
+                    lines = std::max(lines, c.wrapped_lines(TOGGLES[i].detail, 13, text_w));
+            }
+            row_h[r] = TOGGLE_TITLE_H + lines * TOGGLE_LINE_H + TOGGLE_PAD;
         }
-        const int note_row = TOGGLE_ROWS - toggle_scroll(w);
-        if (note_row >= 0 && note_row < toggle_rows_visible(w))
-            c.text_wrapped(a.x, a.y + 60 + note_row * TOGGLE_PITCH + 14,
-                           "The switches go to /data/WinePS4/env.txt and apply the next time a program starts. "
-                           "Logs: /data/WinePS4/wine.log, crash.log, hang.log.",
-                           14, TEXT3, a.w, 22);
-        if (toggle_scroll_max(w) > 0) {
+        const int note_h = 60;
+        // the furthest first row that still fills the page down to the note
+        int scroll_max = 0, below = note_h;
+        for (int r = TOGGLE_ROWS - 1; r >= 0; r--) {
+            below += row_h[r] + TOGGLE_GAP;
+            if (below > bottom - top) {
+                scroll_max = r + 1;
+                break;
+            }
+        }
+        const int first = std::clamp(static_cast<int>(w.scroll), 0, scroll_max);
+        w.scroll = static_cast<float>(first);  // (kept within the page: scrolling back is at once)
+        for (Rect &r : toggle_drawn)
+            r = Rect{0, 0, 0, 0};
+        int y = top, last_row = first - 1;
+        for (int r = first; r < TOGGLE_ROWS && y + row_h[r] <= bottom; r++) {
+            for (int k = 0; k < TOGGLE_COLUMNS; k++) {
+                const int i = r * TOGGLE_COLUMNS + k;
+                if (i >= n)
+                    break;
+                const Rect rc{a.x + k * (cw + 20), y, cw, row_h[r]};
+                toggle_drawn[i] = rc;
+                panel(c, rc.x, rc.y, rc.w, rc.h, 6, hover == id + "toggle" + std::to_string(i) ? CARD_HOT : CARD, CARD_BORDER);
+                c.text(rc.x + 22, rc.y + 32, TOGGLES[i].title, 16, TEXT, Weight::Regular, rc.w - 150);
+                c.text_wrapped(rc.x + 22, rc.y + TOGGLE_TITLE_H + 12, TOGGLES[i].detail, 13, TEXT3, text_w, TOGGLE_LINE_H);
+                draw_switch(c, Rect{rc.x, rc.y, rc.w, TOGGLE_TITLE_H}, toggle_on(TOGGLES[i]));
+            }
+            y += row_h[r] + TOGGLE_GAP;
+            last_row = r;
+        }
+        if (last_row == TOGGLE_ROWS - 1 && y + note_h <= bottom + TOGGLE_GAP)
+            c.text_wrapped(a.x, y + 16, note, 14, TEXT3, a.w, 22);
+        if (scroll_max > 0) {
             // the scroll bar, at the page's right edge, and a hint while more is below
-            const int top = a.y + 60, h = toggle_rows_visible(w) * TOGGLE_PITCH - 8;
-            const int bh = std::max(40, h * toggle_rows_visible(w) / (TOGGLE_ROWS + 1));
-            const int by = top + (h - bh) * toggle_scroll(w) / toggle_scroll_max(w);
+            const int h = bottom - top - 8;
+            const int bh = std::max(40, h * (last_row - first + 1) / TOGGLE_ROWS);
+            const int by = top + (h - bh) * first / scroll_max;
             c.fill_round_rect(a.x + a.w + 10, top, 6, h, 3, CARD);
             c.fill_round_rect(a.x + a.w + 10, by, 6, bh, 3, TEXT3);
-            if (toggle_scroll(w) < toggle_scroll_max(w))
+            if (first < scroll_max)
                 c.text(a.x + a.w - 330, a.y + 40, "More below: D-pad, right stick or wheel", 13, TEXT3);
         }
     }

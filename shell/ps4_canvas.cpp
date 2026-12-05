@@ -829,6 +829,37 @@ void Canvas::text_centered(int cx, int y, std::string_view utf8, int px, Color c
     text(cx - text_width(utf8, px, weight) / 2, y, utf8, px, c, weight);
 }
 
+int Canvas::wrapped_lines(std::string_view utf8, int px, int max_width, Weight weight) {
+    // (text_wrapped's breaking, without drawing)
+    int lines = 0;
+    size_t start = 0;
+    while (start < utf8.size()) {
+        size_t end = start, last_space = std::string_view::npos;
+        while (end < utf8.size() && utf8[end] != '\n') {
+            size_t next = end;
+            next_code_point(utf8, next);
+            if (text_width(utf8.substr(start, next - start), px, weight) > max_width)
+                break;
+            if (utf8[end] == ' ')
+                last_space = end;
+            end = next;
+        }
+        if (end < utf8.size() && utf8[end] != '\n' && last_space != std::string_view::npos && last_space > start)
+            end = last_space;
+        if (end == start && start < utf8.size() && utf8[start] != '\n')
+            next_code_point(utf8, end);
+        lines++;
+        start = end;
+        while (start < utf8.size() && (utf8[start] == ' ' || utf8[start] == '\n')) {
+            const bool newline = utf8[start] == '\n';
+            start++;
+            if (newline)
+                break;
+        }
+    }
+    return lines;
+}
+
 int Canvas::text_wrapped(int x, int y, std::string_view utf8, int px, Color c, int max_width, int line_height, Weight weight) {
     size_t start = 0;
     while (start < utf8.size()) {

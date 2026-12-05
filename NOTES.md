@@ -1368,3 +1368,14 @@ v00.99 RAN (logs/v00.99, Task Manager screenshot): Steam opened and Iron Snout p
   packs them and also tries slot 1.
 - Core masks: cpuset_getaffinity said ERANGE with 32 bytes: v01.04 tries 8, 16, 4, 32.
 - Settings > Diagnostics scrolls by rows (D-pad, right stick, wheel) with a scroll bar: 27 switches.
+
+## v01.04's run: no LDT on the PS4; all 7 cores; Diagnostics re-laid (v01.05, 2026-12-05)
+- I386_SET_LDT with packed arguments: EINVAL for an auto slot and for slot 1, in every process. The PS4's
+  kernel has no user LDT: no selector-based FS for the 32-bit side. One sysarch FS switch: 1.16-1.66 us.
+  Every 32-bit Unix call stays at two. What's left: fewer crossings (winevulkan batching DXVK's vkCmd*
+  calls in the 32-bit PE side and sending them in one Unix call), a big change.
+- Core masks: 0x7f for every thread and process (all 7 cores): "ready with no core" isn't affinity.
+- GTA IV again: DXVK's thread 66% of its samples in the dispatcher's page; the main thread 74% in two pages
+  of GTAIV.exe (+0x1d000-0x1e000: likely its wait for the render thread).
+- Diagnostics (v01.05): two columns, each row as tall as its longer description (Canvas::wrapped_lines),
+  14 px between rows, window 1320 wide; scrolling by rows as v01.04; clicks hit the cards as drawn.

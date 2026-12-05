@@ -102,6 +102,8 @@ public:
     void text_centered(int cx, int y, std::string_view utf8, int px, Color c, Weight weight = Weight::Regular);
     // Wrapped into lines of at most max_width; returns the y after the last line
     int text_wrapped(int x, int y, std::string_view utf8, int px, Color c, int max_width, int line_height, Weight weight = Weight::Regular);
+    // How many lines text_wrapped would draw
+    int wrapped_lines(std::string_view utf8, int px, int max_width, Weight weight = Weight::Regular);
 
     // The PlayStation button symbols, in their colours
     void cross_button(float cx, float cy, float r);
