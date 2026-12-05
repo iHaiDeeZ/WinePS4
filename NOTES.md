@@ -1458,3 +1458,7 @@ driver is built from the Wine tree's dlls/wineps4.drv, not wine-overlay/ (the ov
 scripts/apply-display-edits.py at setup only), and that directory has its own ps4_display.h. v01.11:
 vulkan.c and ps4_display.h copied into the Wine tree (committed there); the overlay keeps the same.
 Edit the Wine tree's wineps4.drv, then copy back to wine-overlay/.
+
+v01.11 (logs/v01.11): WORKS. "process 259's frames in shared memory (16260 KiB)"; GTA IV 48-52 flips/s
+(was ~42); the display client 67% -> 15% of a core, the desktop and wineserver 23% -> 9% of the 7 cores.
+Left: the desktop's drawing 31% (10.5 ms a frame: window -> scene -> screen, two more copies).
