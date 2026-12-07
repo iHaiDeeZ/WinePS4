@@ -65,6 +65,9 @@ MODULE_WOW64(opengl32)
 MODULE_WOW64(dwrite)
 #ifndef WINEPS4_LITE
 MODULE_WOW64(winevulkan)
+/* (games' videos: Media Foundation and DirectShow decode through winegstreamer, whose Unix half is
+ * FFmpeg here, dlls/winegstreamer/unix_ffmpeg.c; not in the lite image, which has no video decoders) */
+MODULE_WOW64(winegstreamer)
 #endif
 MODULE(winebus)
 
@@ -147,6 +150,7 @@ const struct ps4_unixlib ps4_unixlibs[] =
     { "dwrite.so", dwrite_symbols },
 #ifndef WINEPS4_LITE
     { "winevulkan.so", winevulkan_symbols },
+    { "winegstreamer.so", winegstreamer_symbols },
 #endif
     { "winebus.so", winebus_symbols },
     { "libfreetype.so.6", freetype_symbols },

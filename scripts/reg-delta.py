@@ -6,7 +6,7 @@ values (the whole section, as <after> has it), but those whose name starts with 
 the file: System\\ControlSet001 for the PC's devices, which the PC's Wine set up while it ran). Appended to a registry file, wineserver merges each into
 the key of that name (server/registry.c: load_key opens a key that is there, values are set over).
 WinePS4 adds Wine Mono's support package to the console's prefix this way (scripts/fetch-addons.sh,
-port/ps4_main.c add_mono_support): the keys its MSI writes, without running the MSI there."""
+port/ps4_main.c add_registry_keys): the keys its MSI writes, without running the MSI there."""
 import sys
 
 

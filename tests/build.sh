@@ -14,4 +14,9 @@ x86_64-w64-mingw32-gcc -O1 -Wall -municode -mwindows -s -o "$HERE/browser.exe" "
 x86_64-w64-mingw32-gcc -O1 -Wall -o "$HERE/https-test.exe" "$HERE/https-test.c" "$HERE/https-winhttp.c" -lwinhttp -lwininet -luser32
 "$HOME/wine-ps4-build/install/wine-wow64/bin/winegcc" -b i686-windows -mconsole -o "$HERE/https-test32.exe" \
     "$HERE/https-test.c" "$HERE/https-winhttp.c" -lwinhttp -lwininet -luser32
+# the video test (Media Foundation, DirectShow: winegstreamer on FFmpeg, v01.24), 64-bit and its 32-bit twin
+MEDIA_LIBS="-lmfplat -lmfreadwrite -lmfplay -lmfuuid -lstrmiids -lole32 -loleaut32 -luuid -lgdi32 -luser32"
+x86_64-w64-mingw32-gcc -O1 -Wall -o "$HERE/mediatest.exe" "$HERE/mediatest.c" $MEDIA_LIBS
+"$HOME/wine-ps4-build/install/wine-wow64/bin/winegcc" -b i686-windows -mconsole -o "$HERE/mediatest32.exe" \
+    "$HERE/mediatest.c" $MEDIA_LIBS
 ls -la "$HERE/hello.exe" "$HERE/hello32.exe" "$HERE/window.exe"

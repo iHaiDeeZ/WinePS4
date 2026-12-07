@@ -52,7 +52,7 @@ done
 # folders with machine.config and fake DLLs), as the console takes it: run once here on a copy of the PC's
 # prefix (scripts never run it on the console), the files it added (drive_c/) and the system.reg keys it added
 # or changed (system.reg, scripts/reg-delta.py), led by a key that names this version: the console appends
-# them to its prefix's system.reg when that key is missing (port/ps4_main.c add_mono_support).
+# them to its prefix's system.reg when that key is missing (port/ps4_main.c add_registry_keys).
 SUP="$DIR/mono-support-$MONO"
 PREFIX="$HOME/wine-ps4-build/prefix-wow64"
 WINE="$HOME/wine-ps4-build/install/wine-wow64/bin"

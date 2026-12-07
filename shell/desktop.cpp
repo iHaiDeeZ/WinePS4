@@ -1269,6 +1269,8 @@ const Toggle TOGGLES[] = {
     {"Server waits with kqueue","Wine's server (wineserver) is woken with only the descriptors that are ready (the kernel's kqueue), not by checking every open one each time; off: poll() over all of them, as before v01.20; applies when WinePS4 starts again", "WINEPS4_SERVER_KQUEUE", "", "0"},
     {"Folder change watching","A program that waits for changes in a folder (launchers, Java's watch service, editors) is told of them: the PS4 has no inotify, so watched folders are listed again every 25 ms to 2 s and compared; off: such a wait never ends, as before v01.20; applies when WinePS4 starts again", "WINEPS4_DIR_POLL", "", "0"},
     {"TLS log", "Each HTTPS connection a program makes through Windows' own TLS (WinHTTP, WinINet, Schannel) in wine.log: the program, the server, the protocol and cipher, or why it failed; applies to programs started after", "WINEPS4_TLS_LOG", "", "0"},
+    {"Video playback", "Games' videos and cutscenes (Media Foundation, DirectShow, Windows Media: MP4, WMV, AVI, MPEG) decoded with FFmpeg; off: no picture or sound in them, as before v01.24; applies to programs started after", "WINEPS4_MEDIA", "", "0"},
+    {"Video log", "Each video a program opens in wine.log: its streams and formats, the decoders it uses and the frames they gave, and why one failed; applies to programs started after", "WINEPS4_MEDIA_LOG", "1", ""},
 };
 
 // Settings > Diagnostics > Keyboard log: where the USB keyboard's presses went, a line a second
@@ -3366,7 +3368,7 @@ const Pin PINS[] = {
     {"Files", Icon::Folder, 0}, {"Terminal", Icon::Terminal, 1}, {"Settings", Icon::Settings, 2},
     {"Task Manager", Icon::Gauge, 9}, {"C: drive", Icon::Drive, 3}, {"Steam", Icon::Package, 8},
     {"Wine test", Icon::Program, 4}, {"32-bit test", Icon::Program, 6}, {"Window test", Icon::Program, 7},
-    {"Library", Icon::Pad, 11}, {"HTTPS test", Icon::Program, 12},
+    {"Library", Icon::Pad, 11}, {"HTTPS test", Icon::Program, 12}, {"Video test", Icon::Program, 13},
 };
 // the pins in rows of 6 (as Windows 11's), "Recent programs" below them
 constexpr int PINS_PER_ROW = 6, RECENT_TOP = 370;
@@ -3460,6 +3462,7 @@ void start_action(int action) {
     case 10: open_window(Kind::Files, RECYCLE_DIR); break;
     case 11: show_library(); break;
     case 12: run_program("/app0/wine/https-test.exe"); break;  // (and https-test32.exe from it)
+    case 13: run_program("/app0/wine/mediatest.exe"); break;   // (games' videos, v01.24; mediatest32.exe from it)
     }
 }
 
@@ -3850,7 +3853,8 @@ const char *const PAGE_TOGGLES[] = {"WINEPS4_HANG_DUMP", "WINEDEBUG", "WINEPS4_V
                                     "WINEPS4_VULKAN_LOG", "WINEPS4_AUDIO_LOG", "WINEPS4_CODE_PROFILE", "WINEPS4_SOUND_FIR",
                                     "WINEPS4_CRASH_TRACE", "WINEPS4_THREADS_RR", "WINEPS4_GPU_WAIT", "WINEPS4_FRAMES_SHM",
                                     "WINEPS4_FRAMES_DIRECT", "WINEPS4_FRAMES_ASYNC", "WINEPS4_FAST_SYNC_32", "WINEPS4_FAST_QPC",
-                                    "WINEPS4_FAST_YIELD", "WINEPS4_VK_BATCH", "WINEPS4_VK_BATCH_LOG", "WINEPS4_CALL_PROBE"};
+                                    "WINEPS4_FAST_YIELD", "WINEPS4_VK_BATCH", "WINEPS4_VK_BATCH_LOG", "WINEPS4_CALL_PROBE",
+                                    "WINEPS4_MEDIA", "WINEPS4_MEDIA_LOG"};
 // (Wine debug messages off for one game: the desktop's own WINEDEBUG, port/ps4_main.c, not none at all)
 const char *const QUIET_WINEDEBUG = "fixme-manipulation,fixme-dwmapi,fixme-appbar,fixme-media,fixme-bcrypt";
 struct PageChoice {

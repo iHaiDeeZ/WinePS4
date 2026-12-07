@@ -1776,3 +1776,70 @@ For games the user owns and installed through Steam on the console. The Library'
 - Built from a copy of v01.22 (f4e17e9, with v01.21's HTTPS and v01.22's Wine Mono and Gecko) plus this change only
   (WINEPS4_BUILD_DIR=$PSB/build/wineps4-v0123), and the PE DLLs v01.21 and v01.22 shipped with this ntdll.dll
   (WINEPS4_HOSTWINE=~/wineps4-v0123-hostwine): no other session's unfinished work is in it. Wine tree 3b314e3.
+
+## v01.24: games' videos and cutscenes: winegstreamer on FFmpeg (2026-12-08, untested on the console)
+
+Before: intro movies and cutscenes that play through Media Foundation (the source reader, MFPlay, IMFMediaEngine,
+the media session), DirectShow (quartz) or Windows Media (wmvcore) gave no picture and no sound. In Wine 11 all of
+them go through one module, winegstreamer, whose Unix side is GStreamer; it was left out of the build
+(DISABLED_SUBDIRS), so every decoder failed.
+- Which module: mfsrcsnk's byte stream handlers give MP4/ASF/AVI/... to winegstreamer's own handler
+  (CLSID_GStreamerByteStreamHandler) unless HKCU\Software\Wine\MediaFoundation\DisableGstByteStreamHandler is set;
+  quartz's splitter for every container is winegstreamer's decodebin parser filter; wmvcore's reader is winegstreamer's
+  wm_reader; the decoder MFTs and DMOs (H.264, AAC, WMA, WMV, MPEG audio/video, resampler, colour converter) are
+  winegstreamer's too. All of them use its Unix calls: wg_parser (demux and decode to the format the program asks for)
+  and wg_transform (one decoder fed by the program). winedmo (Wine's FFmpeg demuxer for Media Foundation, off by
+  default) would serve only MF's sources, so it isn't built: one FFmpeg Unix side, not two.
+- dlls/winegstreamer/unix_ffmpeg.c (Wine tree, new; Makefile.in builds it in place of unixlib.c and the wg_*.c
+  GStreamer files, which stay in the tree unbuilt): the same 37 Unix calls on FFmpeg 7.1.1. libavformat demuxes
+  through the PE side's read requests (wg_parser_get_next_read_offset/push_data), libavcodec decodes, swscale and
+  swresample convert to what was asked (BGRA/BGRx, BGR, RGB15/16, NV12, I420, YV12, YUY2, UYVY, AYUV, P010, ...;
+  bottom-up RGB flipped; float or integer PCM).
+  Seeking, stream enable/disable, durations, tags. wg_transform takes the program's samples: H.264 Annex B
+  (MFVideoFormat_H264) through av_parser in any chunk size, as h264parse took it; AVC1 with its avcC; AAC raw (with
+  its AudioSpecificConfig) or ADTS; WMA/WMV with their extradata; stream changes reported as MF_E_TRANSFORM_STREAM_CHANGE.
+  The muxer calls answer STATUS_NOT_IMPLEMENTED (no encoding). Both bitnesses (wow64 thunks as upstream's).
+- Only the full image links it (app/CMakeLists.txt wine_module_unixlib winegstreamer, port/ps4_unixlibs.c, outside
+  WINEPS4_LITE). The lite image (explorer, wineboot, Steam, launchers) has no winegstreamer and keeps the image-only
+  FFmpeg (scripts/build-ffmpeg-img.sh).
+- FFmpeg: scripts/build-ffmpeg-media.sh, ~/wineps4-build/ffmpeg-media, the desktop's picture decoders plus only the
+  video decoders games use: H.264, MPEG-1/2, MPEG-4 part 2, VC-1, WMV 1-3, Theora; AAC, MP1/2/3, WMA 1/2/Pro, Vorbis,
+  PCM; MP4/MOV, ASF, AVI, MPEG PS/TS, Ogg, Matroska/WebM, raw MP3/AAC/H.264, WAV; their parsers. From the RPCS3 port's
+  FFmpeg tree, never changed: a hard-linked copy (~/wineps4-build/ffmpeg-media-src) with scripts/ffmpeg-media.patch.
+- Memory (the patch): FFmpeg's libavutil tx linked the double and int32 transform lists and split-radix tables up to
+  2^21 points: 16 MiB of zero-filled data (bss), charged whole to the app's flexible pool in every program process.
+  Every decoder here uses float transforms of at most 8192 points, so the patch keeps only the float list, up to
+  131072 points (the C codelets, the x86 asm and its codelet limits, a clamp in ff_tx_init_tabs). The full image
+  against v01.23: code +3.2 MiB, data +56 KiB, bss +1.7 MiB (8.2 -> 9.9 MiB; it was +17.5 MiB without the patch:
+  VLC tables of MPEG-4/MSMPEG4/VC-1/IntraX8, mp3's table_4_3, the float transform tables are what's left). The lite
+  image is unchanged (+1 KiB). FFmpeg's buffers are allocated per video, only while one plays.
+- The classes: the PC's prefix never registered winegstreamer's own classes (wg_* CLSIDs, the byte stream handler,
+  the decodebin DirectShow filter, the media type byte patterns quartz matches files with); only Microsoft's stub
+  CLSIDs were there. scripts/make-media-reg.sh runs winegstreamer's DllRegisterServer (regsvr32, both bitnesses) on a
+  copy of the PC's prefix and keeps the delta (scripts/reg-delta.py; user.reg and userdef.reg unchanged): app/media/
+  system.reg, 77 keys led by [Software\Wine\WinePS4\Media\1]. The package has it in /app0/wine/media; port/ps4_main.c
+  add_registry_keys (add_mono_support, made general) appends it to the console prefix's system.reg once, when that
+  first key is missing (desktop status "adding the video decoders' registry keys (once)").
+- The DLL: once a prefix exists, Wine loads a builtin DLL only through its copy in system32/syswow64. The script also
+  copies winegstreamer.dll into the PC prefix's system32 and syswow64; package.sh lists them in system32-from-lib.txt
+  and the console copies them in on the first start of this version.
+- Settings > Diagnostics: "Video playback" (WINEPS4_MEDIA=0: off, every video fails as before; wine.log says
+  "wineps4: media: off" once per process) and "Video log" (WINEPS4_MEDIA_LOG=1: each file's streams and formats, the
+  decoders, the frames they gave, FFmpeg's own warnings, why something failed; "wineps4: media: ..." in wine.log).
+  Both are in the per-game settings page's list too.
+- Test: Start > "Video test" (tests/mediatest.c, /app0/wine/mediatest.exe, mediatest32.exe; videos in
+  /app0/tests/media, made by scripts/make-test-media.sh from a PS4 clip, never in git: test.mp4 H.264 1280x720 + AAC
+  8 s, test.wmv WMV2 640x360 + WMA2, test.h264 raw Annex B). First without a window, 64-bit then 32-bit: the MF source
+  reader on test.mp4 and test.wmv (RGB32 pictures and float sound: at least 200 pictures, the middle row not black, 5 s
+  of sound; the 30th picture of test.mp4 saved as C:\mediatest-frame.bmp), the H.264 decoder MFT fed test.h264 in
+  4 KiB pieces, a DirectShow graph on test.wmv (source, splitter, decoders, sample grabbers) run to EC_COMPLETE. Then on
+  screen: test.mp4 through MFPlay (Media Foundation's media session, the EVR, the audio renderer), test.wmv through
+  DirectShow's RenderFile (video renderer, DirectSound renderer). A message box lists every line (C:\mediatest.txt).
+- On the PC: an ASan harness of the Unix calls (MP4 and WMV parsed and decoded, a seek, the WMV/WMA and H.264/AAC
+  transforms, a stream change 1920x1080 -> 1280x720) has 0 failures, also against the patched FFmpeg; under PC Wine
+  with this winegstreamer.dll and a PC build of unix_ffmpeg.c, mediatest's window-less tests pass in both bitnesses
+  (241 pictures and 8.0 s of sound from each file, the MFT 241 pictures, DirectShow 241 pictures and 172 sound
+  buffers). The on-screen part (EVR on DXVK, sound through the PS4) only runs on the console.
+- Built from the main checkout (only this change uncommitted) on v01.23 (e6108ac); the PE DLLs are the shared install,
+  which differs from v01.23's copy only by winegstreamer.dll x2. The shared Wine build tree's Makefile no longer lists
+  dlls/winegstreamer in DISABLED_SUBDIRS.

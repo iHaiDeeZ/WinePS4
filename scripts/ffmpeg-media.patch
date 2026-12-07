@@ -1,0 +1,118 @@
+--- a/libavutil/tx.c
++++ b/libavutil/tx.c
+@@ -339,8 +339,6 @@
+ /* Array of all compiled codelet lists. Order is irrelevant. */
+ static const FFTXCodelet * const * const codelet_list[] = {
+     ff_tx_codelet_list_float_c,
+-    ff_tx_codelet_list_double_c,
+-    ff_tx_codelet_list_int32_c,
+     ff_tx_null_list,
+ #if HAVE_X86ASM
+     ff_tx_codelet_list_float_x86,
+--- a/libavutil/tx_template.c
++++ b/libavutil/tx_template.c
+@@ -45,10 +45,6 @@
+     SR_TABLE(32768)    \
+     SR_TABLE(65536)    \
+     SR_TABLE(131072)   \
+-    SR_TABLE(262144)   \
+-    SR_TABLE(524288)   \
+-    SR_TABLE(1048576)   \
+-    SR_TABLE(2097152)   \
+ 
+ #define SR_TABLE(len) \
+     TABLE_DEF(len, len/4 + 1);
+@@ -150,6 +146,8 @@
+     int factor_2 = ff_ctz(len);
+     if (factor_2) {
+         int idx = factor_2 - 3;
++        if (idx >= FF_ARRAY_ELEMS(sr_tabs_init_funcs)) /* WinePS4: tables end at 131072 */
++            idx = FF_ARRAY_ELEMS(sr_tabs_init_funcs) - 1;
+         for (int i = 0; i <= idx; i++)
+             ff_thread_once(&sr_tabs_init_once[i],
+                             sr_tabs_init_funcs[i]);
+@@ -724,10 +722,6 @@
+ DECL_SR_CODELET(32768,16384,8192)
+ DECL_SR_CODELET(65536,32768,16384)
+ DECL_SR_CODELET(131072,65536,32768)
+-DECL_SR_CODELET(262144,131072,65536)
+-DECL_SR_CODELET(524288,262144,131072)
+-DECL_SR_CODELET(1048576,524288,262144)
+-DECL_SR_CODELET(2097152,1048576,524288)
+ 
+ static av_cold int TX_NAME(ff_tx_fft_init)(AVTXContext *s,
+                                            const FFTXCodelet *cd,
+@@ -2160,10 +2154,6 @@
+     &TX_NAME(ff_tx_fft32768_ns_def),
+     &TX_NAME(ff_tx_fft65536_ns_def),
+     &TX_NAME(ff_tx_fft131072_ns_def),
+-    &TX_NAME(ff_tx_fft262144_ns_def),
+-    &TX_NAME(ff_tx_fft524288_ns_def),
+-    &TX_NAME(ff_tx_fft1048576_ns_def),
+-    &TX_NAME(ff_tx_fft2097152_ns_def),
+ 
+     /* Prime factor codelets */
+     &TX_NAME(ff_tx_fft3_ns_def),
+--- a/libavutil/x86/tx_float.asm
++++ b/libavutil/x86/tx_float.asm
+@@ -46,7 +46,7 @@
+ %endif
+ 
+ %assign i 16
+-%rep 18
++%rep 14 ; WinePS4: 16..131072 (was 18, to 2097152)
+ cextern tab_ %+ i %+ _float ; ff_tab_i_float...
+ %assign i (i << 1)
+ %endrep
+@@ -1385,11 +1385,7 @@
+ FFT_SPLIT_RADIX_DEF 16384, .32768pt
+ FFT_SPLIT_RADIX_DEF 32768, .65536pt
+ FFT_SPLIT_RADIX_DEF 65536, .131072pt
+-FFT_SPLIT_RADIX_DEF 131072, .262144pt
+-FFT_SPLIT_RADIX_DEF 262144, .524288pt
+-FFT_SPLIT_RADIX_DEF 524288, .1048576pt
+-FFT_SPLIT_RADIX_DEF 1048576, .2097152pt
+-FFT_SPLIT_RADIX_DEF 2097152
++FFT_SPLIT_RADIX_DEF 131072
+ 
+ ;===============================================================================
+ ; Final synthesis + deinterleaving code
+--- a/libavutil/x86/tx_float_init.c
++++ b/libavutil/x86/tx_float_init.c
+@@ -271,15 +271,15 @@
+            AV_TX_INPLACE | FF_TX_PRESHUFFLE | FF_TX_ASM_CALL, AV_CPU_FLAG_AVXSLOW),
+     TX_DEF(fft32_ns, FFT, 32, 32, 2, 0, 352, b8_i2, fma3, FMA3, AV_TX_INPLACE | FF_TX_PRESHUFFLE,
+            AV_CPU_FLAG_AVXSLOW),
+-    TX_DEF(fft_sr,    FFT, 64, 2097152, 2, 0, 256, b8_i2, avx, AVX,  0, AV_CPU_FLAG_AVXSLOW),
+-    TX_DEF(fft_sr_asm, FFT, 64, 2097152, 2, 0, 320, b8_i2, avx, AVX,
++    TX_DEF(fft_sr,    FFT, 64, 131072, 2, 0, 256, b8_i2, avx, AVX,  0, AV_CPU_FLAG_AVXSLOW),
++    TX_DEF(fft_sr_asm, FFT, 64, 131072, 2, 0, 320, b8_i2, avx, AVX,
+            AV_TX_INPLACE | FF_TX_PRESHUFFLE | FF_TX_ASM_CALL, AV_CPU_FLAG_AVXSLOW),
+-    TX_DEF(fft_sr_ns, FFT, 64, 2097152, 2, 0, 320, b8_i2, avx, AVX,  AV_TX_INPLACE | FF_TX_PRESHUFFLE,
++    TX_DEF(fft_sr_ns, FFT, 64, 131072, 2, 0, 320, b8_i2, avx, AVX,  AV_TX_INPLACE | FF_TX_PRESHUFFLE,
+            AV_CPU_FLAG_AVXSLOW),
+-    TX_DEF(fft_sr,    FFT, 64, 2097152, 2, 0, 288, b8_i2, fma3,  FMA3,  0, AV_CPU_FLAG_AVXSLOW),
+-    TX_DEF(fft_sr_asm, FFT, 64, 2097152, 2, 0, 352, b8_i2, fma3,  FMA3,
++    TX_DEF(fft_sr,    FFT, 64, 131072, 2, 0, 288, b8_i2, fma3,  FMA3,  0, AV_CPU_FLAG_AVXSLOW),
++    TX_DEF(fft_sr_asm, FFT, 64, 131072, 2, 0, 352, b8_i2, fma3,  FMA3,
+            AV_TX_INPLACE | FF_TX_PRESHUFFLE | FF_TX_ASM_CALL, AV_CPU_FLAG_AVXSLOW),
+-    TX_DEF(fft_sr_ns, FFT, 64, 2097152, 2, 0, 352, b8_i2, fma3,  FMA3,  AV_TX_INPLACE | FF_TX_PRESHUFFLE,
++    TX_DEF(fft_sr_ns, FFT, 64, 131072, 2, 0, 352, b8_i2, fma3,  FMA3,  AV_TX_INPLACE | FF_TX_PRESHUFFLE,
+            AV_CPU_FLAG_AVXSLOW),
+ 
+ #if HAVE_AVX2_EXTERNAL
+@@ -288,11 +288,11 @@
+     TX_DEF(fft15_ns, FFT, 15, 15, 15, 0, 384, factor_init, avx2, AVX2,
+            AV_TX_INPLACE | FF_TX_PRESHUFFLE, AV_CPU_FLAG_AVXSLOW),
+ 
+-    TX_DEF(fft_sr,    FFT, 64, 2097152, 2, 0, 320, b8_i2, avx2, AVX2, 0,
++    TX_DEF(fft_sr,    FFT, 64, 131072, 2, 0, 320, b8_i2, avx2, AVX2, 0,
+            AV_CPU_FLAG_AVXSLOW | AV_CPU_FLAG_SLOW_GATHER),
+-    TX_DEF(fft_sr_asm, FFT, 64, 2097152, 2, 0, 384, b8_i2, avx2, AVX2,
++    TX_DEF(fft_sr_asm, FFT, 64, 131072, 2, 0, 384, b8_i2, avx2, AVX2,
+            AV_TX_INPLACE | FF_TX_PRESHUFFLE | FF_TX_ASM_CALL, AV_CPU_FLAG_AVXSLOW | AV_CPU_FLAG_SLOW_GATHER),
+-    TX_DEF(fft_sr_ns, FFT, 64, 2097152, 2, 0, 384, b8_i2, avx2, AVX2, AV_TX_INPLACE | FF_TX_PRESHUFFLE,
++    TX_DEF(fft_sr_ns, FFT, 64, 131072, 2, 0, 384, b8_i2, avx2, AVX2, AV_TX_INPLACE | FF_TX_PRESHUFFLE,
+            AV_CPU_FLAG_AVXSLOW | AV_CPU_FLAG_SLOW_GATHER),
+ 
+     TX_DEF(fft_pfa_15xM, FFT, 60, TX_LEN_UNLIMITED, 15, 2, 320, fft_pfa_init, avx2, AVX2,

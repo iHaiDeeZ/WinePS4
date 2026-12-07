@@ -170,14 +170,24 @@ wine_module_unixlib(winevulkan winevulkan SOURCES vulkan.c vulkan_thunks.c)
 # desktop over a socket: dlls/winebus.sys/bus_ps4.c in SDL's place; udev and IOHID build as stubs)
 wine_module_unixlib(winebus winebus.sys SOURCES bus_ps4.c bus_sdl.c bus_udev.c bus_iohid.c hid.c unixlib.c
     INCLUDES ${PORT}/include)
-set(MODULE_UNIXLIBS ws2_32 nsiproxy dnsapi bcrypt mountmgr crypt32 secur32 opengl32 dwrite winevulkan winebus)
+# FFmpeg, WinePS4's own builds (see NOTES.md): ffmpeg-media (scripts/build-ffmpeg-media.sh) for games'
+# videos and the desktop's pictures in the whole image; ffmpeg-img (image decoders only, same FFmpeg
+# 7.1.1 and headers) for the lite one, which plays no videos
+set(WINEPS4_FFMPEG $ENV{HOME}/wineps4-build/ffmpeg-media)
+set(WINEPS4_FFMPEG_IMG $ENV{HOME}/wineps4-build/ffmpeg-img)
+# (winegstreamer: games' videos, Media Foundation's and DirectShow's parsers and decoders (MP4, ASF/WMV,
+# AVI, MPEG; H.264, WMV, MPEG-1/2/4, VC-1, AAC, MP3, WMA) on FFmpeg in GStreamer's place:
+# dlls/winegstreamer/unix_ffmpeg.c, the whole image only)
+wine_module_unixlib(winegstreamer winegstreamer SOURCES unix_ffmpeg.c DEFS HAVE_FFMPEG=1
+    INCLUDES ${WINEPS4_FFMPEG}/include)
+set(MODULE_UNIXLIBS ws2_32 nsiproxy dnsapi bcrypt mountmgr crypt32 secur32 opengl32 dwrite winevulkan winegstreamer winebus)
 set(MODULE_UNIXLIB_OBJECTS)
 set(MODULE_UNIXLIB_TARGETS)
-set(MODULE_UNIXLIB_OBJECTS_LITE)  # (all but winevulkan)
+set(MODULE_UNIXLIB_OBJECTS_LITE)  # (all but winevulkan and winegstreamer)
 foreach(m ${MODULE_UNIXLIBS})
     list(APPEND MODULE_UNIXLIB_OBJECTS ${${m}_ONE})
     list(APPEND MODULE_UNIXLIB_TARGETS ${m}_one)
-    if (NOT m STREQUAL winevulkan)
+    if (NOT m STREQUAL winevulkan AND NOT m STREQUAL winegstreamer)
         list(APPEND MODULE_UNIXLIB_OBJECTS_LITE ${${m}_ONE})
     endif ()
 endforeach()
@@ -187,9 +197,7 @@ endforeach()
 set(SHELL_DIR ${CMAKE_CURRENT_LIST_DIR}/../shell)
 add_library(wine_shell OBJECT ${SHELL_DIR}/desktop.cpp ${SHELL_DIR}/library.cpp ${SHELL_DIR}/gameprofile.cpp ${SHELL_DIR}/nosteam.cpp ${SHELL_DIR}/screen.cpp ${SHELL_DIR}/input.cpp ${SHELL_DIR}/keyboard.cpp ${SHELL_DIR}/fileops.cpp ${SHELL_DIR}/picture.cpp ${SHELL_DIR}/winwindows.cpp
     ${SHELL_DIR}/exeicon.cpp ${SHELL_DIR}/hwkeyboard.cpp ${SHELL_DIR}/usbmouse.cpp ${SHELL_DIR}/gamepad.cpp ${SHELL_DIR}/ps4_canvas.cpp ${SHELL_DIR}/stb_impl.c)
-# FFmpeg for the pictures stb can't read (WebP, HEIC, TIFF, ...): WinePS4's own build, image
-# decoders only (see NOTES.md)
-set(WINEPS4_FFMPEG $ENV{HOME}/wineps4-build/ffmpeg-img)
+# FFmpeg for the pictures stb can't read (WebP, HEIC, TIFF, ...), WINEPS4_FFMPEG above
 target_include_directories(wine_shell BEFORE PRIVATE ${SHELL_DIR} ${SHELL_DIR}/compat ${SHELL_DIR}/third_party ${WINEPS4_FFMPEG}/include ${PS4_SYSROOT}/include)
 target_compile_definitions(wine_shell PRIVATE WINEPS4_VERSION="${WINEPS4_VERSION}" FMT_HEADER_ONLY)
 target_compile_options(wine_shell PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-std=c++20> -O2)
@@ -205,7 +213,7 @@ target_compile_definitions(wineps4 PRIVATE WINEPS4_VERSION="${WINEPS4_VERSION}" 
 target_compile_options(wineps4 PRIVATE -U__FreeBSD__)
 target_link_libraries(wineps4 PRIVATE SceVideoOut ScePad SceUserService SceMouse SceKeyboard SceIme SceImeDialog SceCommonDialog SceNetCtl SceAudioOut)
 target_link_libraries(wineps4 PRIVATE ${WINEPS4_FFMPEG}/lib/libavformat.a ${WINEPS4_FFMPEG}/lib/libavcodec.a
-    ${WINEPS4_FFMPEG}/lib/libswscale.a ${WINEPS4_FFMPEG}/lib/libavutil.a)
+    ${WINEPS4_FFMPEG}/lib/libswscale.a ${WINEPS4_FFMPEG}/lib/libswresample.a ${WINEPS4_FFMPEG}/lib/libavutil.a)
 ps4_kit_app(wineps4)
 # RADV (Mesa's Vulkan driver on GNM) and ps4-kit's window system, in its window mode for programs' windows
 # (wineps4.drv's vulkan.c), and OpenGL (v00.74): Mesa's EGL (surfaceless) and desktop GL on Zink on that RADV, for
@@ -247,6 +255,6 @@ target_link_libraries(wineps4lite PRIVATE ${WINEPS4_FREETYPE}/lib/libfreetype.a 
 target_compile_definitions(wineps4lite PRIVATE WINEPS4_VERSION="${WINEPS4_VERSION}" WINE_APP_DIR="${WINE_APP_DIR}" WINEPS4_LITE)
 target_compile_options(wineps4lite PRIVATE -U__FreeBSD__)
 target_link_libraries(wineps4lite PRIVATE SceVideoOut ScePad SceUserService SceMouse SceKeyboard SceIme SceImeDialog SceCommonDialog SceNetCtl SceAudioOut SceSystemService)
-target_link_libraries(wineps4lite PRIVATE ${WINEPS4_FFMPEG}/lib/libavformat.a ${WINEPS4_FFMPEG}/lib/libavcodec.a
-    ${WINEPS4_FFMPEG}/lib/libswscale.a ${WINEPS4_FFMPEG}/lib/libavutil.a)
+target_link_libraries(wineps4lite PRIVATE ${WINEPS4_FFMPEG_IMG}/lib/libavformat.a ${WINEPS4_FFMPEG_IMG}/lib/libavcodec.a
+    ${WINEPS4_FFMPEG_IMG}/lib/libswscale.a ${WINEPS4_FFMPEG_IMG}/lib/libavutil.a)
 ps4_kit_app(wineps4lite)
