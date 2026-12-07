@@ -41,6 +41,7 @@
 #include "usbmouse.h"
 #include "input.h"
 #include "keyboard.h"
+#include "library.h"
 #include "picture.h"
 #include "ps4_canvas.h"
 #include "screen.h"
@@ -108,6 +109,34 @@ struct GameMode {
 // each side (100: all of it; the PS4's own Display Area setting when display_area_auto)
 bool display_area_auto = true;
 int display_area = 100;
+
+// The Library (v01.19): the games and programs as a grid of covers over the whole screen (below, with
+// the desktop's icons)
+struct LibraryView {
+    bool shown = false;
+    bool start = false;               // Settings > System > Start screen: the Library
+    std::vector<LibraryItem> items;
+    int sel = 0;                      // the chosen tile
+    int header = -1;                  // a button of the top row chosen instead (-1: a tile)
+    int header_last = -1;             // the button Up comes to
+    int top_row = 0;                  // the first row shown
+    bool pointer = false;             // a mouse or the touch pad moved last: the pointer shows, hovering chooses
+    float scroll = 0;                 // the right stick's and the wheel's, not yet a row
+    bool steam = false;               // Steam is installed (its button)
+    int hidden = 0;                   // items the user removed
+    bool adding = false;              // Add a program: Files, opened from the Library (back to it once one is added)
+    int add_window = 0;               // that Files window
+    // a program started from it: the Library steps aside when a window comes, and comes back when the
+    // game's windows have all closed (the launchers', Steam's, may stay)
+    bool following = false;
+    std::set<uint64_t> before;        // the programs' windows when it started
+    std::map<uint64_t, int> seen;     // windows since: 0 not known yet, 1 a launcher's, 2 the game's
+    uint64_t newest = 0;
+    double launched = 0, gone = 0, returned = 0;
+    std::string last_launch;          // (Cross twice, a double click: started once)
+    double last_launch_at = -100;
+};
+LibraryView lib;
 
 void apply_theme(bool light) {
     light_theme = light;
@@ -386,6 +415,7 @@ void save_desktop() {
         std::fprintf(f, "controller_declined=%s\n", join(pad_declined).c_str());
         std::fprintf(f, "controller_given=%s\n", join(pad_given).c_str());
         std::fprintf(f, "display_area=%s\n", display_area_auto ? "auto" : std::to_string(display_area).c_str());
+        std::fprintf(f, "start=%s\n", lib.start ? "library" : "desktop");
         std::fclose(f);
     }
 }
@@ -459,6 +489,8 @@ void load_desktop() {
                         names.insert(name);
                     at = bar == std::string::npos ? rest.size() : bar + 1;
                 }
+            } else if (l == "start=library") {
+                lib.start = true;
             } else if (l.rfind("display_area=", 0) == 0) {
                 display_area_auto = l == "display_area=auto";
                 if (!display_area_auto)
@@ -1388,7 +1420,7 @@ std::string text_clipboard;
 
 // What the keyboard's text is for (Wine: typed into the program window with the focus; Address and
 // Search: a Files window's bars; NoteText: typed into Notepad; HexGoto, HexBytes: the hex editor's)
-enum class TextFor { None, Rename, Color, Wine, Address, Search, NoteText, NoteFind, HexGoto, HexBytes };
+enum class TextFor { None, Rename, Color, Wine, Address, Search, NoteText, NoteFind, HexGoto, HexBytes, LibraryName };
 struct TextRequest {
     TextFor what = TextFor::None;
     std::string path;  // the entry to rename
@@ -1460,6 +1492,12 @@ struct Toast {
     double until = 0;
 };
 Toast toast;
+
+void show_library(bool user = true, const std::string &select = std::string());
+void hide_library(bool user = true);
+void library_menu(const std::string &target, std::vector<MenuItem> &items);
+void library_menu_action(const std::string &action, const std::string &target);
+void library_add_file(const std::string &path);
 
 // what the pointer is over, as a key: hover changes redraw, clicks compare it for double clicks
 std::string hover;
@@ -2219,6 +2257,7 @@ void run_program(const std::string &path) {
         if (r != path && out.size() < 8)
             out.push_back(r);
     write_lines(RECENT_FILE, out);
+    library_played(path);  // (one in the Library goes first in it)
     if (!ps4_wine_ready()) {
         // (Windows starts with the app: a few seconds): it starts when that's done
         std::lock_guard lock(launch_lock);
@@ -2239,24 +2278,18 @@ void run_program(const std::string &path) {
 // An Internet shortcut opened. A steam: address goes to Steam's own program, which hands it to the
 // Steam that runs (or starts Steam and then the game), as Windows' handler for steam: does
 // (HKCR\steam\Shell\Open\Command); any other to start.exe, which asks Windows' handler for it.
-void open_url_shortcut(const std::string &path) {
-    const UrlShortcut u = read_url_shortcut(path);
-    std::string label = base_name(path);
-    label = label.substr(0, label.size() - 4);
-    if (u.url.empty()) {
-        show_message(label, "This shortcut names no address.");
-        return;
-    }
+// (v01.19: also the Library's Steam games, steam://rungameid/<appid> as their desktop shortcuts have it)
+void open_url(const std::string &label, const std::string &url) {
     std::vector<std::string> args;
-    if (lower(u.url).rfind("steam:", 0) == 0) {
+    if (lower(url).rfind("steam:", 0) == 0) {
         const std::string steam = existing_path(std::string(C_DRIVE) + "/Program Files (x86)/Steam/steam.exe");
         if (!is_file(steam)) {
             show_message(label, "Steam is not installed (C:\\Program Files (x86)\\Steam\\steam.exe).");
             return;
         }
-        args = {steam, u.url};
+        args = {steam, url};
     } else {
-        args = {"C:\\windows\\system32\\start.exe", u.url};
+        args = {"C:\\windows\\system32\\start.exe", url};
     }
     if (!ps4_wine_ready()) {
         std::lock_guard lock(launch_lock);
@@ -2270,6 +2303,17 @@ void open_url_shortcut(const std::string &path) {
         return;
     }
     toast = Toast{"Starting " + label, now_seconds() + 3};
+}
+
+void open_url_shortcut(const std::string &path) {
+    const UrlShortcut u = read_url_shortcut(path);
+    std::string label = base_name(path);
+    label = label.substr(0, label.size() - 4);
+    if (u.url.empty()) {
+        show_message(label, "This shortcut names no address.");
+        return;
+    }
+    open_url(label, u.url);
 }
 
 // --- Files: the selection --------------------------------------------------------------------------
@@ -2879,6 +2923,11 @@ void open_file(const Entry &e) {
 void files_command(Window &w, const std::string &cmd, int row = -1) {
     const bool place = w.path.empty();
     const Entry *e = row >= 0 && row < static_cast<int>(w.entries.size()) ? &w.entries[row] : nullptr;
+    if (cmd == "lib-add") {
+        if (e)
+            library_add_file(e->path);
+        return;
+    }
     if (cmd == "open" || cmd == "open-new" || cmd == "notepad" || cmd == "hex" || cmd == "wallpaper" || cmd == "shortcut") {
         if (!e && w.cursor >= 0 && w.cursor < static_cast<int>(w.entries.size()))
             e = &w.entries[w.cursor];
@@ -2985,6 +3034,8 @@ void open_menu(const std::string &target, float px, float py) {
         if (!e.dir)
             items.push_back({"Edit in Notepad", "dfile-notepad"});
         items.push_back({"Open file location", "dfile-location"});
+        if (!e.dir && library_accepts(e.path))
+            items.push_back({"Add to Library", "dfile-library"});
         sep();
         items.push_back({"Cut", "dfile-cut"});
         items.push_back({"Copy", "dfile-copy"});
@@ -3027,6 +3078,8 @@ void open_menu(const std::string &target, float px, float py) {
         sep();
         items.push_back({"End task", "wtask-end"});
         items.push_back({"Task Manager", "taskmgr"});
+    } else if (target.rfind("lib", 0) == 0) {  // the Library's
+        library_menu(target, items);
     } else if (target == "taskbar") {
         items.push_back({"Task Manager", "taskmgr"});
         items.push_back({"Settings", "settings"});
@@ -3077,6 +3130,8 @@ void open_menu(const std::string &target, float px, float py) {
                         items.push_back({"Set as desktop background", "wallpaper"});
                     if (folder_of(e.path) != user_folder("Desktop"))
                         items.push_back({"Create shortcut on the desktop", "shortcut"});
+                    if (!e.dir && library_accepts(e.path))
+                        items.push_back({"Add to Library", "lib-add"});
                 }
                 if (!place) {
                     sep();
@@ -3193,8 +3248,11 @@ void menu_action(const std::string &action) {
             delete_paths({e.path}, false);
         } else if (action == "dfile-properties") {
             show_properties({e.path}, nullptr);
+        } else if (action == "dfile-library") {
+            library_add_file(e.path);
         }
     }
+    else if (action.rfind("libm-", 0) == 0) library_menu_action(action, target);
     else if (action == "restart") { ps4_end_programs(); sceSystemServiceLoadExec("/app0/eboot.bin", nullptr); }
     else if (action == "exit") { ps4_boot_trace("shell: exit to the PS4 menu"); ps4_end_programs(); usbmouse_stop(); exit(0); }
     else if (action == "icon-open") open_desktop_icon(number_after(target, "icon:"));
@@ -3284,6 +3342,7 @@ const Pin PINS[] = {
     {"Files", Icon::Folder, 0}, {"Terminal", Icon::Terminal, 1}, {"Settings", Icon::Settings, 2},
     {"Task Manager", Icon::Gauge, 9}, {"C: drive", Icon::Drive, 3}, {"Steam", Icon::Package, 8},
     {"Wine test", Icon::Program, 4}, {"32-bit test", Icon::Program, 6}, {"Window test", Icon::Program, 7},
+    {"Library", Icon::Pad, 11},
 };
 // the pins in rows of 6 (as Windows 11's), "Recent programs" below them
 constexpr int PINS_PER_ROW = 6, RECENT_TOP = 370;
@@ -3312,7 +3371,7 @@ struct DesktopIcon {
     int action;
 };
 const DesktopIcon DESKTOP_ICONS[] = {{"This PS4", Icon::Computer, 5}, {"Recycle Bin", Icon::Trash, 10}, {"C: drive", Icon::Drive, 3},
-                                     {"Terminal", Icon::Terminal, 1}};
+                                     {"Terminal", Icon::Terminal, 1}, {"Library", Icon::Pad, 11}};
 // the desktop's icons down columns: its own first, then the Desktop folder's files (as Windows')
 Rect desktop_slot(int i) {
     const int per_column = std::max(1, (H - TASKBAR_H - 16) / 116);
@@ -3342,6 +3401,7 @@ std::string desktop_icon_folder(int i) {
     switch (DESKTOP_ICONS[i].action) {
     case 10: return RECYCLE_DIR;
     case 3: return C_DRIVE;
+    case 11: return {};
     default: return user_folder("Desktop");
     }
 }
@@ -3374,12 +3434,590 @@ void start_action(int action) {
     case 8: start_steam(); break;
     case 9: open_window(Kind::TaskManager); break;
     case 10: open_window(Kind::Files, RECYCLE_DIR); break;
+    case 11: show_library(); break;
     }
 }
 
 void open_desktop_icon(int i) {
     if (i >= 0 && i < static_cast<int>(std::size(DESKTOP_ICONS)))
         start_action(DESKTOP_ICONS[i].action);
+}
+
+Rect menu_item_rect(int i);  // (with the dialogs, below)
+
+// --- the Library (v01.19) ----------------------------------------------------------------------------
+// The games and programs as a grid of covers over the whole screen, made for the controller: an option
+// next to the desktop (Settings > System > Start screen; Start > Library, the desktop's Library icon).
+// Its list and covers come from library.cpp. The D-pad or the left stick choose a tile, Cross starts it
+// as Files and Start do (run_program; a Steam game through steam.exe steam://rungameid/<appid>, as its
+// desktop shortcut does), Triangle, OPTIONS or Square its menu, Circle the desktop. It is drawn only
+// when something in it changes; the programs' windows under it aren't drawn meanwhile.
+
+// launchers that read controllers for themselves (Steam Input): the pointer stays theirs unless given;
+// the Library doesn't wait for their windows to close
+const char *const PAD_LAUNCHERS[] = {"steam.exe", "steamwebhelper.exe", "epicgameslauncher.exe", "galaxyclient.exe",
+                                     "eadesktop.exe", "upc.exe", "battle.net.exe", "explorer.exe", "ubisoftconnect.exe"};
+
+constexpr int LIB_COLS = 6, LIB_TILE_W = 220, LIB_TILE_H = 330, LIB_GAP = 44, LIB_ROW_H = LIB_TILE_H + 78, LIB_TOP = 178,
+              LIB_HINTS_H = 64, LIB_ROWS_SHOWN = 2;
+constexpr int LIB_LEFT = (W - (LIB_COLS * LIB_TILE_W + (LIB_COLS - 1) * LIB_GAP)) / 2;
+const Color LIB_TEXT = rgb(0xffffff), LIB_TEXT2 = rgb(0xb4bccb), LIB_TEXT3 = rgb(0x7a8394), LIB_BOTTOM = rgb(0x06080c),
+            LIB_ACCENT = rgb(0x4cc2ff);
+
+std::string resolve_windows_path(const std::string &path) { return existing_path(console_path(path)); }
+
+struct LibButton {
+    const char *label, *action;
+    Icon icon;
+    int width;
+};
+std::vector<LibButton> library_buttons() {
+    std::vector<LibButton> list;
+    if (lib.steam)
+        list.push_back({"Steam", "steam", Icon::Package, 150});
+    list.push_back({"Add a program", "add", Icon::Plus, 236});
+    list.push_back({"Desktop", "desktop", Icon::Desktop, 170});
+    return list;
+}
+// the top row's buttons, from the right edge of the grid leftwards
+Rect library_button_rect(int j) {
+    const std::vector<LibButton> b = library_buttons();
+    int x = W - LIB_LEFT;
+    for (int k = static_cast<int>(b.size()) - 1; k >= j; k--)
+        x -= b[k].width + (k == j ? 0 : 14);
+    return Rect{x, 66, b[j].width, 50};
+}
+int library_add_button() {
+    const std::vector<LibButton> b = library_buttons();
+    for (int j = 0; j < static_cast<int>(b.size()); j++)
+        if (std::strcmp(b[j].action, "add") == 0)
+            return j;
+    return 0;
+}
+
+int library_rows() { return (static_cast<int>(lib.items.size()) + LIB_COLS - 1) / LIB_COLS; }
+Rect library_tile_rect(int i) {
+    const int row = i / LIB_COLS - lib.top_row, col = i % LIB_COLS;
+    return Rect{LIB_LEFT + col * (LIB_TILE_W + LIB_GAP), LIB_TOP + row * LIB_ROW_H, LIB_TILE_W, LIB_TILE_H};
+}
+bool library_tile_shown(int i) {
+    const Rect r = library_tile_rect(i);
+    return r.y + r.h > LIB_TOP - 20 && r.y < H - LIB_HINTS_H;
+}
+
+void library_keep_in_view() {
+    const int n = static_cast<int>(lib.items.size());
+    lib.sel = n ? std::clamp(lib.sel, 0, n - 1) : 0;
+    if (!n && lib.header < 0)
+        lib.header = library_add_button();
+    const int row = lib.sel / LIB_COLS;
+    if (row < lib.top_row)
+        lib.top_row = row;
+    if (row >= lib.top_row + LIB_ROWS_SHOWN)
+        lib.top_row = row - LIB_ROWS_SHOWN + 1;
+    lib.top_row = std::clamp(lib.top_row, 0, std::max(0, library_rows() - 1));
+    lib.header = std::min(lib.header, static_cast<int>(library_buttons().size()) - 1);
+}
+
+// The list read again (Steam's manifests, recent.txt, library.txt), the chosen tile kept (or select's)
+void library_refresh(const std::string &select = std::string()) {
+    const std::string was = !select.empty() ? select
+                          : lib.sel < static_cast<int>(lib.items.size()) ? lib.items[lib.sel].key : std::string();
+    lib.items = library_scan(resolve_windows_path);
+    library_covers_trim(lib.items);
+    lib.steam = is_file(resolve_windows_path("C:\\Program Files (x86)\\Steam\\steam.exe"));
+    lib.hidden = library_hidden_count();
+    lib.sel = 0;
+    for (size_t i = 0; i < lib.items.size(); i++)
+        if (lib.items[i].key == was)
+            lib.sel = static_cast<int>(i);
+    if (!select.empty())
+        lib.header = -1;
+    library_keep_in_view();
+}
+
+void show_library(bool user, const std::string &select) {
+    if (user)
+        lib.following = false;
+    library_refresh(select);
+    lib.shown = true;
+    lib.pointer = false;
+    lib.scroll = 0;
+    popup = Popup::None;
+    menu.open = false;
+}
+
+void hide_library(bool user) {
+    lib.shown = false;
+    if (user)
+        lib.following = false;
+}
+
+// A program from the Library: Files' and Start's way (run_program), a Steam game as its desktop shortcut
+// (steam.exe steam://rungameid/<appid>: Steam starts it, or itself and then it). The Library stays until
+// a window comes (library_follow).
+void library_launch(int i) {
+    if (i < 0 || i >= static_cast<int>(lib.items.size()))
+        return;
+    const LibraryItem it = lib.items[i];
+    const double t = now_seconds();
+    if (it.key == lib.last_launch && t - lib.last_launch_at < 3)
+        return;  // (pressed twice)
+    lib.last_launch = it.key, lib.last_launch_at = t;
+    lib.following = true;
+    lib.before.clear();
+    for (const WinTask &k : program_tasks)
+        lib.before.insert(k.hwnd);
+    lib.seen.clear();
+    lib.newest = 0;
+    lib.launched = t, lib.gone = 0, lib.returned = 0;
+    if (!it.appid.empty()) {
+        open_url(it.title, "steam://rungameid/" + it.appid);
+        library_played(it.key);
+        return;
+    }
+    const std::string l = lower(it.path);
+    const bool console = ends_with(l, ".bat") || ends_with(l, ".cmd") || (ends_with(l, ".exe") && exe_is_console(it.path));
+    run_program(it.path);
+    if (console)
+        hide_library();  // (its output is in Terminal, a window of the desktop's)
+}
+
+// Each frame while it follows a program it started: a window of the programs' that wasn't there
+// (the game's, Steam's) and the Library steps aside; once every window of the game's is gone for 4 s
+// (a game's launcher handing over takes a moment) it's back. Steam's own windows don't count, nor do
+// windows that were open before. Done after 3 minutes with no window, or 30 s after it came back.
+bool library_follow(double t) {
+    if (!lib.following)
+        return false;
+    bool changed = false;
+    std::set<uint64_t> now;
+    for (const WinTask &k : program_tasks) {
+        now.insert(k.hwnd);
+        if (lib.before.count(k.hwnd) || lib.seen.count(k.hwnd))
+            continue;
+        lib.seen[k.hwnd] = 0;
+        lib.newest = k.hwnd;
+        lib.gone = 0;
+        if (lib.shown) {
+            lib.shown = false;  // (the program's window in front)
+            changed = true;
+        }
+    }
+    bool game_seen = false, game_alive = false;
+    for (auto &[hwnd, kind] : lib.seen) {
+        const bool alive = now.count(hwnd) > 0;
+        if (alive && kind == 0) {
+            const int pid = winwin_pid(hwnd);
+            for (const ProcessView &v : process_views)
+                if (v.pid == pid && !v.name.empty()) {
+                    const std::string name = lower(v.name);
+                    kind = std::any_of(std::begin(PAD_LAUNCHERS), std::end(PAD_LAUNCHERS), [&](const char *n) { return name == n; }) ? 1 : 2;
+                }
+        }
+        game_seen |= kind == 2;
+        game_alive |= alive && kind != 1;  // (one not known yet counts as the game's)
+    }
+    if (game_seen && !game_alive) {
+        if (lib.gone == 0)
+            lib.gone = t;
+        else if (t - lib.gone > 4 && !lib.shown) {
+            show_library(false);
+            lib.returned = t;
+            changed = true;
+        }
+    } else {
+        lib.gone = 0;
+    }
+    if ((lib.seen.empty() && t - lib.launched > 180) || (lib.shown && lib.returned > 0 && t - lib.returned > 30))
+        lib.following = false;
+    return changed;
+}
+
+// Add a program: Files at C:, and back to the Library once one is added (Add to Library on it)
+void library_start_add() {
+    lib.adding = true;
+    hide_library();
+    Window *f = open_window(Kind::Files, C_DRIVE);
+    lib.add_window = f ? f->id : 0;
+    toast = Toast{"Choose a program, then Square (right-click) on it: Add to Library", now_seconds() + 8};
+}
+
+void library_add_file(const std::string &path) {
+    if (!library_accepts(path)) {
+        show_message("Add to Library", "Only programs go into the Library (.exe, .lnk, .bat, .cmd).");
+        return;
+    }
+    library_add(path);
+    if (lib.adding) {
+        lib.adding = false;
+        if (find_window(lib.add_window))
+            close_window(lib.add_window);
+        show_library(true, path);
+        toast = Toast{"Added " + base_name(path) + " to the Library", now_seconds() + 4};
+    } else {
+        toast = Toast{"Added " + base_name(path) + " to the Library (Start > Library)", now_seconds() + 4};
+    }
+}
+
+void library_button(int j) {
+    const std::vector<LibButton> b = library_buttons();
+    if (j < 0 || j >= static_cast<int>(b.size()))
+        return;
+    const std::string action = b[j].action;
+    if (action == "desktop") {
+        hide_library();
+    } else if (action == "add") {
+        library_start_add();
+    } else if (action == "steam") {
+        lib.following = true;  // (Steam's window: the Library steps aside for it)
+        lib.before.clear();
+        for (const WinTask &k : program_tasks)
+            lib.before.insert(k.hwnd);
+        lib.seen.clear();
+        lib.launched = now_seconds(), lib.gone = 0, lib.returned = 0;
+        start_steam();
+    }
+}
+
+// Cross, Enter: the chosen tile started, or the chosen button pressed
+void library_activate() {
+    if (lib.header >= 0)
+        library_button(lib.header);
+    else
+        library_launch(lib.sel);
+}
+
+// The D-pad's step (dx, dy), from the grid up to the top row's buttons and back
+void library_move(int dx, int dy) {
+    const int n = static_cast<int>(lib.items.size()), buttons = static_cast<int>(library_buttons().size());
+    if (lib.header >= 0) {
+        if (dx)
+            lib.header = std::clamp(lib.header + dx, 0, buttons - 1);
+        if (dy > 0 && n) {
+            lib.header_last = lib.header;
+            lib.header = -1;
+        }
+        return;
+    }
+    if (dy < 0 && lib.sel / LIB_COLS == 0) {  // (from the first row: the buttons)
+        lib.header = lib.header_last >= 0 && lib.header_last < buttons ? lib.header_last : library_add_button();
+        return;
+    }
+    int to = lib.sel + dx + dy * LIB_COLS;
+    if (dy > 0 && to >= n && lib.sel / LIB_COLS < (n - 1) / LIB_COLS)
+        to = n - 1;  // (down into a shorter last row)
+    if (to >= 0 && to < n)
+        lib.sel = to;
+    library_keep_in_view();
+}
+
+std::string library_hit(float px, float py) {
+    for (int j = 0; j < static_cast<int>(library_buttons().size()); j++)
+        if (library_button_rect(j).contains(px, py))
+            return "lib:btn:" + std::to_string(j);
+    for (int i = 0; i < static_cast<int>(lib.items.size()); i++)
+        if (library_tile_shown(i) && py < H - LIB_HINTS_H && library_tile_rect(i).contains(px, py))
+            return "lib:tile:" + std::to_string(i);
+    return "lib";
+}
+
+void library_click(const std::string &key) {
+    if (key.rfind("lib:btn:", 0) == 0) {
+        lib.header = number_after(key, "lib:btn:");
+        library_button(lib.header);
+    } else if (key.rfind("lib:tile:", 0) == 0) {
+        lib.sel = number_after(key, "lib:tile:");
+        lib.header = -1;
+        library_launch(lib.sel);
+    }
+}
+
+// The pointer over a tile or a button chooses it (a mouse, the touch pad); true when that changed
+bool library_hover(const std::string &key) {
+    if (key.rfind("lib:tile:", 0) == 0) {
+        const int i = number_after(key, "lib:tile:");
+        if (i == lib.sel && lib.header < 0)
+            return false;
+        lib.sel = i, lib.header = -1;
+        return true;
+    }
+    if (key.rfind("lib:btn:", 0) == 0) {
+        const int j = number_after(key, "lib:btn:");
+        if (j == lib.header)
+            return false;
+        lib.header = j;
+        return true;
+    }
+    return false;
+}
+
+// A tile's menu (its own items, then the Library's), or the Library's alone
+void library_menu(const std::string &target, std::vector<MenuItem> &items) {
+    const int i = target.rfind("lib:tile:", 0) == 0 ? number_after(target, "lib:tile:") : -1;
+    if (i >= 0 && i < static_cast<int>(lib.items.size())) {
+        const LibraryItem &it = lib.items[i];
+        lib.sel = i, lib.header = -1;
+        items.push_back({"Play", "libm-play"});
+        items.push_back({"Open file location", "libm-folder", !it.folder.empty() && is_dir(it.folder)});
+        items.push_back({"Rename", "libm-rename"});
+        items.push_back({"Cover picture", "libm-cover"});
+        items.push_back({"Remove from Library", "libm-remove"});
+        items.push_back({"", "", false});
+    }
+    items.push_back({"Add a program", "libm-add"});
+    if (lib.hidden)
+        items.push_back({"Show removed items (" + std::to_string(lib.hidden) + ")", "libm-unhide"});
+    items.push_back({"Read the list again", "libm-refresh"});
+    items.push_back({"Desktop", "libm-desktop"});
+}
+
+// The chosen tile's menu at its right edge (the controller: the pointer is hidden)
+void library_menu_for_selection() {
+    if (lib.header >= 0 || lib.items.empty()) {
+        const Rect b = library_button_rect(std::max(0, lib.header));
+        open_menu("lib", static_cast<float>(b.x), static_cast<float>(b.y + b.h + 6));
+    } else {
+        const Rect r = library_tile_rect(lib.sel);
+        open_menu("lib:tile:" + std::to_string(lib.sel), static_cast<float>(r.x + r.w - 30), static_cast<float>(r.y + 40));
+    }
+    if (menu.open && !menu.items.empty()) {  // (the pointer on its first item: Cross picks it)
+        const Rect r = menu_item_rect(0);
+        input_warp(r.x + 40.f, r.y + r.h / 2.f);
+    }
+}
+
+void library_menu_action(const std::string &action, const std::string &target) {
+    const int i = target.rfind("lib:tile:", 0) == 0 ? number_after(target, "lib:tile:") : -1;
+    const bool on_item = i >= 0 && i < static_cast<int>(lib.items.size());
+    const LibraryItem it = on_item ? lib.items[i] : LibraryItem{};
+    if (action == "libm-play" && on_item) {
+        library_launch(i);
+    } else if (action == "libm-folder" && on_item) {
+        hide_library();
+        if (Window *f = open_window(Kind::Files, it.folder); f && !it.path.empty())
+            refresh(*f, it.path);
+    } else if (action == "libm-rename" && on_item) {
+        text_request = TextRequest{TextFor::LibraryName, it.key, 0};
+        if (!keyboard_open("Name in the Library (empty: its own)", it.title))
+            text_request = TextRequest{};
+    } else if (action == "libm-cover" && on_item) {
+        const std::string covers = LIBRARY_COVERS;
+        std::string text = "Put a picture (JPEG or PNG; 2:3, like 600 x 900) in\n" + covers + " named\n";
+        text += it.appid.empty() ? "   " + base_name(it.path).substr(0, base_name(it.path).find_last_of('.')) + ".jpg\n"
+                                 : "   " + it.appid + ".jpg\n";
+        text += "or cover.jpg in its own folder. It shows next time the Library opens.\n";
+        const std::string now = it.cover.empty() ? std::string("none: its icon on a tile")
+                              : it.cover.rfind(covers, 0) == 0 || base_name(it.cover).rfind("cover.", 0) == 0 ? "yours, " + base_name(it.cover)
+                              : "Steam's own (" + base_name(it.cover) + ")";
+        text += "Its cover now: " + now;
+        show_message("Cover picture for " + it.title, text);
+    } else if (action == "libm-remove" && on_item) {
+        library_remove(it.key);
+        library_refresh();
+        toast = Toast{it.title + " is no longer in the Library (its files stay)", now_seconds() + 4};
+    } else if (action == "libm-add") {
+        library_start_add();
+    } else if (action == "libm-unhide") {
+        library_unhide_all();
+        library_refresh();
+        toast = Toast{"The removed items are back in the Library", now_seconds() + 3};
+    } else if (action == "libm-refresh") {
+        library_refresh();
+    } else if (action == "libm-desktop") {
+        hide_library();
+    }
+}
+
+void library_finish_rename(const std::string &key, std::string text) {
+    while (!text.empty() && (text.back() == ' ' || text.back() == '\t'))
+        text.pop_back();
+    while (!text.empty() && (text.front() == ' ' || text.front() == '\t'))
+        text.erase(text.begin());
+    library_rename(key, text);
+    library_refresh(key);
+}
+
+// The controller in the Library (also with its menu or a message over it): the D-pad and the left
+// stick step, Cross starts, Triangle, OPTIONS and Square give the menu, L1 and R1 a page, Circle the
+// desktop. The buttons it takes are cleared from in. True when something changed.
+bool library_input(Input &in) {
+    constexpr uint32_t DIRS = BTN_UP | BTN_DOWN | BTN_LEFT | BTN_RIGHT;
+    bool changed = false;
+    if (menu.open || dialog.open) {
+        // (the menu's own: the D-pad steps it, Cross picks, Circle closes; OPTIONS and Triangle close it too)
+        if ((in.pressed & (BTN_START | BTN_SWITCH)) && menu.open)
+            menu.open = false, changed = true;
+        in.pressed &= ~(BTN_START | BTN_SWITCH | BTN_PREV | BTN_NEXT);
+        return changed;
+    }
+    if (in.pointer_dx != 0 || in.pointer_dy != 0) {
+        if (!lib.pointer)
+            changed = true;
+        lib.pointer = true;
+    }
+    if (in.repeat & DIRS) {
+        lib.pointer = false;
+        if (in.repeat & BTN_LEFT) library_move(-1, 0);
+        if (in.repeat & BTN_RIGHT) library_move(1, 0);
+        if (in.repeat & BTN_UP) library_move(0, -1);
+        if (in.repeat & BTN_DOWN) library_move(0, 1);
+        changed = true;
+    }
+    in.repeat &= ~DIRS;
+    lib.scroll += in.scroll;
+    in.scroll = 0;
+    for (; lib.scroll >= 1; lib.scroll -= 1)
+        library_move(0, 1), changed = true;
+    for (; lib.scroll <= -1; lib.scroll += 1)
+        library_move(0, -1), changed = true;
+    if (in.pressed & (BTN_PREV | BTN_NEXT)) {
+        for (int k = 0; k < LIB_ROWS_SHOWN; k++)
+            library_move(0, (in.pressed & BTN_NEXT) ? 1 : -1);
+        if (lib.header >= 0 && (in.pressed & BTN_PREV))
+            lib.header = -1, library_keep_in_view();  // (a page up stops at the first row)
+        lib.pointer = false;
+        changed = true;
+    }
+    if (!lib.pointer && (in.pressed & BTN_CLICK)) {
+        in.pressed &= ~BTN_CLICK;
+        library_activate();
+        changed = true;
+    }
+    if ((in.pressed & (BTN_START | BTN_SWITCH)) || (!lib.pointer && (in.pressed & BTN_MENU))) {
+        in.pressed &= ~BTN_MENU;
+        library_menu_for_selection();
+        changed = true;
+    }
+    if (in.pressed & BTN_BACK) {
+        hide_library();
+        changed = true;
+    }
+    in.pressed &= ~(BTN_START | BTN_SWITCH | BTN_PREV | BTN_NEXT | BTN_BACK);
+    return changed;
+}
+
+// --- the Library's look: dark, as a console's, whatever the desktop's theme
+
+const Color LIB_TILE_COLORS[] = {rgb(0x2b4c7e), rgb(0x5b3a7a), rgb(0x2e6b5e), rgb(0x7a4b2a),
+                                 rgb(0x7a2e3b), rgb(0x3d5a2a), rgb(0x2a5f7a), rgb(0x5a4f2a)};
+
+// A program with no cover: its icon on a tile of a colour of its own, its name on it
+void draw_library_plain_tile(Canvas &c, const LibraryItem &it, const Rect &r) {
+    uint32_t hash = 2166136261u;
+    for (char ch : it.title)
+        hash = (hash ^ static_cast<uint8_t>(ch)) * 16777619u;
+    const Color col = LIB_TILE_COLORS[hash % std::size(LIB_TILE_COLORS)];
+    c.fill_round_rect(r.x, r.y, r.w, r.h, 12, col);
+    c.fill_round_rect(r.x + 10, r.y + 10, r.w - 20, 170, 10, rgb(0xffffff, 0x14));
+    const std::string source = it.icon.empty() ? std::string() : icon_source(it.icon, base_name(it.icon), false);
+    if (const Image *icon = source.empty() ? nullptr : program_icon(source, 96))
+        c.blit(*icon, r.x + r.w / 2 - 48, r.y + 47);
+    else
+        draw_icon(c, it.appid.empty() ? Icon::Program : Icon::Pad, r.x + r.w / 2.f, r.y + 95.f, 84);
+    const int lines = c.wrapped_lines(it.title, 21, r.w - 36, Weight::Bold);
+    if (lines <= 4)
+        c.text_wrapped(r.x + 18, r.y + 222, it.title, 21, LIB_TEXT, r.w - 36, 27, Weight::Bold);
+    else
+        c.text(r.x + 18, r.y + 222, it.title, 21, LIB_TEXT, Weight::Bold, r.w - 36);
+}
+
+void draw_library_tile(Canvas &c, int i, bool chosen) {
+    const LibraryItem &it = lib.items[i];
+    const Rect r = library_tile_rect(i);
+    if (chosen) {
+        c.blit(shadow_for(r.w + 14, r.h + 14, true), r.x - 7 - SHADOW, r.y - 7 - SHADOW);
+        c.fill_round_rect(r.x - 7, r.y - 7, r.w + 14, r.h + 14, 18, LIB_ACCENT);
+        c.fill_round_rect(r.x - 3, r.y - 3, r.w + 6, r.h + 6, 14, rgb(0x0b0e14));
+    } else {
+        c.blit(shadow_for(r.w, r.h, false), r.x - SHADOW, r.y - SHADOW);
+    }
+    if (const Image *cover = library_cover(it, r.w, r.h))
+        c.draw_image(*cover, r.x, r.y);
+    else
+        draw_library_plain_tile(c, it, r);
+    // the title under it (and what it is, under the chosen one's)
+    const int room = r.w + LIB_GAP - 10, px = chosen ? 19 : 17;
+    const Weight weight = chosen ? Weight::Bold : Weight::Regular;
+    const int tw = std::min(c.text_width(it.title, px, weight), room);
+    c.text(r.x + r.w / 2 - tw / 2, r.y + r.h + 36, it.title, px, chosen ? LIB_TEXT : LIB_TEXT2, weight, room);
+    if (chosen) {
+        const int dw = std::min(c.text_width(it.detail, 14), room);
+        c.text(r.x + r.w / 2 - dw / 2, r.y + r.h + 60, it.detail, 14, LIB_TEXT3, Weight::Regular, room);
+    }
+}
+
+void draw_library(Canvas &c) {
+    const int n = static_cast<int>(lib.items.size());
+    // the background: from the chosen tile's colours at the top to black
+    Color top = rgb(0x18202e);
+    if (lib.header < 0 && lib.sel < n) {
+        Color tint;
+        if (library_cover(lib.items[lib.sel], LIB_TILE_W, LIB_TILE_H, &tint))
+            top = Color{static_cast<uint8_t>(tint.r * 2 / 5 + 6), static_cast<uint8_t>(tint.g * 2 / 5 + 8),
+                        static_cast<uint8_t>(tint.b * 2 / 5 + 12), 255};
+    }
+    c.clear_gradient(top, LIB_BOTTOM);
+    // the top row: Library, what's in it, the buttons, the time
+    c.text(LIB_LEFT, 108, "Library", 46, LIB_TEXT, Weight::Bold);
+    int steam = 0;
+    for (const LibraryItem &it : lib.items)
+        steam += !it.appid.empty();
+    std::string sub = !ps4_wine_ready() ? std::string("Windows is starting: what you start now waits for it")
+                    : n == 0            ? std::string("Nothing here yet")
+                                        : std::to_string(steam) + (steam == 1 ? " Steam game, " : " Steam games, ") +
+                                              std::to_string(n - steam) + (n - steam == 1 ? " program" : " programs");
+    c.text(LIB_LEFT, 146, sub, 17, LIB_TEXT2);
+    std::time_t tt = std::time(nullptr);
+    std::tm local{};
+    localtime_r(&tt, &local);
+    char clock[16];
+    std::strftime(clock, sizeof clock, "%H:%M", &local);
+    c.text(W - LIB_LEFT - c.text_width(clock, 20), 40, clock, 20, LIB_TEXT2);
+    const std::vector<LibButton> buttons = library_buttons();
+    for (int j = 0; j < static_cast<int>(buttons.size()); j++) {
+        const Rect b = library_button_rect(j);
+        const bool on = lib.header == j;
+        if (on)
+            c.fill_round_rect(b.x - 4, b.y - 4, b.w + 8, b.h + 8, 29, LIB_ACCENT);
+        c.fill_round_rect(b.x, b.y, b.w, b.h, 25, on ? rgb(0xffffff) : rgb(0xffffff, 0x1c));
+        const Color fg = on ? rgb(0x101418) : LIB_TEXT;
+        draw_icon(c, buttons[j].icon, b.x + 30.f, b.y + b.h / 2.f, 24);
+        c.text(b.x + 52, b.y + 32, buttons[j].label, 18, fg, on ? Weight::Bold : Weight::Regular);
+    }
+    // the grid (the chosen tile last: its ring over its shadow)
+    if (n == 0) {
+        c.text_centered(W / 2, 470, "No games or programs here yet", 30, LIB_TEXT, Weight::Bold);
+        const char *const lines[] = {
+            "Steam's games show up once installed, programs once you have run them.",
+            "To add one: Add a program (above), or in Files: Square on a program > Add to Library.",
+        };
+        for (int k = 0; k < 2; k++)
+            c.text_centered(W / 2, 520 + k * 32, lines[k], 18, LIB_TEXT2);
+    }
+    const int first = lib.top_row * LIB_COLS, last = std::min(n, (lib.top_row + LIB_ROWS_SHOWN + 1) * LIB_COLS);
+    for (int i = first; i < last; i++)
+        if (library_tile_shown(i) && !(i == lib.sel && lib.header < 0))
+            draw_library_tile(c, i, false);
+    if (lib.header < 0 && lib.sel >= first && lib.sel < last)
+        draw_library_tile(c, lib.sel, true);
+    if (lib.top_row > 0)  // (more above: a hint of it)
+        c.fill_rect(0, LIB_TOP - 24, W, 1, rgb(0xffffff, 0x18));
+    // the buttons' hints, on a bar of their own at the bottom
+    c.fill_rect(0, H - LIB_HINTS_H, W, LIB_HINTS_H, rgb(0x000000, 0xb0));
+    c.fill_rect(0, H - LIB_HINTS_H, W, 1, rgb(0xffffff, 0x18));
+    int x = LIB_LEFT;
+    const int cy = H - LIB_HINTS_H / 2;
+    const auto hint = [&](void (Canvas::*glyph)(float, float, float), const char *label) {
+        (c.*glyph)(static_cast<float>(x + 14), static_cast<float>(cy), 14.f);
+        x += 36;
+        x += c.text(x, cy + 6, label, 17, LIB_TEXT2) + 34;
+    };
+    hint(&Canvas::cross_button, lib.header >= 0 ? "Select" : "Play");
+    hint(&Canvas::triangle_button, "Options");
+    hint(&Canvas::circle_button, "Desktop");
+    if (library_rows() > LIB_ROWS_SHOWN)
+        c.text(x, cy + 6, "L1 / R1  Page", 17, LIB_TEXT3);
 }
 
 Rect caption_button(const Window &w, int i) {  // 0 close, 1 maximize, 2 minimize
@@ -3508,7 +4146,8 @@ Rect pad_program_row(const Window &w, int i) { const Rect c = controller_card(w)
 Rect pad_program_forget(const Window &w, int i) { const Rect r = pad_program_row(w, i); return Rect{r.x + r.w - 110, r.y + 2, 106, 32}; }
 // System: the screen's area, removing WinePS4's files
 Rect display_card(const Window &w) { return card_at(w, 376, 84); }
-Rect remove_card(const Window &w) { return card_at(w, 470, 84); }
+Rect start_card(const Window &w) { return card_at(w, 470, 84); }  // (v01.19) the Start screen: Desktop or Library
+Rect remove_card(const Window &w) { return card_at(w, 564, 84); }
 Rect remove_button(const Window &w) { const Rect r = remove_card(w); return Rect{r.x + r.w - 200, r.y + 24, 180, 36}; }
 // Apps: a row for each program installed, with its Uninstall button
 // (under the cards for Chromium programs in one process, for helpers left out and for processes
@@ -4511,6 +5150,7 @@ void finish_text(const std::string &text) {
     }
     case TextFor::Wine: winwin_text(text); return;
     case TextFor::Rename: finish_rename(w, request.path, text); return;
+    case TextFor::LibraryName: library_finish_rename(request.path, text); return;
     case TextFor::Address:
         if (w)
             go_to_address(*w, text);
@@ -4881,6 +5521,36 @@ void log_key_routes(double now) {
     r.since = now;
 }
 
+// The Library on a USB keyboard: the arrows step, Enter starts, the menu key (or Shift+F10) gives the
+// menu, Delete removes, F2 renames, F5 reads the list again, Esc the desktop
+void library_key(const KeyEvent &k) {
+    switch (k.vkey) {
+    case VK_LEFT: library_move(-1, 0); break;
+    case VK_RIGHT: library_move(1, 0); break;
+    case VK_UP: library_move(0, -1); break;
+    case VK_DOWN: library_move(0, 1); break;
+    case VK_PRIOR: for (int i = 0; i < LIB_ROWS_SHOWN; i++) library_move(0, -1); break;
+    case VK_NEXT: for (int i = 0; i < LIB_ROWS_SHOWN; i++) library_move(0, 1); break;
+    case VK_RETURN: case VK_SPACE: library_activate(); break;
+    case VK_ESCAPE: hide_library(); break;
+    case 0x5d: library_menu_for_selection(); break;  // VK_APPS
+    case 0x74: library_refresh(); break;              // VK_F5
+    case VK_F2:
+        if (lib.header < 0 && !lib.items.empty())
+            library_menu_action("libm-rename", "lib:tile:" + std::to_string(lib.sel));
+        break;
+    case VK_DELETE:
+        if (lib.header < 0 && !lib.items.empty())
+            library_menu_action("libm-remove", "lib:tile:" + std::to_string(lib.sel));
+        break;
+    default:
+        if (k.vkey == 0x79 && key_shift)  // Shift+F10
+            library_menu_for_selection();
+        break;
+    }
+    lib.pointer = false;
+}
+
 void desktop_key(const KeyEvent &k) {
     if (!k.down)
         return;
@@ -4896,6 +5566,10 @@ void desktop_key(const KeyEvent &k) {
             menu.open = false;
         else if (k.vkey == VK_RETURN && hover.rfind("menu:", 0) == 0)
             click(hover, false, 0, 0);
+        return;
+    }
+    if (lib.shown) {
+        library_key(k);
         return;
     }
     if (popup != Popup::None) {
@@ -5129,6 +5803,9 @@ std::string settings_hit(const Window &w, float px, float py) {
         for (int i = 0; i < 5; i++)
             if (segment(display_card(w), i, 5, 96).contains(px, py))
                 return "area" + std::to_string(i);
+        for (int i = 0; i < 2; i++)
+            if (segment(start_card(w), i, 2, 130).contains(px, py))
+                return "startscreen" + std::to_string(i);
         if (remove_button(w).contains(px, py))
             return "removeall";
     } else if (w.page == PAGE_APPS) {
@@ -5234,6 +5911,8 @@ std::string hit(float px, float py) {
         }
         return "outside-menu";
     }
+    if (lib.shown)
+        return library_hit(px, py);
     if (popup == Popup::Power)
         for (int i = 0; i < 2; i++)
             if (power_item(i).contains(px, py))
@@ -5381,6 +6060,11 @@ void settings_click(Window &w, const std::string &part) {
             pad_declined.erase(programs[i].first);
             save_desktop();
         }
+    } else if (part.rfind("startscreen", 0) == 0) {
+        lib.start = number_after(part, "startscreen") == 1;
+        save_desktop();
+        toast = Toast{lib.start ? "WinePS4 starts in the Library (Start > Library, the desktop's Library icon open it too)"
+                                : "WinePS4 starts on the desktop", now_seconds() + 4};
     } else if (part.rfind("area", 0) == 0) {
         static const int AREAS[] = {0, 100, 95, 90, 85};
         const int i = std::clamp(number_after(part, "area"), 0, 4);
@@ -5578,6 +6262,10 @@ void click(const std::string &key, bool twice, float px, float py) {
         return;
     if (key == "outside-menu") {
         menu.open = false;  // (a click away from a menu only closes it, as on Windows)
+        return;
+    }
+    if (key.rfind("lib", 0) == 0) {
+        library_click(key);
         return;
     }
     if (key.rfind("power:", 0) == 0) {
@@ -6413,6 +7101,14 @@ void draw_system_page(Canvas &c, const Window &w) {
     const char *const areas[] = {"PS4's", "100%", "95%", "90%", "85%"};
     const int area_choice = display_area_auto ? 0 : display_area >= 100 ? 1 : display_area >= 95 ? 2 : display_area >= 90 ? 3 : 4;
     draw_segments(c, r, areas, 5, 96, area_choice, id + "area");
+    // (v01.19) what WinePS4 shows when it starts
+    r = start_card(w);
+    panel(c, r.x, r.y, r.w, r.h, 6, CARD, CARD_BORDER);
+    c.text(r.x + 22, r.y + 32, "Start screen", 16, TEXT);
+    c.text(r.x + 22, r.y + 56, "What WinePS4 shows when it starts: this desktop, or the Library of your games", 14, TEXT3,
+           Weight::Regular, r.w - 340);
+    const char *const starts[] = {"Desktop", "Library"};
+    draw_segments(c, r, starts, 2, 130, lib.start ? 1 : 0, id + "startscreen");
     // removing WinePS4's files (#10, #11)
     r = remove_card(w);
     panel(c, r.x, r.y, r.w, r.h, 6, CARD, CARD_BORDER);
@@ -6422,7 +7118,7 @@ void draw_system_page(Canvas &c, const Window &w) {
     const Rect rb = remove_button(w);
     panel(c, rb.x, rb.y, rb.w, rb.h, 5, hover == id + "removeall" ? rgb(0xe0453a) : CLOSE_RED, rgb(0xa32317));
     c.text_centered(rb.x + rb.w / 2, rb.y + 24, "Remove...", 15, rgb(0xffffff));
-    int y = a.y + 584;
+    int y = a.y + 678;
     const char *const lines[] = {
         "WinePS4 " WINEPS4_VERSION ": Windows programs on the PS4. Wine 11.0 (64-bit and 32-bit), wineserver in the app,",
         "each program a process of its own, Windows' memory in the PS4's direct memory.",
@@ -6968,6 +7664,8 @@ void draw_toast(Canvas &c) {
 // pixels may go straight into the scene (winwin_patch): no menu, Start, dialog, toast, copy, dragged
 // files, or desktop window over them
 bool quick_frame_allowed() {
+    if (lib.shown)
+        return false;  // (the Library covers the programs' windows)
     if (popup != Popup::None || dragged.active || menu.open || dialog.open || !toast.text.empty() || job_status().running)
         return false;
     if (desktop_on_top)
@@ -6979,8 +7677,11 @@ bool quick_frame_allowed() {
 
 void draw_scene(Canvas &c) {
     // a program's full-screen window (Steam's Big Picture, a game) covers all of it: what is under it
-    // is not drawn (the wallpaper, icons, windows and taskbar took most of a scene's 12-14 ms)
-    if (!winwin_full_screen()) {
+    // is not drawn (the wallpaper, icons, windows and taskbar took most of a scene's 12-14 ms); the
+    // Library covers all of the desktop and the programs' windows (v01.19)
+    if (lib.shown) {
+        draw_library(c);
+    } else if (!winwin_full_screen()) {
         std::memcpy(c.data(), wallpaper.data(), wallpaper.size() * 4);
         draw_desktop_icons(c);
         Window *top = focused();
@@ -7000,7 +7701,8 @@ void draw_scene(Canvas &c) {
     } else {
         winwin_draw(c, WinLayer::Normal, [](Canvas &, const WinFrame &) {}, [](Canvas &, const WinFrame &) {}, true);
     }
-    winwin_draw(c, WinLayer::FullScreen, [](Canvas &, const WinFrame &) {}, [](Canvas &, const WinFrame &) {});
+    if (!lib.shown)
+        winwin_draw(c, WinLayer::FullScreen, [](Canvas &, const WinFrame &) {}, [](Canvas &, const WinFrame &) {});
     if (popup != Popup::None)
         draw_start_menu(c);
     if (dragged.active)
@@ -7305,10 +8007,7 @@ void present(const Canvas &scene, const Image &pointer, float px, float py, int 
 // pointer, and remembers that for the program. A program given it that opened none gets it as keys and
 // the mouse (KEY_MAP), for games without controller support.
 
-// launchers that read controllers for themselves (Steam Input): the pointer stays theirs unless given
-const char *const PAD_LAUNCHERS[] = {"steam.exe", "steamwebhelper.exe", "epicgameslauncher.exe", "galaxyclient.exe",
-                                     "eadesktop.exe", "upc.exe", "battle.net.exe", "explorer.exe", "ubisoftconnect.exe"};
-
+// (PAD_LAUNCHERS: with the Library, above)
 const ProcessView *process_view(int pid) {
     for (const ProcessView &p : process_views)
         if (p.pid == pid)
@@ -7317,7 +8016,7 @@ const ProcessView *process_view(int pid) {
 }
 
 bool update_game_mode(const Input &in, double t) {
-    const uint64_t active = desktop_on_top || keyboard_active() ? 0 : winwin_active();
+    const uint64_t active = desktop_on_top || keyboard_active() || lib.shown ? 0 : winwin_active();
     const int pid = active ? winwin_pid(active) : 0;
     const ProcessView *p = pid ? process_view(pid) : nullptr;
     const std::string name = p ? lower(p->name) : std::string();
@@ -7527,6 +8226,8 @@ extern "C" void ps4_shell_run(const char *) {
     gamepad_start();  // (programs' controllers: winebus connects)
     load_desktop();
     apply_display_area();
+    if (lib.start)
+        show_library(false);  // (Settings > System > Start screen: the Library)
     desktop_started = now_seconds();
     hwkeyboard_open();  // (a USB keyboard: the desktop's windows and programs take its keys)
     // the pointers, at Settings' size (made again when it changes)
@@ -7560,6 +8261,7 @@ extern "C" void ps4_shell_run(const char *) {
         last = t;
         // (each phase marked: the freeze report tells where the loop stands, with no signal needed)
         ps4_desktop_phase("reading the controller");
+        input_set_stick_dpad(lib.shown);  // (the Library's grid: the left stick steps)
         Input in = input_poll(dt);
         last_input = in;
 
@@ -7604,6 +8306,14 @@ extern "C" void ps4_shell_run(const char *) {
             }
             for (const auto &a : queue) {
                 ps4_desktop_phase("starting a program");
+                if (lib.shown && !lib.following) {  // (run.txt's, one started while Windows started: the Library steps aside for it)
+                    lib.following = true;
+                    lib.before.clear();
+                    for (const WinTask &k : winwin_tasks())
+                        lib.before.insert(k.hwnd);
+                    lib.seen.clear();
+                    lib.launched = t, lib.gone = 0, lib.returned = 0;
+                }
                 const std::string error = launch(a);
                 if (!error.empty())
                     show_message("Run " + base_name(a.back()), error);
@@ -7636,6 +8346,13 @@ extern "C" void ps4_shell_run(const char *) {
         program_tasks = winwin_tasks();
         if (icons_changed.exchange(false))
             dirty = true;
+        // (v01.19) the Library: a program it started comes in front, and the Library comes back when it ends
+        if (library_follow(t))
+            dirty = true;
+        if (library_covers_changed() && lib.shown)
+            dirty = true;
+        if (lib.shown)
+            programs_dirty = false;  // (their windows are under it: nothing to show)
         // the programs' figures once a second (their taskbar icons; Task Manager shows them changing)
         const double figures_before = processes_when;
         refresh_processes();
@@ -7651,7 +8368,7 @@ extern "C" void ps4_shell_run(const char *) {
         if (in.pad_close && live) {
             static int asked_pid = 0;
             static double asked_at = -100;
-            const uint64_t front = desktop_on_top ? 0 : winwin_active();
+            const uint64_t front = desktop_on_top || lib.shown ? 0 : winwin_active();
             const int pid = front ? winwin_pid(front) : 0;
             if (!pid) {
                 toast = Toast{"No program in front to close", t + 3};
@@ -7689,18 +8406,23 @@ extern "C" void ps4_shell_run(const char *) {
                 }
                 if (k.vkey == VK_CAPITAL && k.down) caps_lock = !caps_lock;
                 const bool to_desktop = (desktop_on_top && focused() && !program_covers) || menu.open || dialog.open ||
-                                        popup != Popup::None || program_tasks.empty();
+                                        popup != Popup::None || program_tasks.empty() || lib.shown;
                 if (k.vkey == 0x5b || k.vkey == 0x5c) {  // VK_LWIN, VK_RWIN: Start when let go alone
                     if (k.down)
                         win_held = true, win_used = false;
-                    else if (win_held && !win_used && live)
+                    else if (win_held && !win_used && live) {
+                        if (lib.shown)
+                            hide_library();  // (Start is the desktop's)
                         popup = popup == Popup::None ? Popup::Start : Popup::None, dirty = true;
+                    }
                     if (!k.down)
                         win_held = false;
                     continue;
                 }
                 if (win_held && k.down) {
                     win_used = true;
+                    if ((k.vkey == 'E' || k.vkey == 'D') && live && lib.shown)
+                        hide_library();
                     if (k.vkey == 'E' && live)
                         open_window(Kind::Files, ""), dirty = true;
                     else if (k.vkey == 'D' && live) {
@@ -7723,7 +8445,7 @@ extern "C" void ps4_shell_run(const char *) {
                 }
                 if (k.vkey == VK_ESCAPE && key_ctrl && key_shift) {
                     if (k.down && live)
-                        open_window(Kind::TaskManager), dirty = true;
+                        hide_library(), open_window(Kind::TaskManager), dirty = true;
                     continue;
                 }
                 if (k.vkey == VK_TAB && key_alt && !key_ctrl && !keyboard_active()) {
@@ -7740,6 +8462,7 @@ extern "C" void ps4_shell_run(const char *) {
                             winwin_command(switch_order[switch_at], PS4_SC_ACTIVATE);
                             desktop_on_top = false;
                             popup = Popup::None;
+                            hide_library();
                             key_routes.switched++;
                             dirty = true;
                         }
@@ -7775,7 +8498,7 @@ extern "C" void ps4_shell_run(const char *) {
         const uint64_t active_win = winwin_active();
         const int active_pid = active_win ? winwin_pid(active_win) : 0;
         bool captured = false;
-        if (live && active_pid && !desktop_on_top && !menu.open && !dialog.open && popup == Popup::None && !keyboard_active()) {
+        if (live && active_pid && !desktop_on_top && !lib.shown && !menu.open && !dialog.open && popup == Popup::None && !keyboard_active()) {
             if (sc.clipped) {
                 captured = true;
             } else {
@@ -7818,7 +8541,7 @@ extern "C" void ps4_shell_run(const char *) {
                 // a program put the cursor somewhere (SetCursorPos): the pointer goes there while a program's
                 // window is in front (else the next move took it back where the pointer was)
                 seen_warps = sc.warps;
-                if (active_pid && !desktop_on_top) {
+                if (active_pid && !desktop_on_top && !lib.shown) {
                     input_warp(static_cast<float>(sc.x), static_cast<float>(sc.y));
                     in.x = static_cast<float>(sc.x), in.y = static_cast<float>(sc.y);
                 }
@@ -7830,7 +8553,7 @@ extern "C" void ps4_shell_run(const char *) {
         // (a desktop window over the programs' takes the pointer where it is)
         const bool over_desktop_window = desktop_on_top && hit(in.x, in.y).rfind("win:", 0) == 0;
         const bool desktop_busy = menu.open || dialog.open || popup != Popup::None || dragging || resizing || dragged.active ||
-                                  over_desktop_window;
+                                  over_desktop_window || lib.shown;
         uint64_t button_hwnd = 0;
         bool button_maximized = false;
         const int button = desktop_busy || wine_buttons || captured ? -1 : winwin_button_at(in.x, in.y, &button_hwnd, &button_maximized);
@@ -7886,11 +8609,17 @@ extern "C" void ps4_shell_run(const char *) {
             in.released &= ~(BTN_CLICK | BTN_MENU);
             in.scroll = 0;
         }
+        // (v01.19) the Library takes the controller's buttons it uses (in is this frame's copy)
+        if (lib.shown && live && library_input(in))
+            dirty = true;
         const std::string now_hover = captured || over_wine || button >= 0 || pressed_wbutton >= 0 ? std::string() : hit(in.x, in.y);
         if (now_hover != hover) {
             hover = now_hover;
             dirty = true;
         }
+        // (the pointer moved by a mouse or the touch pad chooses the tile it's over)
+        if (lib.shown && lib.pointer && (in.pointer_dx != 0 || in.pointer_dy != 0) && !menu.open && !dialog.open && library_hover(hover))
+            dirty = true;
         if (live && (in.pressed & BTN_CLICK)) {
             note_type_window = 0;  // (a second click, or one elsewhere: Notepad's keyboard waits for none)
             const bool twice = hover == last_click_key && t - last_click_time < 0.5;
@@ -8131,7 +8860,9 @@ extern "C" void ps4_shell_run(const char *) {
         }
         const Image *cursor = &pointer;
         int hx = 1, hy = 1;
-        if (edges) {
+        if (lib.shown && !lib.pointer && !menu.open && !dialog.open) {
+            cursor = &no_pointer;  // (the Library on the controller: its chosen tile shows where it is)
+        } else if (edges) {
             const bool across = edges & 3, up_down = edges & 12;
             cursor = across && !up_down ? &resize_ew
                    : up_down && !across ? &resize_ns

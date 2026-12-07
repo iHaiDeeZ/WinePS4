@@ -72,8 +72,12 @@ class Resources {
 public:
     explicit Resources(File &f) : file(f) {}
 
+    // false: not a PE file, or no resources in it
+    bool open_tree();
     // false: not a PE file, or no icons in it
     bool open();
+    // (v01.19) its version resource (RT_VERSION: VS_VERSIONINFO), the first in its first language
+    bool version(std::vector<uint8_t> &data);
     // The first group (Windows' choice: names sort before IDs, then IDs from the lowest), in its
     // first language
     bool group(std::vector<uint8_t> &data, uint32_t &language);
@@ -99,10 +103,11 @@ private:
     File &file;
     std::vector<Section> sections;
     uint32_t root = 0;                 // the tree's RVA
+    std::vector<Entry> types;          // the tree's first level: a directory for each type
     std::vector<Entry> groups, icons;  // the RT_GROUP_ICON and RT_ICON directories
 };
 
-bool Resources::open() {
+bool Resources::open_tree() {
     uint8_t dos[64];
     if (!file.read(0, dos, sizeof dos) || dos[0] != 'M' || dos[1] != 'Z')
         return false;
@@ -127,11 +132,23 @@ bool Resources::open() {
         const uint8_t *s = table.data() + i * 40;
         sections.push_back({u32(s + 12), u32(s + 16), u32(s + 20)});
     }
-    std::vector<Entry> types;
-    if (!directory({0, SUBDIRECTORY}, types))
+    return directory({0, SUBDIRECTORY}, types);
+}
+
+bool Resources::open() {
+    if (!open_tree())
         return false;
     const Entry *g = find(types, RT_GROUP_ICON), *i = find(types, RT_ICON);
     return g && i && directory(*g, groups) && directory(*i, icons) && !groups.empty();
+}
+
+bool Resources::version(std::vector<uint8_t> &data) {
+    constexpr uint32_t RT_VERSION = 16;
+    const Entry *v = find(types, RT_VERSION);
+    std::vector<Entry> names, languages;
+    if (!v || !directory(*v, names) || names.empty() || !directory(names[0], languages) || languages.empty())
+        return false;
+    return leaf(languages[0], data);
 }
 
 // n bytes at an RVA, all of them in what one section has in the file
@@ -463,6 +480,114 @@ bool exe_is_console(const std::string &path) {
     uint16_t subsystem = 0;
     std::memcpy(&subsystem, head + pe + 24 + 68, 2);
     return subsystem == 3;  // IMAGE_SUBSYSTEM_WINDOWS_CUI
+}
+
+// (v01.19) The name a program gives itself, for the Library: its version resource (VS_VERSIONINFO) is a
+// tree of blocks, each its length, its value's length, its type (1: text), its key (UTF-16), then its
+// value and its children, each part on a 4-byte boundary. StringFileInfo holds a table of strings for
+// each language (English's, 0409, taken first); ProductName, else FileDescription.
+namespace {
+
+struct Block {
+    size_t start = 0, end = 0, value = 0, children = 0;
+    std::u16string key;
+};
+
+bool block_at(const std::vector<uint8_t> &d, size_t at, Block &b) {
+    if (at + 6 > d.size())
+        return false;
+    const size_t length = u16(&d[at]), value_length = u16(&d[at + 2]), type = u16(&d[at + 4]);
+    if (length < 6 || at + length > d.size())
+        return false;
+    b.start = at, b.end = at + length;
+    b.key.clear();
+    size_t p = at + 6;
+    for (; p + 2 <= b.end && u16(&d[p]); p += 2)
+        b.key += static_cast<char16_t>(u16(&d[p]));
+    p = (p + 2 + 3) & ~static_cast<size_t>(3);
+    b.value = p;
+    b.children = std::min(b.end, (p + (type == 1 ? value_length * 2 : value_length) + 3) & ~static_cast<size_t>(3));
+    return true;
+}
+
+std::vector<Block> children_of(const std::vector<uint8_t> &d, const Block &parent) {
+    std::vector<Block> list;
+    for (size_t at = parent.children; at + 6 <= parent.end && list.size() < 64;) {
+        Block b;
+        if (!block_at(d, at, b) || b.end > parent.end)
+            break;
+        list.push_back(b);
+        at = (b.end + 3) & ~static_cast<size_t>(3);
+    }
+    return list;
+}
+
+std::u16string u16s(const char *ascii) {
+    std::u16string s;
+    for (; *ascii; ascii++)
+        s += static_cast<char16_t>(*ascii);
+    return s;
+}
+
+// A String block's value, as UTF-8 (up to its end or its terminating zero)
+std::string text_of(const std::vector<uint8_t> &d, const Block &b) {
+    std::string out;
+    for (size_t p = b.value; p + 2 <= b.end; p += 2) {
+        uint32_t ch = u16(&d[p]);
+        if (!ch)
+            break;
+        if (ch >= 0xd800 && ch < 0xdc00 && p + 4 <= b.end) {
+            const uint32_t lo = u16(&d[p + 2]);
+            if (lo >= 0xdc00 && lo < 0xe000)
+                ch = 0x10000 + ((ch - 0xd800) << 10) + (lo - 0xdc00), p += 2;
+        }
+        if (ch < 0x80) {
+            out += static_cast<char>(ch);
+        } else if (ch < 0x800) {
+            out += static_cast<char>(0xc0 | ch >> 6), out += static_cast<char>(0x80 | (ch & 0x3f));
+        } else if (ch < 0x10000) {
+            out += static_cast<char>(0xe0 | ch >> 12), out += static_cast<char>(0x80 | ((ch >> 6) & 0x3f));
+            out += static_cast<char>(0x80 | (ch & 0x3f));
+        } else {
+            out += static_cast<char>(0xf0 | ch >> 18), out += static_cast<char>(0x80 | ((ch >> 12) & 0x3f));
+            out += static_cast<char>(0x80 | ((ch >> 6) & 0x3f)), out += static_cast<char>(0x80 | (ch & 0x3f));
+        }
+    }
+    while (!out.empty() && (out.back() == ' ' || out.back() == '\t'))
+        out.pop_back();
+    size_t first = 0;
+    while (first < out.size() && (out[first] == ' ' || out[first] == '\t'))
+        first++;
+    return out.substr(first);
+}
+
+} // namespace
+
+std::string exe_title(const std::string &path) {
+    File file(path);
+    Resources res(file);
+    std::vector<uint8_t> data;
+    Block root;
+    if (!res.open_tree() || !res.version(data) || !block_at(data, 0, root))
+        return {};
+    for (const Block &info : children_of(data, root)) {
+        if (info.key != u16s("StringFileInfo"))
+            continue;
+        std::vector<Block> tables = children_of(data, info);
+        std::stable_sort(tables.begin(), tables.end(), [](const Block &a, const Block &b) {
+            const auto english = [](const Block &t) { return t.key.size() >= 4 && t.key.substr(0, 4) == u"0409"; };
+            return english(a) && !english(b);
+        });
+        for (const char *name : {"ProductName", "FileDescription"})
+            for (const Block &table : tables)
+                for (const Block &s : children_of(data, table))
+                    if (s.key == u16s(name)) {
+                        const std::string text = text_of(data, s);
+                        if (!text.empty())
+                            return text;
+                    }
+    }
+    return {};
 }
 
 } // namespace shell

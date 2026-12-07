@@ -78,6 +78,7 @@ float finger_x = 0, finger_y = 0;
 float pointer_gain = 1.f;  // the mouse's counts to pixels (Settings: speed 10 of 20, Windows' table)
 float stick_speed = 1500.f;  // the left stick's pixels a second, pushed all the way (Settings: 10 of 20)
 bool game_mode = false;
+bool stick_dpad = false;  // (v01.19) the Library: the left stick steps like the D-pad, the pointer stays
 
 void trace(const char *what, int value) {
     char line[128];
@@ -231,6 +232,10 @@ void input_set_game_mode(bool on) {
     finger = false;
 }
 
+void input_set_stick_dpad(bool on) {
+    stick_dpad = on;
+}
+
 void input_open() {
     sceUserServiceInitialize(nullptr);
     scePadInit();
@@ -309,9 +314,15 @@ const Input &input_poll(float dt) {
 
         // left stick: up to stick_speed px/s, gently near the middle for aiming at small things
         const float sx = axis(data.leftStick.x), sy = axis(data.leftStick.y);
-        const float speed = stick_speed * dt;
-        dx += sx * std::fabs(sx) * speed;
-        dy += sy * std::fabs(sy) * speed;
+        if (stick_dpad) {
+            // (the Library's grid: pushed past half way, the D-pad's direction it points most along)
+            if (std::fabs(sx) > 0.5f || std::fabs(sy) > 0.5f)
+                held |= std::fabs(sx) > std::fabs(sy) ? (sx > 0 ? BTN_RIGHT : BTN_LEFT) : (sy > 0 ? BTN_DOWN : BTN_UP);
+        } else {
+            const float speed = stick_speed * dt;
+            dx += sx * std::fabs(sx) * speed;
+            dy += sy * std::fabs(sy) * speed;
+        }
         // right stick: scrolling, up to ~25 lines/s
         const float ry = axis(data.rightStick.y);
         state.scroll += ry * std::fabs(ry) * 25.f * dt;

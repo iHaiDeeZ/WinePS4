@@ -17,4 +17,8 @@ ps4ui::Image file_icon(const std::string &path, int size);
 // console window for it, the desktop its Terminal
 bool exe_is_console(const std::string &path);
 
+// (v01.19) The name a Windows program gives itself in its version resource: its ProductName, else its
+// FileDescription; "" when it has neither (the Library's title for it)
+std::string exe_title(const std::string &path);
+
 } // namespace shell

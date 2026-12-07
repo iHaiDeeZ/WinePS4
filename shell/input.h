@@ -66,5 +66,8 @@ void input_set_stick_speed(int speed);
 void input_set_game_mode(bool on);
 // Puts the pointer at (x, y): the D-pad steps it through a menu's items
 void input_warp(float x, float y);
+// (v01.19) The Library: the left stick steps like the D-pad (its repeat too) instead of moving the
+// pointer (the touch pad and a mouse still move it)
+void input_set_stick_dpad(bool on);
 
 } // namespace shell

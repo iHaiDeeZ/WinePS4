@@ -1575,3 +1575,28 @@ handles asked for most, reads, bytes asked/got, reads at end of file, the pointe
 server_get_unix_fd's callers (runtime addresses; NtReadFile/NtSetInformationFile/NtQueryInformationFile printed
 to place them). Also: ps4_program_cores() no longer called (a WINEPS4_PROGRAM_CORES value saved under v01.16 stayed
 in env.txt after v01.17 removed the setting). Untested.
+
+## v01.19: the Library, a controller start screen (2026-12-08, untested)
+
+A cover grid of the Windows games and programs, beside the desktop (not instead of it): Start menu > Library,
+the Library icon on the desktop, or Settings > System > Start screen = Library (desktop.ini `start=library`;
+Desktop stays the default). Also has v01.18's file read log (still untested).
+- Sources (shell/library.cpp): Steam's appmanifest_*.acf in every libraryfolders.vdf path (fully installed,
+  StateFlags & 4; Steamworks Common Redistributables 228980 skipped); /data/WinePS4/recent.txt (installers,
+  Windows and Steam tools, /app0 and the Steam root filtered out); programs added by hand (Files or the desktop:
+  right-click > Add to Library). /data/WinePS4/library.txt keeps them, tab-separated: program, hidden (removed),
+  title (renamed), played (last start, for the order: last played first).
+- Titles: the exe's version resource (ProductName, else FileDescription; exe_title in shell/exeicon.cpp), else
+  its folder, else the file name. Steam games: the manifest's name.
+- Covers, decoded once on a thread of their own and kept as 220x330 tiles: /data/WinePS4/covers/<appid, title or
+  exe name>.jpg/png/webp/bmp, else cover.jpg/png next to the exe, else Steam's librarycache (library_600x900,
+  library_capsule; a header.jpg banner on a darkened copy of itself), else the exe's icon on a tile of its colour.
+  No downloads.
+- Starting: Steam games run `steam.exe steam://rungameid/<appid>` (open_url, the path the desktop's Steam .url
+  shortcuts take); others run_program as the desktop does. A new window hides the Library; when the started
+  program's windows have been gone 4 s, it comes back (launchers in PAD_LAUNCHERS, Steam's own windows, don't count).
+- Pad: D-pad or left stick moves (input_set_stick_dpad: the stick gives D-pad presses only while the Library is up),
+  Cross starts, Triangle/Square/Options open the game's menu (Play, Open file location, Rename, Cover picture,
+  Remove from Library; Add a program, Show removed items, Read the list again, Desktop), Circle goes to the desktop,
+  L1/R1 page. Keyboard: arrows, Enter, Esc, F2 rename, Delete remove, F5 read again. Mouse: hover and click.
+- Nothing drawn while idle (dirty flags; quick frames and the full-screen game copy are off while it shows).
