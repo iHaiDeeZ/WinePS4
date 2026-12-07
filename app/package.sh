@@ -13,6 +13,8 @@
 # /app0/wine/mono-support              Wine Mono's support package: keys and files the console adds to its prefix
 # /app0/tests                          the .NET, XNA and browser tests (tests/dotnet)
 # /app0/wine/share/ca-certificates.crt the root certificates (crypt32)
+# /app0/wine/gbe/x32, x64             gbe_fork's steam_api.dll and steam_api64.dll (scripts/build-gbe.ps1): the
+#                                      Library's Start without Steam (shell/nosteam.cpp)
 # /app0/wine/prefix                    the prefix without dosdevices/ and without system32's and
 #                                      syswow64's copies of the DLLs above (system32-from-lib.txt lists
 #                                      them as system32/<name> and syswow64/<name> with a checksum: the
@@ -60,6 +62,18 @@ DXVK="$HOME/wineps4-build/dxvk-3.1.1"
 mkdir -p "$STAGE/wine/dxvk"
 cp -r "$DXVK/x64" "$DXVK/x32" "$STAGE/wine/dxvk/"
 printf 'DXVK 3.1.1, https://github.com/doitsujin/dxvk (zlib/libpng licence), its release build unchanged.\n' > "$STAGE/wine/dxvk/README.txt"
+# gbe_fork's steam_api DLLs (LGPL-3.0, built from its source by scripts/build-gbe.ps1 on the PC, never in git):
+# the Library's Start without Steam copies them for one game (shell/nosteam.cpp). Without them the package
+# still builds, and Settings > Apps says Start without Steam isn't in it. (WINEPS4_GBE: another folder)
+GBE="${WINEPS4_GBE:-$ROOT/deps/gbe-out}"
+if [ -f "$GBE/x32/steam_api.dll" ] && [ -f "$GBE/x64/steam_api64.dll" ]; then
+    mkdir -p "$STAGE/wine/gbe/x32" "$STAGE/wine/gbe/x64"
+    cp "$GBE/x32/steam_api.dll" "$STAGE/wine/gbe/x32/"
+    cp "$GBE/x64/steam_api64.dll" "$STAGE/wine/gbe/x64/"
+    cp "$GBE/LICENSE.txt" "$GBE/README.txt" "$STAGE/wine/gbe/"
+else
+    echo "warning: no gbe_fork in $GBE (scripts/build-gbe.ps1): the package has no Start without Steam" >&2
+fi
 # Wine Mono (.NET programs, XNA games through its FNA) and wine-gecko (MSHTML: programs' web views), WineHQ's
 # releases for this Wine (scripts/fetch-addons.sh), as shared installs where Wine looks first: WINEDATADIR's
 # mono/wine-mono-<version> and gecko/wine-gecko-<version>-<x86|x86_64> (/app0/wine/share/wine). Nothing is

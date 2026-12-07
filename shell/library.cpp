@@ -107,12 +107,15 @@ std::vector<std::string> split_tabs(const std::string &line) {
 // hidden<TAB>key         removed from it (its files stay)
 // title<TAB>key<TAB>name the user's own name for it
 // played<TAB>key<TAB>t   when it was last started (Unix time)
+// start<TAB>key<TAB>nosteam   (v01.23) a Steam game Cross starts without Steam
+// exe<TAB>key<TAB>path        (v01.23) the program a Steam game's Start without Steam runs
 
 struct Saved {
     std::vector<std::string> programs;
     std::set<std::string> hidden;
     std::map<std::string, std::string> titles;
     std::map<std::string, long long> played;
+    std::map<std::string, std::string> start, exe;
 };
 
 Saved read_saved() {
@@ -128,6 +131,8 @@ Saved read_saved() {
             s.titles[p[1]] = p[2];
         } else if (p[0] == "played" && p.size() >= 3) {
             s.played[p[1]] = std::atoll(p[2].c_str());
+        } else if ((p[0] == "start" || p[0] == "exe") && p.size() >= 3 && !p[2].empty()) {
+            (p[0] == "start" ? s.start : s.exe)[p[1]] = p[2];
         }
     }
     return s;
@@ -148,6 +153,10 @@ void write_saved(const Saved &s) {
         std::fprintf(f, "title\t%s\t%s\n", k.c_str(), t.c_str());
     for (const auto &[k, t] : s.played)
         std::fprintf(f, "played\t%s\t%lld\n", k.c_str(), t);
+    for (const auto &[k, v] : s.start)
+        std::fprintf(f, "start\t%s\t%s\n", k.c_str(), v.c_str());
+    for (const auto &[k, v] : s.exe)
+        std::fprintf(f, "exe\t%s\t%s\n", k.c_str(), v.c_str());
     const bool ok = std::fflush(f) == 0;
     std::fclose(f);
     if (ok)
@@ -445,8 +454,9 @@ std::vector<LibraryItem> library_scan(PathResolver resolve) {
             it.key = "steam:" + it.appid;
             if (saved.hidden.count(it.key))
                 continue;
+            it.manifest = m;
             it.title = saved.titles.count(it.key) ? saved.titles[it.key] : name;
-            it.detail = "Steam";
+            it.detail = saved.start.count(it.key) && saved.start[it.key] == "nosteam" ? "Steam, starts without Steam" : "Steam";
             const auto mine = saved.played.find(it.key);
             it.played = std::max(std::atoll(vdf_get(acf, "LastPlayed").c_str()), mine == saved.played.end() ? 0ll : mine->second);
             const std::string cache = steam + "/appcache/librarycache";
@@ -539,6 +549,23 @@ void library_rename(const std::string &key, const std::string &title) {
         s.titles.erase(key);
     else
         s.titles[key] = title;
+    write_saved(s);
+}
+
+std::string library_choice(const std::string &what, const std::string &key) {
+    const Saved s = read_saved();
+    const auto &map = what == "start" ? s.start : s.exe;
+    const auto it = map.find(key);
+    return it == map.end() ? std::string() : it->second;
+}
+
+void library_choose(const std::string &what, const std::string &key, const std::string &value) {
+    Saved s = read_saved();
+    auto &map = what == "start" ? s.start : s.exe;
+    if (value.empty())
+        map.erase(key);
+    else
+        map[key] = value;
     write_saved(s);
 }
 

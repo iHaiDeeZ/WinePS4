@@ -3,3 +3,4 @@ out/
 tests/*.exe
 logs/
 research/
+deps/

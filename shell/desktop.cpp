@@ -41,7 +41,9 @@
 #include "usbmouse.h"
 #include "input.h"
 #include "keyboard.h"
+#include "gameprofile.h"
 #include "library.h"
+#include "nosteam.h"
 #include "picture.h"
 #include "ps4_canvas.h"
 #include "screen.h"
@@ -137,6 +139,21 @@ struct LibraryView {
     double last_launch_at = -100;
 };
 LibraryView lib;
+
+// (v01.23) A game's settings page, over the Library: its profile (gameprofile.h, by its program's name)
+// and, for a Steam game, how Cross starts it and the program Start without Steam runs
+struct GamePage {
+    bool open = false;
+    std::string key, title, appid, folder, manifest;
+    std::string program;                  // the program its profile goes by (a console path)
+    std::vector<SteamProgram> programs;   // a Steam game's (steam_programs)
+    GameProfile profile;
+    int sel = 0;                          // the chosen row
+    int top = 0;                          // pixels scrolled
+};
+GamePage gpage;
+std::string game_page_hit(float px, float py);
+void game_page_activate(int i);
 
 void apply_theme(bool light) {
     light_theme = light;
@@ -1423,7 +1440,7 @@ std::string text_clipboard;
 
 // What the keyboard's text is for (Wine: typed into the program window with the focus; Address and
 // Search: a Files window's bars; NoteText: typed into Notepad; HexGoto, HexBytes: the hex editor's)
-enum class TextFor { None, Rename, Color, Wine, Address, Search, NoteText, NoteFind, HexGoto, HexBytes, LibraryName };
+enum class TextFor { None, Rename, Color, Wine, Address, Search, NoteText, NoteFind, HexGoto, HexBytes, LibraryName, GameEnv, GameDxvk };
 struct TextRequest {
     TextFor what = TextFor::None;
     std::string path;  // the entry to rename
@@ -2199,14 +2216,18 @@ void add_one_process_switches(std::vector<std::string> &args) {
                                  "--disable-gpu-shader-disk-cache", "--enable-low-end-device-mode"});
 }
 
-// Starts a program as a process of its own (port/ps4_main.c); "" when it started, else why not
-std::string launch(std::vector<std::string> args) {
+// Starts a program as a process of its own (port/ps4_main.c); "" when it started, else why not. env:
+// KEY=VALUE for its process only (v01.23, the Library's Start without Steam)
+std::string launch(std::vector<std::string> args, const std::vector<std::string> &env = {}) {
     add_one_process_switches(args);
-    std::vector<char *> argv;
+    std::vector<char *> argv, envp;
     for (const std::string &a : args)
         argv.push_back(const_cast<char *>(a.c_str()));
     argv.push_back(nullptr);
-    const int pid = ps4_launch_program(argv.data());
+    for (const std::string &e : env)
+        envp.push_back(const_cast<char *>(e.c_str()));
+    envp.push_back(nullptr);
+    const int pid = env.empty() ? ps4_launch_program(argv.data()) : ps4_launch_program_env(argv.data(), envp.data());
     if (pid < 0)
         return errno == EAGAIN ? "Windows is still being set up: try again in a moment." : std::string("It could not start: ") + std::strerror(errno);
     {
@@ -3554,13 +3575,43 @@ void show_library(bool user, const std::string &select) {
 void hide_library(bool user) {
     lib.shown = false;
     if (user)
-        lib.following = false;
+        lib.following = false, gpage.open = false;
+}
+
+// (v01.23) Start without Steam is on (Settings > Apps) and the package has gbe_fork
+bool nosteam_on() { return env_get("WINEPS4_NOSTEAM") != "0" && nosteam_available(); }
+
+// (v01.23) A Steam game started without the Steam client (nosteam.h): gbe_fork's folder and settings
+// made, the game's program started with them. False when it couldn't (a message says why).
+bool library_start_nosteam(const LibraryItem &it) {
+    if (!nosteam_on()) {
+        show_message("Start without Steam", nosteam_available() ? "Start without Steam is off: Settings > Apps > Steam games without Steam."
+                                                                : "This WinePS4 package has no gbe_fork (/app0/wine/gbe).");
+        return false;
+    }
+    if (!ps4_wine_ready()) {
+        show_message(it.title, "Windows is still starting: try again in a moment.");
+        return false;
+    }
+    const NoSteamStart s = nosteam_prepare(resolve_windows_path, it.appid, it.folder, it.manifest, library_choice("exe", it.key));
+    if (!s.error.empty()) {
+        show_message("Start without Steam: " + it.title, s.error);
+        return false;
+    }
+    const std::string error = launch(s.args, s.env);
+    if (!error.empty()) {
+        show_message(it.title, error);
+        return false;
+    }
+    toast = Toast{"Starting " + it.title + " without Steam, as " + s.account, now_seconds() + 4};
+    return true;
 }
 
 // A program from the Library: Files' and Start's way (run_program), a Steam game as its desktop shortcut
 // (steam.exe steam://rungameid/<appid>: Steam starts it, or itself and then it). The Library stays until
-// a window comes (library_follow).
-void library_launch(int i) {
+// a window comes (library_follow). how (v01.23), a Steam game's: 0 as its settings page says (Cross),
+// 1 with Steam, 2 without Steam.
+void library_launch(int i, int how = 0) {
     if (i < 0 || i >= static_cast<int>(lib.items.size()))
         return;
     const LibraryItem it = lib.items[i];
@@ -3576,7 +3627,12 @@ void library_launch(int i) {
     lib.newest = 0;
     lib.launched = t, lib.gone = 0, lib.returned = 0;
     if (!it.appid.empty()) {
-        open_url(it.title, "steam://rungameid/" + it.appid);
+        if (how == 2 || (how == 0 && nosteam_on() && library_choice("start", it.key) == "nosteam")) {
+            if (!library_start_nosteam(it))
+                lib.following = false, lib.last_launch.clear();
+        } else {
+            open_url(it.title, "steam://rungameid/" + it.appid);
+        }
         library_played(it.key);
         return;
     }
@@ -3717,6 +3773,8 @@ void library_move(int dx, int dy) {
 }
 
 std::string library_hit(float px, float py) {
+    if (gpage.open)
+        return game_page_hit(px, py);
     for (int j = 0; j < static_cast<int>(library_buttons().size()); j++)
         if (library_button_rect(j).contains(px, py))
             return "lib:btn:" + std::to_string(j);
@@ -3727,7 +3785,12 @@ std::string library_hit(float px, float py) {
 }
 
 void library_click(const std::string &key) {
-    if (key.rfind("lib:btn:", 0) == 0) {
+    if (key.rfind("lib:row:", 0) == 0) {
+        if (gpage.open) {
+            gpage.sel = number_after(key, "lib:row:");
+            game_page_activate(gpage.sel);
+        }
+    } else if (key.rfind("lib:btn:", 0) == 0) {
         lib.header = number_after(key, "lib:btn:");
         library_button(lib.header);
     } else if (key.rfind("lib:tile:", 0) == 0) {
@@ -3739,6 +3802,13 @@ void library_click(const std::string &key) {
 
 // The pointer over a tile or a button chooses it (a mouse, the touch pad); true when that changed
 bool library_hover(const std::string &key) {
+    if (key.rfind("lib:row:", 0) == 0) {
+        const int i = number_after(key, "lib:row:");
+        if (!gpage.open || i == gpage.sel)
+            return false;
+        gpage.sel = i;
+        return true;
+    }
     if (key.rfind("lib:tile:", 0) == 0) {
         const int i = number_after(key, "lib:tile:");
         if (i == lib.sel && lib.header < 0)
@@ -3756,13 +3826,587 @@ bool library_hover(const std::string &key) {
     return false;
 }
 
+// --- a game's settings page (v01.23) ---------------------------------------------------------------------
+// Over the Library: Triangle on a game > Game settings. A row per setting: the D-pad or the left stick up
+// and down, left and right (or Cross) change it, Square or Triangle puts it back to its default (or takes
+// a line away), Circle goes back to the grid. Each change is saved at once in the game's profile
+// (gameprofile.h, by its program's file name) and read when the program next starts: its Windows version,
+// the cores it sees, Direct3D through DXVK or Wine's own, DXVK's frame counter, a frame cap, vertical
+// sync and texture filtering (dxvk.conf options), Settings > Diagnostics' switches that act in a
+// program's process, and any other environment variable or dxvk.conf line. A Steam game's page also says
+// whether Cross starts it with Steam or without, and which of its programs runs without Steam.
+
+enum class RowKind { Heading, Choice, Action, EnvLine, DxvkLine };
+struct PageRow {
+    RowKind kind = RowKind::Heading;
+    std::string id, label, detail;
+    std::vector<std::string> values;  // a choice's, shown
+    int value = 0;                    // the one it has
+};
+
+// Settings > Diagnostics' switches that act in a program's own process (the rest are the desktop's, or
+// apply when WinePS4 starts again)
+const char *const PAGE_TOGGLES[] = {"WINEPS4_HANG_DUMP", "WINEDEBUG", "WINEPS4_VM_LOG", "WINEPS4_FILE_READ_LOG", "WINEPS4_SOCKET_LOG",
+                                    "WINEPS4_VULKAN_LOG", "WINEPS4_AUDIO_LOG", "WINEPS4_CODE_PROFILE", "WINEPS4_SOUND_FIR",
+                                    "WINEPS4_CRASH_TRACE", "WINEPS4_THREADS_RR", "WINEPS4_GPU_WAIT", "WINEPS4_FRAMES_SHM",
+                                    "WINEPS4_FRAMES_DIRECT", "WINEPS4_FRAMES_ASYNC", "WINEPS4_FAST_SYNC_32", "WINEPS4_FAST_QPC",
+                                    "WINEPS4_FAST_YIELD", "WINEPS4_VK_BATCH", "WINEPS4_VK_BATCH_LOG", "WINEPS4_CALL_PROBE"};
+// (Wine debug messages off for one game: the desktop's own WINEDEBUG, port/ps4_main.c, not none at all)
+const char *const QUIET_WINEDEBUG = "fixme-manipulation,fixme-dwmapi,fixme-appbar,fixme-media,fixme-bcrypt";
+struct PageChoice {
+    const char *label, *value;
+};
+const PageChoice PAGE_WINVERS[] = {{"Default", ""},           {"Windows 11", "win11"}, {"Windows 10", "win10"},   {"Windows 8.1", "win81"},
+                                   {"Windows 8", "win8"},     {"Windows 7", "win7"},   {"Windows Vista", "vista"}, {"Windows XP", "winxp"}};
+const PageChoice PAGE_HUDS[] = {{"Default", ""}, {"Off", ""}, {"Frames per second", "fps"}, {"Frames and frame times", "fps,frametimes"},
+                                {"Frames, times, GPU load", "fps,frametimes,gpuload"}, {"Everything", "full"}};
+const char *const PAGE_CAPS[] = {"", "20", "25", "30", "40", "45", "50", "60"};
+const char *const PAGE_ANISO[] = {"", "2", "4", "8", "16"};
+// the dxvk.conf options and variables rows of their own set (the rest are listed as lines)
+const char *const PAGE_DXVK_KEYS[] = {"d3d9.maxFrameRate", "dxgi.maxFrameRate", "d3d9.presentInterval", "dxgi.syncInterval",
+                                      "d3d9.samplerAnisotropy", "d3d11.samplerAnisotropy"};
+const char *const PAGE_ENV_KEYS[] = {"WINEPS4_WINVER", "WINEPS4_CPU_COUNT", "WINEPS4_DXVK", "DXVK_HUD"};
+constexpr int GP_TOP = 190, GP_ROW_H = 66, GP_HEAD_H = 58, GP_VALUE_W = 440;
+
+const Toggle *toggle_by_key(const std::string &key) {
+    for (const Toggle &t : TOGGLES)
+        if (key == t.key)
+            return &t;
+    return nullptr;
+}
+
+bool page_env_key(const std::string &key) {
+    for (const char *k : PAGE_ENV_KEYS)
+        if (key == k)
+            return true;
+    for (const char *k : PAGE_TOGGLES)
+        if (key == k)
+            return true;
+    return false;
+}
+
+bool page_dxvk_line(const std::string &line) {
+    std::string key = line.substr(0, line.find('='));
+    while (!key.empty() && (key.back() == ' ' || key.back() == '\t'))
+        key.pop_back();
+    for (const char *k : PAGE_DXVK_KEYS)
+        if (lower(key) == lower(k))
+            return true;
+    return false;
+}
+
+std::vector<PageRow> game_page_rows() {
+    std::vector<PageRow> rows;
+    const GameProfile &p = gpage.profile;
+    const auto heading = [&](const std::string &label, const std::string &detail) {
+        PageRow r;
+        r.label = label, r.detail = detail;
+        rows.push_back(r);
+    };
+    const auto choice = [&](const std::string &id, const std::string &label, const std::string &detail,
+                            const std::vector<std::string> &values, int value) {
+        PageRow r;
+        r.kind = RowKind::Choice, r.id = id, r.label = label, r.detail = detail, r.values = values;
+        r.value = std::clamp(value, 0, static_cast<int>(values.size()) - 1);
+        rows.push_back(r);
+    };
+    const auto action = [&](RowKind kind, const std::string &id, const std::string &label, const std::string &detail) {
+        PageRow r;
+        r.kind = kind, r.id = id, r.label = label, r.detail = detail;
+        rows.push_back(r);
+    };
+    if (!gpage.appid.empty()) {
+        heading("Steam", "");
+        const std::string why = !nosteam_available() ? "Without Steam needs gbe_fork in the package"
+                              : env_get("WINEPS4_NOSTEAM") == "0" ? "Without Steam is off: Settings > Apps"
+                                                                  : "Without Steam: no Steam client running (less memory, two of the PS4's 7 processes free)";
+        choice("start", "Cross starts it", why, {"With Steam", "Without Steam"}, library_choice("start", gpage.key) == "nosteam" ? 1 : 0);
+        std::vector<std::string> names;
+        int at = 0;
+        for (size_t i = 0; i < gpage.programs.size(); i++) {
+            names.push_back(base_name(gpage.programs[i].exe) + (gpage.programs[i].args.empty() ? "" : " " + gpage.programs[i].args));
+            if (gpage.programs[i].exe == gpage.program)
+                at = static_cast<int>(i);
+        }
+        if (names.empty())
+            names.push_back("None found");
+        choice("exe", "Program without Steam",
+               gpage.programs.empty() ? "No program was found in its folder" : gpage.programs[at].label + "; the settings below go by its name",
+               names, at);
+        action(RowKind::Action, "go", "Start without Steam now",
+               "As the account last signed in to Steam here; Steam Cloud's files stay in Steam's folder");
+    }
+    if (gpage.program.empty())
+        return rows;
+    heading("Windows", "Settings file: " + profile_file(gpage.program) + ", read when it starts");
+    std::vector<std::string> names;
+    int at = 0;
+    for (size_t i = 0; i < std::size(PAGE_WINVERS); i++) {
+        names.push_back(PAGE_WINVERS[i].label);
+        if (i > 0 && lower(p.env_value("WINEPS4_WINVER")) == PAGE_WINVERS[i].value)
+            at = static_cast<int>(i);
+    }
+    choice("winver", "Windows version", "What Windows' functions tell it (Wine's own default: Windows 10)", names, at);
+    names = {"Default (the app's)"};
+    for (int n = 1; n <= 8; n++)
+        names.push_back(std::to_string(n) + (n == 1 ? " core" : " cores"));
+    choice("cpus", "Processor cores it sees", "For old games that break with many cores or start a thread for each",
+           names, p.has_env("WINEPS4_CPU_COUNT") ? std::atoi(p.env_value("WINEPS4_CPU_COUNT").c_str()) : 0);
+    heading("Direct3D", "DXVK's options: given to it as dxvk.conf lines");
+    choice("d3d", "Direct3D 8 to 11", "DXVK on the PS4's GPU, or Wine's own (no GPU here: for games that draw little)",
+           {"Default", "DXVK", "Wine's own"}, !p.has_env("WINEPS4_DXVK") ? 0 : p.env_value("WINEPS4_DXVK") == "0" ? 2 : 1);
+    names.clear();
+    at = 0;
+    for (size_t i = 0; i < std::size(PAGE_HUDS); i++) {
+        names.push_back(PAGE_HUDS[i].label);
+        if (i > 0 && p.has_env("DXVK_HUD") && p.env_value("DXVK_HUD") == PAGE_HUDS[i].value)
+            at = static_cast<int>(i);
+    }
+    choice("hud", "Frame counter", std::string("DXVK's, in the corner (Settings > Apps has it ") + (env_get("DXVK_HUD").empty() ? "off" : "on") + " for all)",
+           names, at);
+    names = {"Off"};
+    at = 0;
+    for (size_t i = 1; i < std::size(PAGE_CAPS); i++) {
+        names.push_back(std::string(PAGE_CAPS[i]) + " a second");
+        if (p.dxvk_value("d3d9.maxFrameRate") == PAGE_CAPS[i] || p.dxvk_value("dxgi.maxFrameRate") == PAGE_CAPS[i])
+            at = static_cast<int>(i);
+    }
+    choice("cap", "Frame rate cap", "Frames drawn a second at most: a steadier game, a cooler PS4", names, at);
+    const std::string vsync = p.dxvk_value("d3d9.presentInterval").empty() ? p.dxvk_value("dxgi.syncInterval") : p.dxvk_value("d3d9.presentInterval");
+    choice("vsync", "Vertical sync", "Each frame waits for the screen's refresh (no tearing)", {"Default", "On", "Off"},
+           vsync.empty() ? 0 : vsync == "0" ? 2 : 1);
+    names = {"Default"};
+    at = 0;
+    for (size_t i = 1; i < std::size(PAGE_ANISO); i++) {
+        names.push_back(std::string(PAGE_ANISO[i]) + "x");
+        if (p.dxvk_value("d3d9.samplerAnisotropy") == PAGE_ANISO[i] || p.dxvk_value("d3d11.samplerAnisotropy") == PAGE_ANISO[i])
+            at = static_cast<int>(i);
+    }
+    choice("aniso", "Anisotropic filtering", "Sharper textures at an angle (a little more GPU work)", names, at);
+    for (size_t i = 0; i < p.dxvk.size(); i++)
+        if (!page_dxvk_line(p.dxvk[i]))
+            action(RowKind::DxvkLine, "dxvk:" + std::to_string(i), p.dxvk[i], "A dxvk.conf line of yours (Square: take it away)");
+    action(RowKind::Action, "add-dxvk", "Add a dxvk.conf line", "Any of DXVK's options, written as in dxvk.conf: d3d9.deferSurfaceCreation = True");
+    heading("Switches", "Settings > Diagnostics' switches, for this game's process only");
+    for (const char *key : PAGE_TOGGLES) {
+        const Toggle *t = toggle_by_key(key);
+        if (!t)
+            continue;
+        const std::string v = p.env_value(key);
+        const int state = !p.has_env(key) ? 0 : (*t->on_value ? v == t->on_value : v != t->off_value) ? 1 : 2;
+        choice(std::string("t:") + key, t->title, t->detail, {std::string("Default (") + (toggle_on(*t) ? "on)" : "off)"), "On", "Off"}, state);
+    }
+    heading("Environment variables", "For this game's process and the programs it starts");
+    for (size_t i = 0; i < p.env.size(); i++)
+        if (!page_env_key(p.env[i].first))
+            action(RowKind::EnvLine, "env:" + std::to_string(i), p.env[i].first + "=" + p.env[i].second,
+                   p.env[i].second.empty() ? "Taken away for it (Square: take this line away)" : "A variable of yours (Square: take it away)");
+    action(RowKind::Action, "add-env", "Add a variable", "NAME=value, e.g. DXVK_ASYNC=1 or WINEDLLOVERRIDES=dinput8=n,b");
+    action(RowKind::Action, "reset", "Remove this game's settings", "Everything on this page back to its default (its settings file deleted)");
+    return rows;
+}
+
+// Each row's place, before scrolling (y from the top of the list)
+std::vector<Rect> game_page_layout(const std::vector<PageRow> &rows) {
+    std::vector<Rect> rects;
+    int y = 0;
+    for (const PageRow &r : rows) {
+        const int h = r.kind == RowKind::Heading ? GP_HEAD_H : GP_ROW_H;
+        rects.push_back(Rect{LIB_LEFT, y, W - 2 * LIB_LEFT, h - 8});
+        y += h;
+    }
+    return rects;
+}
+
+int game_page_view_h() { return H - LIB_HINTS_H - 14 - GP_TOP; }
+
+void game_page_keep_in_view() {
+    const std::vector<PageRow> rows = game_page_rows();
+    if (rows.empty())
+        return;
+    gpage.sel = std::clamp(gpage.sel, 0, static_cast<int>(rows.size()) - 1);
+    while (gpage.sel < static_cast<int>(rows.size()) - 1 && rows[gpage.sel].kind == RowKind::Heading)
+        gpage.sel++;
+    const std::vector<Rect> rects = game_page_layout(rows);
+    // (the heading over the chosen row shows with it)
+    const int first = gpage.sel > 0 && rows[gpage.sel - 1].kind == RowKind::Heading ? gpage.sel - 1 : gpage.sel;
+    if (rects[first].y < gpage.top)
+        gpage.top = rects[first].y;
+    const Rect &r = rects[gpage.sel];
+    if (r.y + r.h > gpage.top + game_page_view_h())
+        gpage.top = r.y + r.h - game_page_view_h();
+    gpage.top = std::max(0, gpage.top);
+}
+
+void game_page_open(int i) {
+    if (i < 0 || i >= static_cast<int>(lib.items.size()))
+        return;
+    const LibraryItem &it = lib.items[i];
+    gpage = GamePage{};
+    gpage.open = true;
+    gpage.key = it.key, gpage.title = it.title, gpage.appid = it.appid, gpage.folder = it.folder, gpage.manifest = it.manifest;
+    if (!it.appid.empty()) {
+        gpage.programs = steam_programs(resolve_windows_path, it.appid, it.folder);
+        const std::string chosen = library_choice("exe", it.key);
+        gpage.program = !chosen.empty() && is_file(chosen) ? chosen : gpage.programs.empty() ? std::string() : gpage.programs[0].exe;
+    } else {
+        gpage.program = it.path;
+        if (ends_with(lower(it.path), ".lnk")) {  // (a shortcut: the program it starts, whose process reads it)
+            const std::string target = lnk_target(it.path);
+            if (!target.empty())
+                gpage.program = target;
+        }
+    }
+    gpage.profile = profile_load(gpage.program);
+    menu.open = false;
+    game_page_keep_in_view();
+}
+
+void game_page_close() {
+    gpage.open = false;
+    library_refresh(gpage.key);
+}
+
+void game_page_save() {
+    if (!profile_save(gpage.profile))
+        toast = Toast{"Could not save " + profile_file(gpage.program), now_seconds() + 4};
+    else
+        toast = Toast{"Saved: from the next time " + base_name(gpage.program) + " starts", now_seconds() + 3};
+}
+
+// A choice row set to its value v
+void game_page_set(const PageRow &row, int v) {
+    const int n = static_cast<int>(row.values.size());
+    if (n == 0)
+        return;
+    v = std::clamp(v, 0, n - 1);
+    GameProfile &p = gpage.profile;
+    if (row.id == "start") {
+        library_choose("start", gpage.key, v == 1 ? "nosteam" : "");
+        toast = Toast{v == 1 ? "Cross starts " + gpage.title + " without Steam" : "Cross starts " + gpage.title + " with Steam", now_seconds() + 3};
+        return;
+    }
+    if (row.id == "exe") {
+        if (gpage.programs.empty())
+            return;
+        gpage.program = gpage.programs[v].exe;
+        library_choose("exe", gpage.key, v == 0 ? "" : gpage.program);
+        gpage.profile = profile_load(gpage.program);
+        toast = Toast{"Without Steam: " + base_name(gpage.program), now_seconds() + 3};
+        return;
+    }
+    if (row.id == "winver") {
+        if (v == 0)
+            p.remove_env("WINEPS4_WINVER");
+        else
+            p.set_env("WINEPS4_WINVER", PAGE_WINVERS[v].value);
+    } else if (row.id == "cpus") {
+        if (v == 0)
+            p.remove_env("WINEPS4_CPU_COUNT");
+        else
+            p.set_env("WINEPS4_CPU_COUNT", std::to_string(v));
+    } else if (row.id == "d3d") {
+        if (v == 0)
+            p.remove_env("WINEPS4_DXVK");
+        else
+            p.set_env("WINEPS4_DXVK", v == 2 ? "0" : "");  // ("": DXVK even when Settings > Apps has it off)
+    } else if (row.id == "hud") {
+        if (v == 0)
+            p.remove_env("DXVK_HUD");
+        else
+            p.set_env("DXVK_HUD", PAGE_HUDS[v].value);
+    } else if (row.id == "cap") {
+        p.set_dxvk("d3d9.maxFrameRate", PAGE_CAPS[v]);
+        p.set_dxvk("dxgi.maxFrameRate", PAGE_CAPS[v]);
+    } else if (row.id == "vsync") {
+        const char *value = v == 0 ? "" : v == 1 ? "1" : "0";
+        p.set_dxvk("d3d9.presentInterval", value);
+        p.set_dxvk("dxgi.syncInterval", value);
+    } else if (row.id == "aniso") {
+        p.set_dxvk("d3d9.samplerAnisotropy", PAGE_ANISO[v]);
+        p.set_dxvk("d3d11.samplerAnisotropy", PAGE_ANISO[v]);
+    } else if (row.id.rfind("t:", 0) == 0) {
+        const std::string key = row.id.substr(2);
+        const Toggle *t = toggle_by_key(key);
+        if (!t)
+            return;
+        if (v == 0)
+            p.remove_env(key);
+        else if (v == 1)
+            p.set_env(key, t->on_value);
+        else
+            p.set_env(key, key == "WINEDEBUG" && !*t->off_value ? QUIET_WINEDEBUG : t->off_value);
+    } else {
+        return;
+    }
+    game_page_save();
+}
+
+void game_page_add(bool dxvk, std::string text) {
+    while (!text.empty() && (text.back() == ' ' || text.back() == '\t'))
+        text.pop_back();
+    while (!text.empty() && (text.front() == ' ' || text.front() == '\t'))
+        text.erase(text.begin());
+    if (text.empty() || !gpage.open)
+        return;
+    const size_t eq = text.find('=');
+    std::string key = eq == std::string::npos ? text : text.substr(0, eq);
+    while (!key.empty() && key.back() == ' ')
+        key.pop_back();
+    const bool name_ok = !key.empty() && std::all_of(key.begin(), key.end(), [&](char ch) {
+        return std::isalnum(static_cast<unsigned char>(ch)) || ch == '_' || (dxvk && ch == '.');
+    });
+    if (eq == std::string::npos || !name_ok) {
+        show_message(dxvk ? "Add a dxvk.conf line" : "Add a variable",
+                     dxvk ? "Write it as option = value, e.g. d3d9.deferSurfaceCreation = True." : "Write it as NAME=value, e.g. DXVK_ASYNC=1.");
+        return;
+    }
+    if (dxvk) {
+        std::string value = text.substr(eq + 1);
+        while (!value.empty() && value.front() == ' ')
+            value.erase(value.begin());
+        gpage.profile.set_dxvk(key, value);
+    } else {
+        gpage.profile.set_env(key, text.substr(eq + 1));
+    }
+    game_page_save();
+}
+
+// Cross (or a click) on a row
+void game_page_activate(int i) {
+    const std::vector<PageRow> rows = game_page_rows();
+    if (i < 0 || i >= static_cast<int>(rows.size()))
+        return;
+    const PageRow &row = rows[i];
+    if (row.kind == RowKind::Choice) {
+        game_page_set(row, (row.value + 1) % static_cast<int>(row.values.size()));
+    } else if (row.id == "go") {
+        for (int k = 0; k < static_cast<int>(lib.items.size()); k++)
+            if (lib.items[k].key == gpage.key) {
+                library_launch(k, 2);
+                break;
+            }
+    } else if (row.id == "add-env" || row.id == "add-dxvk") {
+        const bool dxvk = row.id == "add-dxvk";
+        text_request = TextRequest{dxvk ? TextFor::GameDxvk : TextFor::GameEnv, gpage.key, 0};
+        if (!keyboard_open(dxvk ? "dxvk.conf line for " + gpage.profile.name + " (option = value)"
+                                : "Variable for " + gpage.profile.name + " (NAME=value)", ""))
+            text_request = TextRequest{};
+    } else if (row.id == "reset") {
+        const std::string name = gpage.profile.name;
+        gpage.profile = GameProfile{};
+        gpage.profile.name = name;
+        game_page_save();
+        if (!gpage.appid.empty()) {
+            library_choose("start", gpage.key, "");
+            library_choose("exe", gpage.key, "");
+            gpage.program = gpage.programs.empty() ? std::string() : gpage.programs[0].exe;
+            gpage.profile = profile_load(gpage.program);
+        }
+        toast = Toast{gpage.title + "'s settings are back to their defaults", now_seconds() + 3};
+    }
+}
+
+// Square, Triangle, Delete on a row: a line taken away, a choice back to its default
+void game_page_remove(int i) {
+    const std::vector<PageRow> rows = game_page_rows();
+    if (i < 0 || i >= static_cast<int>(rows.size()))
+        return;
+    const PageRow &row = rows[i];
+    if (row.kind == RowKind::Choice) {
+        if (row.value != 0)
+            game_page_set(row, 0);
+        return;
+    }
+    const size_t at = static_cast<size_t>(std::atoi(row.id.c_str() + row.id.find(':') + 1));
+    if (row.kind == RowKind::EnvLine && at < gpage.profile.env.size())
+        gpage.profile.env.erase(gpage.profile.env.begin() + static_cast<long>(at));
+    else if (row.kind == RowKind::DxvkLine && at < gpage.profile.dxvk.size())
+        gpage.profile.dxvk.erase(gpage.profile.dxvk.begin() + static_cast<long>(at));
+    else
+        return;
+    game_page_save();
+    game_page_keep_in_view();
+}
+
+// Up and down over the rows that can be chosen
+void game_page_move(int d) {
+    const std::vector<PageRow> rows = game_page_rows();
+    int i = gpage.sel;
+    for (int steps = std::abs(d); steps > 0; steps--) {
+        int to = i;
+        do
+            to += d > 0 ? 1 : -1;
+        while (to >= 0 && to < static_cast<int>(rows.size()) && rows[to].kind == RowKind::Heading);
+        if (to < 0 || to >= static_cast<int>(rows.size()))
+            break;
+        i = to;
+    }
+    gpage.sel = i;
+    game_page_keep_in_view();
+}
+
+std::string game_page_hit(float px, float py) {
+    if (py < GP_TOP || py > H - LIB_HINTS_H)
+        return "lib";
+    const std::vector<PageRow> rows = game_page_rows();
+    const std::vector<Rect> rects = game_page_layout(rows);
+    for (size_t i = 0; i < rows.size(); i++) {
+        Rect r = rects[i];
+        r.y += GP_TOP - gpage.top;
+        if (rows[i].kind != RowKind::Heading && r.contains(px, py))
+            return "lib:row:" + std::to_string(i);
+    }
+    return "lib";
+}
+
+// The controller on the page (library_input's for it)
+bool game_page_input(Input &in) {
+    constexpr uint32_t DIRS = BTN_UP | BTN_DOWN | BTN_LEFT | BTN_RIGHT;
+    bool changed = false;
+    if (in.pointer_dx != 0 || in.pointer_dy != 0) {
+        if (!lib.pointer)
+            changed = true;
+        lib.pointer = true;
+    }
+    if (in.repeat & DIRS) {
+        lib.pointer = false;
+        if (in.repeat & BTN_UP) game_page_move(-1);
+        if (in.repeat & BTN_DOWN) game_page_move(1);
+        if (in.repeat & (BTN_LEFT | BTN_RIGHT)) {
+            const std::vector<PageRow> rows = game_page_rows();
+            if (gpage.sel < static_cast<int>(rows.size()) && rows[gpage.sel].kind == RowKind::Choice) {
+                const PageRow &row = rows[gpage.sel];
+                const int v = row.value + ((in.repeat & BTN_RIGHT) ? 1 : -1);
+                if (v >= 0 && v < static_cast<int>(row.values.size()))
+                    game_page_set(row, v);
+            }
+        }
+        changed = true;
+    }
+    in.repeat &= ~DIRS;
+    lib.scroll += in.scroll;
+    in.scroll = 0;
+    for (; lib.scroll >= 1; lib.scroll -= 1)
+        game_page_move(1), changed = true;
+    for (; lib.scroll <= -1; lib.scroll += 1)
+        game_page_move(-1), changed = true;
+    if (in.pressed & (BTN_PREV | BTN_NEXT)) {
+        game_page_move((in.pressed & BTN_NEXT) ? 8 : -8);
+        changed = true;
+    }
+    if (!lib.pointer && (in.pressed & BTN_CLICK)) {
+        in.pressed &= ~BTN_CLICK;
+        game_page_activate(gpage.sel);
+        changed = true;
+    }
+    if (in.pressed & (BTN_MENU | BTN_SWITCH)) {  // (also with the pointer: no menu on the page)
+        game_page_remove(gpage.sel);
+        changed = true;
+    }
+    if (in.pressed & BTN_BACK) {
+        game_page_close();
+        changed = true;
+    }
+    in.pressed &= ~(BTN_START | BTN_SWITCH | BTN_MENU | BTN_PREV | BTN_NEXT | BTN_BACK);
+    return changed;
+}
+
+void draw_game_page(Canvas &c) {
+    c.clear_gradient(rgb(0x1b2433), LIB_BOTTOM);
+    c.text(LIB_LEFT, 108, "Game settings", 46, LIB_TEXT, Weight::Bold);
+    c.text(LIB_LEFT, 146, gpage.title + (gpage.program.empty() ? std::string() : "   |   " + base_name(gpage.program)), 17, LIB_TEXT2,
+           Weight::Regular, W - 2 * LIB_LEFT);
+    const std::vector<PageRow> rows = game_page_rows();
+    const std::vector<Rect> rects = game_page_layout(rows);
+    const int bottom = H - LIB_HINTS_H - 10;
+    if (rows.empty())
+        c.text(LIB_LEFT, GP_TOP + 40, "Nothing to set for it.", 20, LIB_TEXT2);
+    for (size_t i = 0; i < rows.size(); i++) {
+        const PageRow &row = rows[i];
+        Rect r = rects[i];
+        r.y += GP_TOP - gpage.top;
+        if (r.y < GP_TOP - 4 || r.y + r.h > bottom)
+            continue;
+        if (row.kind == RowKind::Heading) {
+            const int lw = c.text(r.x, r.y + 38, row.label, 24, LIB_TEXT, Weight::Bold);
+            if (!row.detail.empty())
+                c.text(r.x + lw + 20, r.y + 38, row.detail, 14, LIB_TEXT3, Weight::Regular, r.w - lw - 20);
+            continue;
+        }
+        const bool on = static_cast<int>(i) == gpage.sel;
+        if (on) {
+            c.fill_round_rect(r.x - 4, r.y - 4, r.w + 8, r.h + 8, 15, LIB_ACCENT);
+            c.fill_round_rect(r.x, r.y, r.w, r.h, 12, rgb(0x161c28));
+        } else {
+            c.fill_round_rect(r.x, r.y, r.w, r.h, 12, rgb(0xffffff, 0x10));
+        }
+        const int text_w = r.w - GP_VALUE_W - 40;
+        c.text(r.x + 22, r.y + 26, row.label, 18, LIB_TEXT, on ? Weight::Bold : Weight::Regular, text_w);
+        c.text(r.x + 22, r.y + 48, row.detail, 13, LIB_TEXT3, Weight::Regular, text_w);
+        const int vx = r.x + r.w - GP_VALUE_W, cy = r.y + r.h / 2;
+        if (row.kind == RowKind::Choice) {
+            const std::string &value = row.values[static_cast<size_t>(row.value)];
+            c.text_centered(vx + GP_VALUE_W / 2, cy + 7, value, 18, row.value == 0 ? LIB_TEXT2 : LIB_TEXT, row.value == 0 ? Weight::Regular : Weight::Bold);
+            if (on) {
+                const Color left = row.value > 0 ? LIB_TEXT : rgb(0xffffff, 0x30);
+                const Color right = row.value + 1 < static_cast<int>(row.values.size()) ? LIB_TEXT : rgb(0xffffff, 0x30);
+                c.line(vx + 30.f, cy - 9.f, vx + 22.f, static_cast<float>(cy), 3.f, left);
+                c.line(vx + 22.f, static_cast<float>(cy), vx + 30.f, cy + 9.f, 3.f, left);
+                c.line(vx + GP_VALUE_W - 30.f, cy - 9.f, vx + GP_VALUE_W - 22.f, static_cast<float>(cy), 3.f, right);
+                c.line(vx + GP_VALUE_W - 22.f, static_cast<float>(cy), vx + GP_VALUE_W - 30.f, cy + 9.f, 3.f, right);
+            }
+            // (how many values, where this one is: a dot each, up to 9)
+            const int n = static_cast<int>(row.values.size());
+            if (n <= 9)
+                for (int k = 0; k < n; k++)
+                    c.fill_circle(vx + GP_VALUE_W / 2.f + (k - (n - 1) / 2.f) * 12.f, cy + 20.f, 3.f,
+                                  k == row.value ? LIB_ACCENT : rgb(0xffffff, 0x30));
+        } else if (on) {
+            if (row.kind == RowKind::Action) {
+                c.cross_button(vx + GP_VALUE_W - 40.f, static_cast<float>(cy), 13.f);
+            } else {
+                c.square_button(vx + GP_VALUE_W - 40.f, static_cast<float>(cy), 13.f);
+                c.text(vx + GP_VALUE_W - 130, cy + 6, "Remove", 16, LIB_TEXT2);
+            }
+        }
+    }
+    if (gpage.top > 0)  // (more above, more below: a line)
+        c.fill_rect(0, GP_TOP - 6, W, 1, rgb(0xffffff, 0x18));
+    if (!rects.empty() && rects.back().y + rects.back().h - gpage.top > game_page_view_h())
+        c.fill_rect(0, bottom, W, 1, rgb(0xffffff, 0x18));
+    // the buttons' hints
+    c.fill_rect(0, H - LIB_HINTS_H, W, LIB_HINTS_H, rgb(0x000000, 0xb0));
+    c.fill_rect(0, H - LIB_HINTS_H, W, 1, rgb(0xffffff, 0x18));
+    int x = LIB_LEFT;
+    const int cy = H - LIB_HINTS_H / 2;
+    const auto hint = [&](void (Canvas::*glyph)(float, float, float), const char *label) {
+        (c.*glyph)(static_cast<float>(x + 14), static_cast<float>(cy), 14.f);
+        x += 36;
+        x += c.text(x, cy + 6, label, 17, LIB_TEXT2) + 34;
+    };
+    const bool choice = gpage.sel < static_cast<int>(rows.size()) && rows[gpage.sel].kind == RowKind::Choice;
+    hint(&Canvas::cross_button, choice ? "Next" : "Select");
+    if (choice)
+        x += c.text(x, cy + 6, "Left / Right  Choose", 17, LIB_TEXT2) + 34;
+    hint(&Canvas::square_button, choice ? "Default" : "Remove");
+    hint(&Canvas::circle_button, "Back");
+}
+
 // A tile's menu (its own items, then the Library's), or the Library's alone
 void library_menu(const std::string &target, std::vector<MenuItem> &items) {
     const int i = target.rfind("lib:tile:", 0) == 0 ? number_after(target, "lib:tile:") : -1;
     if (i >= 0 && i < static_cast<int>(lib.items.size())) {
         const LibraryItem &it = lib.items[i];
         lib.sel = i, lib.header = -1;
-        items.push_back({"Play", "libm-play"});
+        if (it.appid.empty()) {
+            items.push_back({"Play", "libm-play"});
+        } else {  // (v01.23) a Steam game: either way, whichever Cross does
+            items.push_back({"Start with Steam", "libm-steam"});
+            items.push_back({"Start without Steam", "libm-nosteam", nosteam_on()});
+        }
+        const std::string l = lower(it.path);
+        items.push_back({"Game settings", "libm-settings", !ends_with(l, ".bat") && !ends_with(l, ".cmd")});
         items.push_back({"Open file location", "libm-folder", !it.folder.empty() && is_dir(it.folder)});
         items.push_back({"Rename", "libm-rename"});
         items.push_back({"Cover picture", "libm-cover"});
@@ -3778,6 +4422,8 @@ void library_menu(const std::string &target, std::vector<MenuItem> &items) {
 
 // The chosen tile's menu at its right edge (the controller: the pointer is hidden)
 void library_menu_for_selection() {
+    if (gpage.open)
+        return;
     if (lib.header >= 0 || lib.items.empty()) {
         const Rect b = library_button_rect(std::max(0, lib.header));
         open_menu("lib", static_cast<float>(b.x), static_cast<float>(b.y + b.h + 6));
@@ -3797,6 +4443,10 @@ void library_menu_action(const std::string &action, const std::string &target) {
     const LibraryItem it = on_item ? lib.items[i] : LibraryItem{};
     if (action == "libm-play" && on_item) {
         library_launch(i);
+    } else if ((action == "libm-steam" || action == "libm-nosteam") && on_item) {
+        library_launch(i, action == "libm-steam" ? 1 : 2);
+    } else if (action == "libm-settings" && on_item) {
+        game_page_open(i);
     } else if (action == "libm-folder" && on_item) {
         hide_library();
         if (Window *f = open_window(Kind::Files, it.folder); f && !it.path.empty())
@@ -3855,6 +4505,8 @@ bool library_input(Input &in) {
         in.pressed &= ~(BTN_START | BTN_SWITCH | BTN_PREV | BTN_NEXT);
         return changed;
     }
+    if (gpage.open)
+        return game_page_input(in);
     if (in.pointer_dx != 0 || in.pointer_dy != 0) {
         if (!lib.pointer)
             changed = true;
@@ -3952,6 +4604,10 @@ void draw_library_tile(Canvas &c, int i, bool chosen) {
 }
 
 void draw_library(Canvas &c) {
+    if (gpage.open) {
+        draw_game_page(c);
+        return;
+    }
     const int n = static_cast<int>(lib.items.size());
     // the background: from the chosen tile's colours at the top to black
     Color top = rgb(0x18202e);
@@ -4161,7 +4817,13 @@ Rect rules_card(const Window &w) { return card_at(w, 150, 84); }
 Rect outside_card(const Window &w) { return card_at(w, 244, 84); }
 Rect dxvk_card(const Window &w) { return card_at(w, 338, 84); }
 Rect fps_card(const Window &w) { return card_at(w, 432, 84); }
-Rect app_row(const Window &w, int i) { return card_at(w, 572 + i * 70, 62); }
+// (v01.23) Steam games without the Steam client, and per-game settings: two half cards
+Rect nosteam_card(const Window &w) { Rect r = card_at(w, 526, 84); r.w = (r.w - 10) / 2; return r; }
+Rect profiles_card(const Window &w) {
+    const Rect r = card_at(w, 526, 84), left = nosteam_card(w);
+    return Rect{left.x + left.w + 10, r.y, r.w - left.w - 10, r.h};
+}
+Rect app_row(const Window &w, int i) { return card_at(w, 666 + i * 70, 62); }
 Rect app_uninstall(const Window &w, int i) { const Rect r = app_row(w, i); return Rect{r.x + r.w - 140, r.y + 13, 120, 36}; }
 
 // --- typing on a USB keyboard: characters, edit boxes ---------------------------------------------
@@ -5155,6 +5817,8 @@ void finish_text(const std::string &text) {
     case TextFor::Wine: winwin_text(text); return;
     case TextFor::Rename: finish_rename(w, request.path, text); return;
     case TextFor::LibraryName: library_finish_rename(request.path, text); return;
+    case TextFor::GameEnv: game_page_add(false, text); return;
+    case TextFor::GameDxvk: game_page_add(true, text); return;
     case TextFor::Address:
         if (w)
             go_to_address(*w, text);
@@ -5525,9 +6189,38 @@ void log_key_routes(double now) {
     r.since = now;
 }
 
+// The game settings page on a USB keyboard: arrows, Page Up/Down, Enter or Space, Delete, Esc or Backspace
+void game_page_key(const KeyEvent &k) {
+    switch (k.vkey) {
+    case VK_UP: game_page_move(-1); break;
+    case VK_DOWN: game_page_move(1); break;
+    case VK_PRIOR: game_page_move(-8); break;
+    case VK_NEXT: game_page_move(8); break;
+    case VK_LEFT: case VK_RIGHT: {
+        const std::vector<PageRow> rows = game_page_rows();
+        if (gpage.sel < static_cast<int>(rows.size()) && rows[gpage.sel].kind == RowKind::Choice) {
+            const PageRow &row = rows[gpage.sel];
+            const int v = row.value + (k.vkey == VK_RIGHT ? 1 : -1);
+            if (v >= 0 && v < static_cast<int>(row.values.size()))
+                game_page_set(row, v);
+        }
+        break;
+    }
+    case VK_RETURN: case VK_SPACE: game_page_activate(gpage.sel); break;
+    case VK_DELETE: game_page_remove(gpage.sel); break;
+    case VK_ESCAPE: case VK_BACK: game_page_close(); break;
+    default: break;
+    }
+    lib.pointer = false;
+}
+
 // The Library on a USB keyboard: the arrows step, Enter starts, the menu key (or Shift+F10) gives the
 // menu, Delete removes, F2 renames, F5 reads the list again, Esc the desktop
 void library_key(const KeyEvent &k) {
+    if (gpage.open) {
+        game_page_key(k);
+        return;
+    }
     switch (k.vkey) {
     case VK_LEFT: library_move(-1, 0); break;
     case VK_RIGHT: library_move(1, 0); break;
@@ -5815,6 +6508,10 @@ std::string settings_hit(const Window &w, float px, float py) {
     } else if (w.page == PAGE_APPS) {
         if (fps_card(w).contains(px, py))
             return "fps";
+        if (nosteam_card(w).contains(px, py))
+            return "nosteam";
+        if (profiles_card(w).contains(px, py))
+            return "profiles";
         if (chromium_card(w).contains(px, py))
             return "chromium";
         if (rules_card(w).contains(px, py))
@@ -6086,6 +6783,20 @@ void settings_click(Window &w, const std::string &part) {
                       "installed programs and games, Steam, settings and logs.\n"
                       "WinePS4 closes; its next start sets Windows up again.\n"
                       "(Not over FTP: the Z: drive in it links to the whole PS4.)";
+    } else if (part == "nosteam") {
+        if (!nosteam_available()) {
+            toast = Toast{"This package has no gbe_fork: built without scripts/build-gbe.ps1", now_seconds() + 4};
+        } else {
+            const bool on = env_get("WINEPS4_NOSTEAM") == "0";
+            env_set("WINEPS4_NOSTEAM", on ? "" : "0");
+            toast = Toast{on ? "Steam games can start without Steam: Triangle on a game in the Library"
+                             : "Steam games start with Steam only", now_seconds() + 3};
+        }
+    } else if (part == "profiles") {
+        const bool on = env_get("WINEPS4_PROFILES") == "0";
+        env_set("WINEPS4_PROFILES", on ? "" : "0");
+        toast = Toast{on ? "Games read their own settings (Library > Triangle > Game settings): from the next game started"
+                         : "Games' own settings are left unread: from the next game started", now_seconds() + 3};
     } else if (part == "fps") {
         const bool on = env_get("DXVK_HUD").empty();
         env_set("DXVK_HUD", on ? "fps" : "");
@@ -7280,7 +7991,21 @@ void draw_apps_page(Canvas &c, const Window &w) {
     c.text(fr.x + 66, fr.y + 58, "Frames per second in the corner of Direct3D 8-11 games (DXVK's); from the next game started", 13,
            TEXT3, Weight::Regular, fr.w - 180);
     draw_switch(c, fr, !env_get("DXVK_HUD").empty());
-    c.text(a.x, a.y + 548, apps.empty() ? "No Windows programs are installed yet: run an installer (.exe or .msi) from Files."
+    // (v01.23) Steam games without the Steam client (gbe_fork), games' own settings (the Library's page)
+    const Rect nr = nosteam_card(w);
+    panel(c, nr.x, nr.y, nr.w, nr.h, 6, hover == id + "nosteam" ? CARD_HOT : CARD, CARD_BORDER);
+    draw_icon(c, Icon::Apps, nr.x + 34, nr.y + nr.h / 2.f, 26);
+    c.text(nr.x + 66, nr.y + 34, "Steam games without Steam", 16, TEXT);
+    c.text(nr.x + 66, nr.y + 58, nosteam_available() ? "Library: Triangle > Start without Steam (gbe_fork)" : "Not in this package (gbe_fork)",
+           13, TEXT3, Weight::Regular, nr.w - 170);
+    draw_switch(c, nr, nosteam_available() && env_get("WINEPS4_NOSTEAM") != "0");
+    const Rect pr = profiles_card(w);
+    panel(c, pr.x, pr.y, pr.w, pr.h, 6, hover == id + "profiles" ? CARD_HOT : CARD, CARD_BORDER);
+    draw_icon(c, Icon::Gauge, pr.x + 34, pr.y + pr.h / 2.f, 26);
+    c.text(pr.x + 66, pr.y + 34, "Per-game settings", 16, TEXT);
+    c.text(pr.x + 66, pr.y + 58, "Library: Triangle > Game settings; off: all are left unread", 13, TEXT3, Weight::Regular, pr.w - 170);
+    draw_switch(c, pr, env_get("WINEPS4_PROFILES") != "0");
+    c.text(a.x, a.y + 642, apps.empty() ? "No Windows programs are installed yet: run an installer (.exe or .msi) from Files."
                                         : "Installed apps (" + std::to_string(apps.size()) + ")",
            15, TEXT2);
     for (int i = 0; i < static_cast<int>(apps.size()); i++) {

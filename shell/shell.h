@@ -29,6 +29,8 @@ int ps4_shell_display_connected( int pid );
  * Windows command line, then its arguments, NULL-ended): its pid, or -1 (errno EAGAIN: not ready) */
 int ps4_wine_ready( void );
 int ps4_launch_program( char *const args[] );
+/* (v01.23) the same, with KEY=VALUE strings (NULL-ended) in its environment over the desktop's */
+int ps4_launch_program_env( char *const args[], char *const env[] );
 /* ends every program process, before the desktop exits or restarts */
 void ps4_end_programs( void );
 /* the mixer programs' sound streams come to (port/ps4_audio_desk.c), started with the desktop */

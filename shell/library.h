@@ -23,6 +23,7 @@ struct LibraryItem {
     bool cover_wide = false; // the cover is a wide banner (Steam's header.jpg), not a 2:3 one
     std::string detail;      // under its title: "Steam", the program's file name
     long long played = 0;    // when it was last started (Unix time), 0 never
+    std::string manifest;    // a Steam game's app manifest (appmanifest_<appid>.acf), the console's path
 };
 
 // A Windows path (C:\...) as the console's file, its names' case as on the disk (desktop.cpp's)
@@ -40,6 +41,10 @@ void library_unhide_all();
 int library_hidden_count();
 void library_rename(const std::string &key, const std::string &title);  // "" goes back to its own name
 void library_played(const std::string &key);                           // started now
+// (v01.23) A Steam game's choices on its settings page: "start" ("nosteam": Cross starts it without
+// Steam) and "exe" (the program Start without Steam runs, a console path; "" Steam's launch option)
+std::string library_choice(const std::string &what, const std::string &key);
+void library_choose(const std::string &what, const std::string &key, const std::string &value);
 // Whether a program file can go into the Library (by its name: .exe, .lnk, .bat, .cmd, .com)
 bool library_accepts(const std::string &path);
 

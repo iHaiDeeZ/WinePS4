@@ -21,6 +21,7 @@
  * any program once the PS4's 7 run, the desktop starts itself, outside the app's own processes: with
  * regular flexible memory only, ending with the desktop. Where the PS4 refuses local processes, they
  * are the desktop's forked children, which end themselves when the desktop is gone (the lifeline). */
+#include <ctype.h>
 #include <dirent.h>
 #include <pthread.h>
 #include <signal.h>
@@ -830,14 +831,15 @@ void ps4_process_ended( int pid, int code )
 }
 
 /* Starts /app0/wineps4.bin for args (a Unix path or Windows command line, then its arguments), with
- * extra_env added to the environment when it isn't NULL: its pid, or -1. A local process of the app;
- * where the PS4 refuses that, forked (the child only execs: the desktop has threads, nothing that
- * may lock after fork). */
-static int launch( char *const args[], const char *extra_env )
+ * extra_env's KEY=VALUE strings (a NULL-terminated list, or NULL) added to the environment, each in
+ * place of the desktop's own value of that key: its pid, or -1. A local process of the app; where the
+ * PS4 refuses that, forked (the child only execs: the desktop has threads, nothing that may lock after
+ * fork). */
+static int launch( char *const args[], char *const extra_env[] )
 {
     extern char **environ;
     char *argv[66], **envp = environ;
-    int argc = 0, pid, count = 0, local;
+    int argc = 0, pid, count = 0, extra = 0, local, i, j;
 
     argv[argc++] = (char *)"/app0/wineps4.bin";
     while (args[argc - 1] && argc < 65) argv[argc] = args[argc - 1], argc++;
@@ -847,13 +849,23 @@ static int launch( char *const args[], const char *extra_env )
         errno = EAGAIN;
         return -1;
     }
-    if (extra_env)
+    if (extra_env && extra_env[0])
     {
+        int n = 0;
+
         while (environ[count]) count++;
-        if (!(envp = malloc( (count + 2) * sizeof(*envp) ))) return -1;
-        memcpy( envp, environ, count * sizeof(*envp) );
-        envp[count] = (char *)extra_env;
-        envp[count + 1] = NULL;
+        while (extra_env[extra]) extra++;
+        if (!(envp = malloc( (count + extra + 1) * sizeof(*envp) ))) return -1;
+        for (i = 0; i < count; i++)  /* (the desktop's, less the keys extra_env gives) */
+        {
+            const char *eq = strchr( environ[i], '=' );
+            const size_t len = eq ? (size_t)(eq - environ[i]) + 1 : strlen( environ[i] );
+
+            for (j = 0; j < extra; j++) if (!strncmp( extra_env[j], environ[i], len )) break;
+            if (j == extra) envp[n++] = environ[i];
+        }
+        for (j = 0; j < extra; j++) envp[n++] = extra_env[j];
+        envp[n] = NULL;
     }
     pthread_mutex_lock( &ps4_spawn_lock );
     local = ps4_local_spawn( argv, envp, -1, 1, 2, -1 );
@@ -876,6 +888,13 @@ static int launch( char *const args[], const char *extra_env )
 int ps4_launch_program( char *const args[] )
 {
     return launch( args, NULL );
+}
+
+/* (v01.23) The same with environment variables for this program only (the Library's Start without
+ * Steam: the folder of gbe_fork's steam_api, the game's appid) */
+int ps4_launch_program_env( char *const args[], char *const env[] )
+{
+    return launch( args, env );
 }
 
 /* Before the desktop ends or restarts: the wineserver kills every Windows process it knows, the
@@ -1465,11 +1484,12 @@ static void boot_windows( void )
 {
     static char *const boot_args[] = { (char *)"C:\\windows\\system32\\wineboot.exe", (char *)"--init", NULL };
     static char *const desktop_args[] = { (char *)"C:\\windows\\system32\\explorer.exe", (char *)"/desktop", NULL };
+    static char *const boot_env[] = { (char *)"WINEPS4_BOOT=1", NULL };
     const double start = app_seconds();
     int pid;
 
     disable_prefix_update();
-    boot_pid = launch( boot_args, "WINEPS4_BOOT=1" );
+    boot_pid = launch( boot_args, boot_env );
     if (boot_pid == -1) logf_( "wineps4: wineboot did not start: %s\n", strerror( errno ) );
     explorer_pid = pid = launch( desktop_args, NULL );
     if (pid == -1) logf_( "wineps4: explorer.exe did not start: %s\n", strerror( errno ) );
@@ -1834,7 +1854,16 @@ static void gpu_environment( void )
 
     mkdir( DATA_DIR "/shadercache", 0777 );
     setenv( "MESA_SHADER_CACHE_DIR", DATA_DIR "/shadercache", 0 );
-    if (dxvk && !strcmp( dxvk, "0" )) setenv( "WINEDLLOVERRIDES", "d3d8,d3d9,d3d10core,d3d11,dxgi=b", 0 );
+    if (dxvk && !strcmp( dxvk, "0" ))
+    {
+        /* (v01.23: added to the desktop's WINEDLLOVERRIDES, winemenubuilder.exe=d; until then it was
+         * never set, the desktop's value being there already) */
+        const char *now = getenv( "WINEDLLOVERRIDES" );
+        char value[512];
+
+        snprintf( value, sizeof(value), "%s%sd3d8,d3d9,d3d10core,d3d11,dxgi=b", now && *now ? now : "", now && *now ? ";" : "" );
+        setenv( "WINEDLLOVERRIDES", value, 1 );
+    }
     /* OpenGL (v00.74, wineps4.drv's opengl.c): Mesa's surfaceless EGL on Zink, which runs on RADV without a DRM
      * device through Kopper (OrbisWeb's Mesa patch); EGL says how its start went (Settings > Diagnostics >
      * Vulkan log: debug lines, else warnings) and Zink when its guards catch a freed buffer */
@@ -1916,6 +1945,71 @@ static void program_env( const char *image )
         }
 }
 
+/* (v01.23) A program's own settings, from the Library's game settings page: /data/WinePS4/profiles/
+ * <its file name, lower case>.ini, e.g. gtaiv.exe.ini. Applied as its process starts, before Wine and
+ * the hang watch read their switches; the programs it starts inherit them (their environment):
+ *   [env]   KEY=VALUE lines put in the environment over the desktop's (KEY= with nothing: removed);
+ *           the game page writes WINEPS4_WINVER (ntdll's Windows version), WINEPS4_CPU_COUNT, DXVK_HUD,
+ *           WINEPS4_DXVK and Settings > Diagnostics' per-program switches here
+ *   [dxvk]  dxvk.conf lines (d3d9.maxFrameRate = 30), given to DXVK as DXVK_CONFIG ("; " between them)
+ * Lines starting with '#' or ';' are comments. Settings > Apps > Per-game settings off (WINEPS4_PROFILES=0):
+ * none is read. */
+static void program_profile( const char *image )
+{
+    const char *slash = image ? strrchr( image, 0x5c /* backslash */ ) : NULL, *name, *off = getenv( "WINEPS4_PROFILES" );
+    char path[512], line[1024], dxvk[2048] = "", *p;
+    int section = 0, count = 0;  /* (section 1 [env], 2 [dxvk]) */
+    size_t i, n;
+    FILE *f;
+
+    if (!image || (off && !strcmp( off, "0" ))) return;
+    name = slash ? slash + 1 : ((slash = strrchr( image, '/' )) ? slash + 1 : image);
+    n = (size_t)snprintf( path, sizeof(path), DATA_DIR "/profiles/" );
+    for (i = 0; name[i] && n < sizeof(path) - 5; i++) path[n++] = (char)tolower( (unsigned char)name[i] );
+    strcpy( path + n, ".ini" );
+    if (!(f = fopen( path, "r" ))) return;
+    while (fgets( line, sizeof(line), f ))
+    {
+        char *eq, *end = line + strlen( line );
+
+        while (end > line && (end[-1] == '\n' || end[-1] == '\r' || end[-1] == ' ' || end[-1] == '\t')) *--end = 0;
+        for (p = line; *p == ' ' || *p == '\t'; p++) {}
+        if (!*p || *p == '#' || *p == ';') continue;
+        if (*p == '[')
+        {
+            section = !strncasecmp( p, "[env]", 5 ) ? 1 : !strncasecmp( p, "[dxvk]", 6 ) ? 2 : 0;
+            continue;
+        }
+        if (section == 2)
+        {
+            if (strlen( dxvk ) + strlen( p ) + 3 < sizeof(dxvk))
+            {
+                if (dxvk[0]) strcat( dxvk, "; " );
+                strcat( dxvk, p );
+                count++;
+            }
+            continue;
+        }
+        if (section != 1 || !(eq = strchr( p, '=' )) || eq == p) continue;
+        *eq = 0;
+        for (end = eq; end > p && (end[-1] == ' ' || end[-1] == '\t'); end--) end[-1] = 0;
+        if (eq[1]) setenv( p, eq + 1, 1 );
+        else unsetenv( p );
+        count++;
+    }
+    fclose( f );
+    if (dxvk[0])
+    {
+        const char *now = getenv( "DXVK_CONFIG" );
+        char value[4096];
+
+        snprintf( value, sizeof(value), "%s%s%s", now && *now ? now : "", now && *now ? "; " : "", dxvk );
+        setenv( "DXVK_CONFIG", value, 1 );
+    }
+    logf_( "wineps4: process %d: %s: per-game settings from %s (%d)%s%s\n", (int)getpid(), name, path, count,
+           dxvk[0] ? ", DXVK_CONFIG=" : "", dxvk );
+}
+
 static void program_priority( const char *image )
 {
     const int priority = ps4_is_web_helper( image ) ? PS4_PRIO_WEB : PS4_PRIO_PROGRAM;
@@ -1951,8 +2045,17 @@ static void program_folder( int argc, char **argv )
 {
     struct stat st;
     char folder[1024], *slash;
+    const char *given = getenv( "WINEPS4_WORKDIR" );
     int i;
 
+    /* (v01.23) the Library's Start without Steam names the folder Steam would start the game in (its
+     * launch option's working folder); not passed on to the programs this one starts */
+    if (given && given[0] == '/')
+    {
+        if (chdir( given )) logf_( "wineps4: process %d: could not work in %s (%d)\n", (int)getpid(), given, errno );
+        unsetenv( "WINEPS4_WORKDIR" );
+        return;
+    }
     for (i = argc - 1; i >= 1; i--)
     {
         if (argv[i][0] != '/' || strlen( argv[i] ) >= sizeof(folder)) continue;
@@ -1980,6 +2083,7 @@ static int program_main( int argc, char **argv )
         logf_( "wineps4: process %d: %s (outside the PS4's 7, budget %ld, regular flexible memory only)\n",
                (int)getpid(), argv[1], ps4_budget_id() );
     else logf_( "wineps4: process %d: %s\n", (int)getpid(), argv[1] );
+    program_profile( argv[1] );  /* (before anything reads a switch: the hang watch, the GPU's) */
     ps4_thread_register();  /* for the hang dump; ntdll registers the threads it starts */
     ps4_start_hang_watch();
     gpu_environment();

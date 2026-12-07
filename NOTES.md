@@ -1710,3 +1710,69 @@ iexplore, hh, launchers' news pages) drew nothing ("Could not find Wine Gecko").
   PC's Wine (wine-wow64) with this Wine Mono; there XNA's three assembly names bind to FNA's types too.
 - Built from a git worktree of v01.21 (7835cd8) with this change only (WINEPS4_BUILD_DIR) and v01.21's copy of the PE
   DLLs (WINEPS4_HOSTWINE=~/wineps4-v0121-hostwine): no other session's unfinished work is in it. No Wine change.
+
+## v01.23: Steam games without the Steam client; per-game settings (2026-12-08, untested on the console)
+
+Before: a Steam game in the Library started only through steam://rungameid, so the Steam client (two to four of the
+PS4's 7 processes, ~1 GiB) ran beside every Steam game. And every game got the same settings: Settings > Apps and
+Diagnostics are global.
+
+### Start without Steam (gbe_fork)
+For games the user owns and installed through Steam on the console. The Library's Triangle menu on a Steam game has
+"Start with Steam" (as before) and "Start without Steam"; its settings page says which one Cross does.
+- gbe_fork (github.com/Detanup01/gbe_fork, LGPL-3.0), release-2026_09_27 (7103add), its regular steam_api.dll and
+  steam_api64.dll, unchanged. It can't be built with MinGW (its interfaces are MSVC C++ classes with MSVC vtables), so
+  scripts/build-gbe.ps1 builds it on the PC with Visual Studio 2026 (premake vs2026, MSBuild api_regular, Win32 + x64,
+  release): clones the tag, its dependency submodules, then copies the DLLs to deps/gbe-out (git-ignored, never
+  committed). Its dependency script runs 7-Zip on unquoted paths: the clone must be in a folder with no space
+  (default E:\wineps4-build\gbe_fork). The DLLs are static (9 and 11 MiB) and import only Windows' own DLLs.
+- package.sh copies them to /app0/wine/gbe/x32, x64 with LICENSE.txt and README.txt (WINEPS4_GBE: another folder;
+  without them the package still builds, with a warning, and Settings > Apps says it isn't in this package).
+- The game folder is never touched. Wine's ntdll (dlls/ntdll/loader.c steam_api_redirect, both bitnesses): when
+  WINEPS4_STEAM_API_DIR is set, a load of steam_api.dll or steam_api64.dll by any name or path comes from that folder.
+  wine.log: "wineps4: steam_api64.dll from C:\ProgramData\WinePS4\nosteam\<appid> (Start without Steam)".
+- shell/nosteam.cpp, before each start: gbe_fork's DLLs into C:\ProgramData\WinePS4\nosteam\<appid> (again when
+  the package's changed) and steam_settings there: steam_appid.txt; configs.user.ini with the account last signed in
+  to this console's Steam (config/loginusers.vdf MostRecent: PersonaName, its SteamID) and the language the app
+  manifest has; configs.app.ini with unlock_all=0 and only the DLC whose depots Steam installed (the manifest's
+  InstalledDepots/*/dlcappid), and the game's folder for GetAppInstallDir.
+- Which program: Steam's own launch options from appcache/appinfo.vdf (binary, versions 27 to 29; 29 keeps key names
+  in a string table at the end): Windows ones without a beta branch, "default"/"none" first, server/editor/VR left
+  out; then the folder's .exe files two levels deep, largest first, without installers, crash reporters and
+  redistributables. The settings page can pick another; its working folder is Steam's (WINEPS4_WORKDIR: the program
+  process chdirs there, port/ps4_main.c program_folder).
+- The process gets SteamAppId and SteamGameId (gbe_fork reads them before steam_appid.txt).
+- Saves: a game's own save files go where they always do (Documents, AppData, its folder). Steam Cloud files: with
+  GseSavePath = C:\Program Files (x86)\Steam\userdata\<account ID>\, gbe_fork keeps them in
+  userdata\<account ID>\<appid>\remote, Steam's own folder for them, so the game sees the same saves with or without
+  Steam (and Steam syncs them when it next runs the game). gbe_fork's own settings go to userdata\<account ID>\settings
+  there. If that account folder doesn't exist: C:\users\ps4\AppData\Roaming\GSE Saves\<appid>\remote. The desktop log
+  line "start without Steam: appid ..., as <name> (<language>, N DLC), Steam Cloud files in ..." says which.
+- Left as they are: games whose exe is wrapped by SteamStub (a .bind section: the DRM asks the Steam client itself)
+  get a message to start them with Steam; nothing is unpacked. Achievement and stat definitions aren't generated
+  (games that need them for their own menus may show none); no overlay, no multiplayer through Steam's servers.
+- Settings > Apps > "Steam games without Steam" (WINEPS4_NOSTEAM=0 off): the menu item and the page's choice go grey.
+
+### Per-game settings (profiles)
+- /data/WinePS4/profiles/<program file name, lowercase>.ini (shell/gameprofile.cpp writes it, an empty one is deleted):
+  [env] KEY=VALUE (an empty value takes a variable away for that program) and [dxvk] dxvk.conf lines. '#' and ';' are
+  comments.
+- port/ps4_main.c program_profile: in each program process before Wine starts, by the main program's name: [env] set
+  over the desktop's, [dxvk] lines added to DXVK_CONFIG ("; " between them; DXVK 3.1.1 reads it as dxvk.conf).
+  wine.log: "process N: <name>: per-game settings from <file> (n)". Settings > Apps > "Per-game settings"
+  (WINEPS4_PROFILES=0) leaves them all unread.
+- The page (Library > Triangle > Game settings; for a Steam game by the program it runs without Steam): Windows
+  version (WINEPS4_WINVER, read by Wine's ntdll version.c: win11 ... winxp, Wine's own names), processor cores
+  (WINEPS4_CPU_COUNT 1-8), Direct3D through DXVK or Wine's own (WINEPS4_DXVK), DXVK's frame counter (DXVK_HUD: off,
+  fps, fps+frametimes, +gpuload, full), a frame cap (d3d9.maxFrameRate + dxgi.maxFrameRate), vertical sync
+  (d3d9.presentInterval + dxgi.syncInterval), anisotropic filtering (d3d9/d3d11.samplerAnisotropy), any other dxvk.conf
+  line, the 21 Settings > Diagnostics switches that act in a program's process (Default / On / Off each; Wine debug
+  messages Off = the desktop's quiet WINEDEBUG list), any other environment variable, and "Remove this game's
+  settings". Each change is saved at once and applies the next time the program starts.
+- Controls: D-pad up/down rows, left/right (or Cross) change, Square or Triangle back to default (or remove a line),
+  L1/R1 eight rows, Circle back to the grid; the pointer and a USB keyboard work too.
+- Fixed in passing: with Settings > Apps > DXVK off, WINEDLLOVERRIDES (d3d8-11, dxgi builtin) was never set, because
+  the desktop's winemenubuilder.exe=d already filled the variable; now it's added to it.
+- Built from a copy of v01.22 (f4e17e9, with v01.21's HTTPS and v01.22's Wine Mono and Gecko) plus this change only
+  (WINEPS4_BUILD_DIR=$PSB/build/wineps4-v0123), and the PE DLLs v01.21 and v01.22 shipped with this ntdll.dll
+  (WINEPS4_HOSTWINE=~/wineps4-v0123-hostwine): no other session's unfinished work is in it. Wine tree 3b314e3.
