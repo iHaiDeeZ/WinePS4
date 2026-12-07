@@ -5,7 +5,7 @@ set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 source "$HOME/ps4-kit/toolchain/env.sh"
 VERSION="${WINEPS4_VERSION:-00.00}"
-B="$PSB/build/wineps4"
+B="${WINEPS4_BUILD_DIR:-$PSB/build/wineps4}"  # (WINEPS4_BUILD_DIR: a build of its own, e.g. from a git worktree)
 [ "${1:-}" = clean ] && { rm -rf "$B"; shift; }
 TARGET="${1:-all}"  # all: the signed eboot too (wineps4 alone leaves the old one)
 export PATH="$PSB/host-tools/bin:$PATH" CLANG_VER

@@ -20,8 +20,8 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$HERE/.." && pwd)"
 source "$HOME/ps4-kit/toolchain/env.sh"
 VERSION="${WINEPS4_VERSION:-00.00}"
-B="$PSB/build/wineps4"
-HOSTWINE="$HOME/wine-ps4-build/install/wine-wow64"
+B="${WINEPS4_BUILD_DIR:-$PSB/build/wineps4}"  # (WINEPS4_BUILD_DIR: a build of its own, e.g. from a git worktree)
+HOSTWINE="${WINEPS4_HOSTWINE:-$HOME/wine-ps4-build/install/wine-wow64}"  # (WINEPS4_HOSTWINE: another install of the PE DLLs)
 PREFIX="$HOME/wine-ps4-build/prefix-wow64"
 [ -f "$B/wineps4_eboot/eboot.bin" ] || { echo "build first: app/build.sh all" >&2; exit 1; }
 # (the eboot must be this version's: a failed build left v00.74's in place and the package said v00.75)
@@ -88,6 +88,7 @@ sys.stdout.buffer.write(p)' > "$STAGE/wine/codeprobe.bin"
 cp "$ROOT/tests/hello.exe" "$STAGE/wine/hello.exe"
 cp "$ROOT/tests/hello32.exe" "$STAGE/wine/hello32.exe"   # the 32-bit test (WoW64)
 cp "$ROOT/tests/window.exe" "$STAGE/wine/window.exe"     # the window test (wineps4.drv)
+cp "$ROOT/tests/https-test.exe" "$ROOT/tests/https-test32.exe" "$STAGE/wine/"  # the HTTPS test (Schannel, v01.21)
 mkdir -p "$STAGE/fonts"
 cp "$ROOT"/app/fonts/* "$STAGE/fonts/"   # the desktop's (Roboto, OFL)
 mkdir -p "$STAGE/wallpapers"

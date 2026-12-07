@@ -8,4 +8,8 @@ x86_64-w64-mingw32-gcc -O1 -Wall -o "$HERE/hello.exe" "$HERE/hello.c"
 # the window test: a GUI program (wineps4.drv)
 x86_64-w64-mingw32-gcc -O1 -Wall -municode -mwindows -o "$HERE/window.exe" "$HERE/window.c" -lgdi32 -luser32
 x86_64-w64-mingw32-gcc -O1 -Wall -o "$HERE/wintest.exe" "$HERE/wintest.c" -lgdi32 -luser32
+# the HTTPS test (secur32's Schannel through WinHTTP and WinINet), 64-bit and its 32-bit twin
+x86_64-w64-mingw32-gcc -O1 -Wall -o "$HERE/https-test.exe" "$HERE/https-test.c" "$HERE/https-winhttp.c" -lwinhttp -lwininet -luser32
+"$HOME/wine-ps4-build/install/wine-wow64/bin/winegcc" -b i686-windows -mconsole -o "$HERE/https-test32.exe" \
+    "$HERE/https-test.c" "$HERE/https-winhttp.c" -lwinhttp -lwininet -luser32
 ls -la "$HERE/hello.exe" "$HERE/hello32.exe" "$HERE/window.exe"

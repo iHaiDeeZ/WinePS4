@@ -1630,3 +1630,40 @@ Aim: the games prospero-win (PS5 Wine, LGPL), OrbisDesk and playden-ps5 run, not
 - Left out: 0962/0963 (vkd3d-shader fx_2_0 states, ps_1_x effect shaders): written for a newer vkd3d than ours.
 - include/Makefile.in lists wine/ps4_fastsync.h (makedep stopped on it once a Makefile.in changed).
 PE DLLs rebuilt by hand (make in build/wine-wow64, copied to install/wine-wow64/lib/wine).
+
+## v01.21: HTTPS for Windows programs: Schannel on OpenSSL (2026-12-08, untested on the console)
+
+Before: secur32 had no Unix half (GnuTLS isn't on the PS4): wine.log said "secur32.so: not built in" and "no schannel
+support, expect problems" in every program that loaded secur32, and every HTTPS connection through WinHTTP, WinINet or
+Schannel itself failed (Chrome's updater, launchers, Steam's WinHTTP calls). Programs with their own TLS (Steam's
+bootstrapper: statically linked OpenSSL) were never affected.
+- Which library: ps4-kit has no GnuTLS (it needs nettle, GMP, libtasn1; nobody built them); the sysroot has OpenSSL 3.5.0
+  (libssl.a + libcrypto.a, CEMUPS4's build-deps.sh, linux-x86_64 target, PSChrome's recipe), already in the eboot for
+  bcrypt's half (v00.54). OpenNOW-PS4 uses the same OpenSSL through curl. So: a new backend on OpenSSL.
+- dlls/secur32/schannel_ps4.c (Wine tree 8ef18db): the 22 calls of schannel_gnutls.c on libssl, each session an SSL on
+  a BIO of its own whose read/write go straight into schannel.c's SecBuffers (GnuTLS's pull/push: read_ahead off, so
+  OpenSSL takes exactly the records schannel.c passes and input_offset/SECBUFFER_EXTRA stay right). WoW64 thunks as
+  GnuTLS's. One SSL_CTX per credentials handle, made again only when the protocols change. ALPN (client and server),
+  SNI (not for IP addresses), close_notify for ApplyControlToken, client/server certificates from a PRIVATEKEYBLOB
+  (RSA, EVP_PKEY_fromdata), tls-unique, peer chain (leaf first), cipher/connection info as GnuTLS's values. DTLS builds
+  but has no resend timer (untested).
+- No checking of certificates in OpenSSL (SSL_VERIFY_NONE): schannel.c's callers check the chain with crypt32 on the
+  package's roots (/app0/wine/share/ca-certificates.crt, or /data/WinePS4/ca-certificates.crt; 120 Mozilla roots,
+  a superset of Ubuntu's 2026-11-30 list) and ECDSA through bcrypt's OpenSSL half.
+- Random numbers: the sysroot's OpenSSL seeds from /dev/urandom, which port/include/config.h says the app may not
+  open; the backend sets a RAND_METHOD on ps4-kit's getrandom (kern.arandom). Every RAND_bytes/RAND_priv_bytes (key
+  shares, client random, nonces) goes through it.
+- Protocols: TLS 1.0-1.3 and DTLS 1.0/1.2 offered to schannel.c, which enables 1.0-1.2 (Wine has no TLS 1.3 key in
+  its protocol list); security level 1 makes OpenSSL 3.5 refuse TLS 1.0/1.1 and SHA-1 handshake signatures anyway;
+  ChaCha20 left out (no ALG_ID for it). Cipher list DEFAULT:!CHACHA20, SSL_OP_ALL, no tickets, no session cache.
+- Link: libssl.a before libcrypto.a on both images (wineps4.bin, wineps4-lite.bin); secur32.so in
+  port/ps4_unixlibs.c (MODULE_WOW64).
+- Settings > Diagnostics > TLS log (WINEPS4_TLS_LOG=0: off): "wineps4: tls: <program>: <server> TLSv1.2,
+  ECDHE-RSA-AES256-GCM-SHA384[, ALPN h2]" per connection, or "<server> handshake failed: <OpenSSL's reason>".
+- Test: tests/https-test.c + https-winhttp.c (Start > HTTPS test; /app0/wine/https-test.exe, then its 32-bit twin
+  https-test32.exe --child): WinHTTP and InternetOpenUrl GETs of example.com, letsencrypt.org (ECDSA chain) and
+  api.steampowered.com, results in C:\https-test.txt and a message box. On the PC: 12/12 OK on Windows 11; 12/12 OK in
+  WSL's Wine 11 with this file and bcrypt/ps4.c built as Linux .so files against Ubuntu's libssl.so.3 (the PS4 code
+  paths, PC Wine around them).
+- app/build.sh, app/package.sh: WINEPS4_BUILD_DIR picks a build folder of its own (v01.21 was built from a git
+  worktree there, while other sessions had unfinished changes in the shared tree).

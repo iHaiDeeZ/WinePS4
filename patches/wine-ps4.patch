@@ -1,7 +1,7 @@
 From b317c792bf7d22f3c20fada9876a07c027672815 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sat, 31 Oct 2026 17:24:27 +0300
-Subject: [PATCH 01/73] WinePS4: first PS4 edits (signal context, GS, 16 KiB
+Subject: [PATCH 01/74] WinePS4: first PS4 edits (signal context, GS, 16 KiB
  pages, paths, in-process wineserver)
 
 ---
@@ -242,7 +242,7 @@ index 432a591..122208b 100644
 From 6ba7e01f45ee9ec4e8997385c566144ab1550e53 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sat, 31 Oct 2026 17:35:43 +0300
-Subject: [PATCH 02/73] WinePS4: wineserver main fixes
+Subject: [PATCH 02/74] WinePS4: wineserver main fixes
 
 ---
  server/main.c | 7 +++----
@@ -286,7 +286,7 @@ index 33b127b..4b4c083 100644
 From 9f77cbb583f218c0e08a86119fe26e074386bcd0 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sat, 31 Oct 2026 20:29:13 +0300
-Subject: [PATCH 03/73] ntdll: set up the prefix (dosdevices) before starting
+Subject: [PATCH 03/74] ntdll: set up the prefix (dosdevices) before starting
  the in-process server
 
 ---
@@ -314,7 +314,7 @@ index 3507172..e9660ef 100644
 From dab06a9774f2a58d35ca99ab826feaeaa02c0141 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sat, 31 Oct 2026 21:00:06 +0300
-Subject: [PATCH 04/73] server: send the first thread its request pipe in the
+Subject: [PATCH 04/74] server: send the first thread its request pipe in the
  in-process start
 
 ---
@@ -355,7 +355,7 @@ index 4b4c083..da7531c 100644
 From d72d17ca4a8575b39569846b4aec9335a6bbb195 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sat, 31 Oct 2026 21:33:31 +0300
-Subject: [PATCH 05/73] ntdll: take the host address space limit from the PS4
+Subject: [PATCH 05/74] ntdll: take the host address space limit from the PS4
  memory layer
 
 ---
@@ -383,7 +383,7 @@ index 296db73..c5621ae 100644
 From cee3501f63b42ab1574817e9cd1bf7f0975b38fd Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sat, 31 Oct 2026 22:06:18 +0300
-Subject: [PATCH 06/73] ntdll, server: keep the syscall dispatcher pointer at
+Subject: [PATCH 06/74] ntdll, server: keep the syscall dispatcher pointer at
  7ffe1000 with 16 KiB host pages (one host page for the USD)
 
 ---
@@ -466,7 +466,7 @@ index 905d528..0f787a1 100644
 From 6b25b0966fbee097654e862ad4b51998b6313e52 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sat, 31 Oct 2026 23:43:18 +0300
-Subject: [PATCH 07/73] WinePS4: 32-bit programs (WoW64): cs 0x33, fs 0x13 with
+Subject: [PATCH 07/74] WinePS4: 32-bit programs (WoW64): cs 0x33, fs 0x13 with
  its base switched by sysarch at the Unix side boundaries; wow64cpu skips
  reloading an unchanged fs
 
@@ -677,7 +677,7 @@ index 4a49989..f4fb64c 100644
 From 92ac010d735ddb5e01e2f400909ffcbc95c8feee Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sun, 1 Nov 2026 01:05:56 +0300
-Subject: [PATCH 08/73] WinePS4: signal handlers installed with the kernel
+Subject: [PATCH 08/74] WinePS4: signal handlers installed with the kernel
  sigaction (libthr wrapper needs the C library FS, which 32-bit code does not
  have)
 
@@ -721,7 +721,7 @@ index dd223f7..d9600d2 100644
 From 937f9d44650ce53f4a239bbefe13be64e8b111bd Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sun, 1 Nov 2026 01:19:07 +0300
-Subject: [PATCH 09/73] WinePS4: signals of threads that are not Wine's go to
+Subject: [PATCH 09/74] WinePS4: signals of threads that are not Wine's go to
  the handler before Wine's
 
 ---
@@ -859,7 +859,7 @@ index d9600d2..515989c 100644
 From 389a695ad345828b757c71dcc95e87743c4a6220 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sun, 1 Nov 2026 01:29:00 +0300
-Subject: [PATCH 10/73] WinePS4: wineserver does not kill the app when a
+Subject: [PATCH 10/74] WinePS4: wineserver does not kill the app when a
  program ends
 
 ---
@@ -893,7 +893,7 @@ index a06aa83..81e8555 100644
 From ce49d9cec3f007b70014ba6aace28d86b7b759d6 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sun, 1 Nov 2026 02:21:33 +0300
-Subject: [PATCH 11/73] WinePS4: a process per program: wineserver listens
+Subject: [PATCH 11/74] WinePS4: a process per program: wineserver listens
  (absolute socket path), ntdll connects, new processes exec /app0/wineps4.bin,
  thr_kill2 across processes
 
@@ -1048,7 +1048,7 @@ index 122208b..44fcfa7 100644
 From cc36d27af8fac614b7694b55514cd924bbb9c85f Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sun, 1 Nov 2026 02:51:49 +0300
-Subject: [PATCH 12/73] WinePS4: the app wineserver never closes its socket
+Subject: [PATCH 12/74] WinePS4: the app wineserver never closes its socket
  (callers logged); no wineboot at program start
 
 ---
@@ -1094,7 +1094,7 @@ index 44fcfa7..e66524f 100644
 From ab6595366b6b5e769f1ddfc384a7099aeed7a920 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sun, 1 Nov 2026 03:11:50 +0300
-Subject: [PATCH 13/73] programs fill the shared data page themselves (wineboot
+Subject: [PATCH 13/74] programs fill the shared data page themselves (wineboot
  is skipped)
 
 ---
@@ -1124,7 +1124,7 @@ index f40d41f..41f5884 100644
 From fa99cccba1eac300502baaacc0295c83f602ccf0 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sun, 1 Nov 2026 04:24:13 +0300
-Subject: [PATCH 14/73] wineps4.drv display driver + the desktop input pipe in
+Subject: [PATCH 14/74] wineps4.drv display driver + the desktop input pipe in
  the server
 
 ---
@@ -2056,7 +2056,7 @@ index 3e8ab2e..3048ccf 100644
 From 8a04f9b29defb184009c35ad8941d9f8e7ee14ee Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sun, 1 Nov 2026 04:34:30 +0300
-Subject: [PATCH 15/73] wineps4.drv: work area above the 60 px taskbar
+Subject: [PATCH 15/74] wineps4.drv: work area above the 60 px taskbar
 
 ---
  dlls/wineps4.drv/display.c | 2 +-
@@ -2082,7 +2082,7 @@ index 93fdcfb..e947d31 100755
 From f1d5ebcde39de6774feed1710a20754b84fdc562 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sun, 1 Nov 2026 05:12:22 +0300
-Subject: [PATCH 16/73] programs start programs with one fork (an orphan cannot
+Subject: [PATCH 16/74] programs start programs with one fork (an orphan cannot
  exec on the PS4); exec failures logged
 
 ---
@@ -2152,7 +2152,7 @@ index 4c2e7eb..67836bb 100644
 From 9014dcfefa6509929924077986efad9fb583458b Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sun, 1 Nov 2026 05:37:29 +0300
-Subject: [PATCH 17/73] spawn steps and failed children logged
+Subject: [PATCH 17/74] spawn steps and failed children logged
 
 ---
  dlls/ntdll/unix/process.c | 26 ++++++++++++++++++++++++++
@@ -2230,7 +2230,7 @@ index 67836bb..3007370 100644
 From 6b68d13f628d4b6efd271406d1fa2fbab53e52f8 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sun, 1 Nov 2026 05:45:16 +0300
-Subject: [PATCH 18/73] programs start processes from an app thread with an
+Subject: [PATCH 18/74] programs start processes from an app thread with an
  ordinary stack (ps4_spawn)
 
 ---
@@ -2326,7 +2326,7 @@ index 3007370..1bd8aee 100644
 From 07a6606c236f70c60e08c5e88a0c00c853127ad8 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sun, 1 Nov 2026 06:06:53 +0300
-Subject: [PATCH 19/73] the new process environment strings in malloc memory
+Subject: [PATCH 19/74] the new process environment strings in malloc memory
 
 ---
  dlls/ntdll/unix/process.c | 11 +++++++----
@@ -2368,7 +2368,7 @@ index 1bd8aee..88d28c6 100644
 From 1ff86d38f1ac140eaac9ef992e3c6040213e99ad Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sun, 1 Nov 2026 09:28:47 +0300
-Subject: [PATCH 20/73] WinePS4: wineboot runs once per app start (the desktop
+Subject: [PATCH 20/74] WinePS4: wineboot runs once per app start (the desktop
  starts it with WINEPS4_BOOT); programs wait for its event
 
 ---
@@ -2415,7 +2415,7 @@ index 88d28c6..9b07ec0 100644
 From ce9ceeac23d4c8ef1a7440ff143a483a1ebff7ce Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sun, 1 Nov 2026 17:13:44 +0300
-Subject: [PATCH 21/73] PS4: programs never run wineboot (the desktop does,
+Subject: [PATCH 21/74] PS4: programs never run wineboot (the desktop does,
  once); spawned processes logged
 
 ---
@@ -2449,7 +2449,7 @@ index e0d4c6d..9a22128 100644
 From 323b79da2521f00bec1bb55b395523be82ca2e94 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sun, 1 Nov 2026 17:14:01 +0300
-Subject: [PATCH 22/73] PS4: processes started from programs are logged
+Subject: [PATCH 22/74] PS4: processes started from programs are logged
 
 ---
  dlls/ntdll/unix/process.c | 1 +
@@ -2474,7 +2474,7 @@ index 9b07ec0..8460cd3 100644
 From 7daab136827c8b3b81233ccb54107823067a9022 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sun, 1 Nov 2026 17:36:46 +0300
-Subject: [PATCH 23/73] PS4: the desktop can have the server kill every program
+Subject: [PATCH 23/74] PS4: the desktop can have the server kill every program
  process; unwinding skips addresses outside the app
 
 ---
@@ -2600,7 +2600,7 @@ index 9408763..ccca2bd 100755
 From e54107c7b9df502296baf83f9b652100e42b553a Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sun, 1 Nov 2026 19:45:19 +0300
-Subject: [PATCH 24/73] PS4: a new process keeps the shared syscall dispatcher
+Subject: [PATCH 24/74] PS4: a new process keeps the shared syscall dispatcher
  pointer instead of writing back its own 0
 
 ---
@@ -2655,7 +2655,7 @@ index 6d01de4..ccb9716 100644
 From 95b878f71cd58e978a91ebfebdfdbc440bfb1bae Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sun, 1 Nov 2026 20:00:09 +0300
-Subject: [PATCH 25/73] PS4: CreateProcess has the desktop start the process
+Subject: [PATCH 25/74] PS4: CreateProcess has the desktop start the process
  (it collects every one)
 
 ---
@@ -2692,7 +2692,7 @@ index 8460cd3..84b5a3a 100644
 From 28a2ae3dbe8205470914208439502d3413d23e0f Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Wed, 4 Nov 2026 00:22:33 +0300
-Subject: [PATCH 26/73] PS4: the desktop stays when its last program ends
+Subject: [PATCH 26/74] PS4: the desktop stays when its last program ends
  (explorer.exe runs with the app)
 
 ---
@@ -2732,7 +2732,7 @@ index a36253e..6fb58db 100644
 From b3168b49d38eda2a1a4911547b6a186e01d3bc57 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Wed, 4 Nov 2026 01:20:23 +0300
-Subject: [PATCH 27/73] PS4: crypt32 reads its root certificates from WinePS4
+Subject: [PATCH 27/74] PS4: crypt32 reads its root certificates from WinePS4
  (the package, or the data folder)
 
 ---
@@ -2763,7 +2763,7 @@ index 345051c..22113be 100644
 From aaa0ee20abdc78275574e4123d98b04530b32620 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Wed, 4 Nov 2026 02:29:46 +0300
-Subject: [PATCH 28/73] PS4: windows report their title bar, client area and
+Subject: [PATCH 28/74] PS4: windows report their title bar, client area and
  state; the desktop sends window commands (title bar buttons, taskbar)
 
 ---
@@ -2975,7 +2975,7 @@ index ccca2bd..cf8302b 100755
 From e76881f70a89e406bfdef8febacb0ab83ef78910 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Wed, 4 Nov 2026 02:32:19 +0300
-Subject: [PATCH 29/73] PS4: a process the desktop starts is named by its image
+Subject: [PATCH 29/74] PS4: a process the desktop starts is named by its image
  path, not the command line's first word
 
 ---
@@ -3027,7 +3027,7 @@ index 84b5a3a..fa78872 100644
 From 590f556d788260f79704215cf2291a4a89874fac Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Wed, 4 Nov 2026 03:15:35 +0300
-Subject: [PATCH 30/73] PS4: a window gets a taskbar button by Windows' rule
+Subject: [PATCH 30/74] PS4: a window gets a taskbar button by Windows' rule
  (not owned, not a tool window, or WS_EX_APPWINDOW)
 
 ---
@@ -3057,7 +3057,7 @@ index 5413f34..6da5fbe 100755
 From 855412cc907b08086c5365ffffd91bc4952c6e87 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Wed, 4 Nov 2026 04:45:01 +0300
-Subject: [PATCH 31/73] PS4: a Chromium browser's first process gets the
+Subject: [PATCH 31/74] PS4: a Chromium browser's first process gets the
  switches that keep it in one process (the PS4 runs 7 for the app)
 
 ---
@@ -3157,7 +3157,7 @@ index fa78872..6827f0e 100644
 From e1509f4b3a2bede108cfba834263ed92954c84a7 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Wed, 4 Nov 2026 05:46:17 +0300
-Subject: [PATCH 32/73] PS4: wineserver parks idle files for the app's budget
+Subject: [PATCH 32/74] PS4: wineserver parks idle files for the app's budget
  of open files (about 250 for all its processes): closed, opened again by name
  at the same file pointer when next used; files lent to programs are not kept
  in their fd cache
@@ -3665,7 +3665,7 @@ index 77ea355..87e214b 100644
 From e95ee8fdc31b13718c87b88f2beabb1489baa6aa Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Wed, 4 Nov 2026 05:46:17 +0300
-Subject: [PATCH 33/73] PS4: helper programs that would only take one of the 7
+Subject: [PATCH 33/74] PS4: helper programs that would only take one of the 7
  processes are refused (Steam's start-up probes, install scripts and overlay)
 
 ---
@@ -3728,7 +3728,7 @@ index 6827f0e..ad54f06 100644
 From c7768075de6c3c764ce4e8f1634cb08834c8ef92 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Wed, 4 Nov 2026 22:24:50 +0300
-Subject: [PATCH 34/73] PS4: nsiproxy's interfaces from the PS4's kernel: the
+Subject: [PATCH 34/74] PS4: nsiproxy's interfaces from the PS4's kernel: the
  hardware address from SIOCGIFCONF's link level entries, FreeBSD's ioctl
  numbers for the flags and the MTU (port/ps4_ifaddrs.c)
 
@@ -3811,7 +3811,7 @@ index c7d1f73..4b8e608 100644
 From 1edc1ca77aeac630b96da61f54f6234ddc7235c3 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Wed, 4 Nov 2026 22:51:13 +0300
-Subject: [PATCH 35/73] PS4: dnsapi's Unix half (the DNS servers from the PS4's
+Subject: [PATCH 35/74] PS4: dnsapi's Unix half (the DNS servers from the PS4's
  network settings, addresses through its resolver) and nsiproxy's IPv4 route
  table (FreeBSD's routing sysctl, else the interfaces' networks), so
  GetAdaptersAddresses succeeds
@@ -4154,7 +4154,7 @@ index 002d2b4..8623de1 100644
 From ebe2cf17af77d73d239a50dae14a5d02e9bdd105 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Thu, 5 Nov 2026 00:02:53 +0300
-Subject: [PATCH 36/73] PS4: bcrypt's Unix half on OpenSSL's libcrypto (RSA and
+Subject: [PATCH 36/74] PS4: bcrypt's Unix half on OpenSSL's libcrypto (RSA and
  ECC public keys, signature checks, AES CBC/ECB/CFB8/GCM): crypt32 verifies
  ECDSA certificate chains through it
 
@@ -5097,7 +5097,7 @@ index 0000000..7792869
 From 82c9748202d155ee25c376dccafd6410ccd86cc6 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Thu, 5 Nov 2026 02:18:26 +0300
-Subject: [PATCH 37/73] PS4: the PS4's keyboard for a text field clicked: msctf
+Subject: [PATCH 37/74] PS4: the PS4's keyboard for a text field clicked: msctf
  tells the display driver which field Chromium's text services focus (a text
  store, a password context); the driver sends that and the carets win32u shows
  to the desktop
@@ -5330,7 +5330,7 @@ index 6da5fbe..43df3fd 100755
 From 5e19234c7c0413ac010d6a65da88d31675b44e64 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Thu, 5 Nov 2026 02:25:56 +0300
-Subject: [PATCH 38/73] PS4: GlobalMemoryStatusEx's RAM and free memory from
+Subject: [PATCH 38/74] PS4: GlobalMemoryStatusEx's RAM and free memory from
  the app's direct and flexible memory (port/ps4_wine_vm.c): neither the Linux
  nor the BSD branch is built, so programs saw none free
 
@@ -5364,7 +5364,7 @@ index 350bcea..8c4300c 100644
 From 73d20d6b1253e6df68d64cc53ce797c4d7ee49b6 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Thu, 5 Nov 2026 03:17:55 +0300
-Subject: [PATCH 39/73] PS4: sections in anonymous shared memory (not files of
+Subject: [PATCH 39/74] PS4: sections in anonymous shared memory (not files of
  the app's budget), IPv4 options on IPv6 sockets as FreeBSD takes them (IP_TOS
  as IPV6_TCLASS), a log of refused socket options, Chromium's GPU shader
  caches off the disk
@@ -5496,7 +5496,7 @@ index 85ea73a..44a8965 100644
 From 259bfe1b00809848d5c38d5ed8993831ef588d5c Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Thu, 5 Nov 2026 03:37:49 +0300
-Subject: [PATCH 40/73] PS4: Vulkan in wineps4.drv: headless surfaces from
+Subject: [PATCH 40/74] PS4: Vulkan in wineps4.drv: headless surfaces from
  ps4-kit's window system, each presented frame sent to the desktop as the
  window's pixels (R8G8B8A8 flagged); D3DKMT gets no Vulkan instance (it would
  open the GPU in every process that asks)
@@ -5823,7 +5823,7 @@ index 0000000..cb6ef6f
 From b32d012f9a3483f002c726c322abe8978b9fe13f Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Thu, 5 Nov 2026 23:20:58 +0300
-Subject: [PATCH 41/73] PS4: Steam's error reporter and hardware updater left
+Subject: [PATCH 41/74] PS4: Steam's error reporter and hardware updater left
  out, Chromium as on a low-end device; the desktop's input to the server never
  blocks (a server that stopped reading froze the whole app): dropped and
  reported
@@ -5940,7 +5940,7 @@ index cf8302b..bb5b2aa 100755
 From 0bd1cf839087553102ef5e98c93eb07108a8895c Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Fri, 6 Nov 2026 00:24:23 +0300
-Subject: [PATCH 42/73] PS4: shared sections of an image copied into shared
+Subject: [PATCH 42/74] PS4: shared sections of an image copied into shared
  memory through a mapping (the kernel takes no pwrite on it, Iron Snout failed
  as for another platform), a private copy where one shares a 16 KiB page;
  wineps4.drv is also the audio driver (mmdevapi streams to the desktop mixer);
@@ -7968,7 +7968,7 @@ index 44a8965..a0f678f 100644
 From d539055d513e79fe11845f1ecb97ccc45cabf762 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Fri, 6 Nov 2026 02:31:17 +0300
-Subject: [PATCH 43/73] PS4: a 32-bit process's placed memory map reserves its
+Subject: [PATCH 43/74] PS4: a 32-bit process's placed memory map reserves its
  address range instead of committing it (committed pages are backed with
  direct memory at once, which the driver's mapping then covers)
 
@@ -8004,7 +8004,7 @@ index 3c9bc02..c1da066 100644
 From 9cd4d84a78bcaeeb8179bd6e4efe96b289dc9d93 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Fri, 6 Nov 2026 04:06:56 +0300
-Subject: [PATCH 44/73] PS4: 32-bit programs large address aware by default, as
+Subject: [PATCH 44/74] PS4: 32-bit programs large address aware by default, as
  Proton has them (WINEPS4_LARGE_ADDRESS_AWARE=0: the 2 GiB their header asks
  for); wineserver says where its thread is (waiting for its programs, a
  request and the process that made it, a file's event, its timers) for the
@@ -8137,7 +8137,7 @@ index 8f0f622..e82a9f2 100644
 From fd32ffde2f8bd9db7a0d00e735a48c5eacd05e17 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Fri, 6 Nov 2026 08:04:14 +0300
-Subject: [PATCH 45/73] PS4: a crash's trace in wine.log (the module and offset
+Subject: [PATCH 45/74] PS4: a crash's trace in wine.log (the module and offset
  of the fault, the registers, the calls by unwind data on x64 and frame
  pointers on x86) and the program ends at once, instead of Wine's debugger,
  whose winedbg.exe and console took two of the PS4's 7 processes and much of
@@ -8315,7 +8315,7 @@ index d3f2243..b2c75c4 100644
 From 2a9da6603f3ec081a5755db4646f2d992efb730c Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Fri, 6 Nov 2026 10:50:14 +0300
-Subject: [PATCH 46/73] PS4: an unnamed section of a program among the 7 in the
+Subject: [PATCH 46/74] PS4: an unnamed section of a program among the 7 in the
  desktop's direct memory, out of the flexible memory the app's processes
  share: wineserver allocates and zeroes it and gives it back 2 s after its fd
  ends, get_mapping_info says where (protocol 931), ntdll maps a view from
@@ -8680,7 +8680,7 @@ index ec36688..50660f2 100644
 From 0b2891c1c4058aca3fad20469d23272be467d2b3 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Mon, 30 Nov 2026 22:49:44 +0300
-Subject: [PATCH 47/73] PS4: the PS4's controllers as Xbox 360 controllers for
+Subject: [PATCH 47/74] PS4: the PS4's controllers as Xbox 360 controllers for
  programs: winebus's PS4 bus (bus_ps4.c, in SDL's place in the unix call
  table) gets each controller's state from the WinePS4 desktop over
  /data/WinePS4/.pad and makes it an XInput-compatible HID gamepad (045e:028e,
@@ -9215,7 +9215,7 @@ index bd4351f..785bf89 100644
 From 71ef3f187d1b65810bb85f267faee01c0a579f72 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Mon, 30 Nov 2026 22:49:44 +0300
-Subject: [PATCH 48/73] PS4: programs' cursors and the mouse in games:
+Subject: [PATCH 48/74] PS4: programs' cursors and the mouse in games:
  wineps4.drv sends the cursor a program sets (hidden, one of Windows' own by
  its OCR_ number, or its picture once per cursor: wineandroid's helpers); the
  wineserver keeps the cursor's position, ClipCursor's rect and its
@@ -9776,7 +9776,7 @@ index 3048ccf..ee974fe 100644
 From e89a37bf63cb8311b6bc46b7c377d9fc9c8229ba Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Mon, 30 Nov 2026 22:49:44 +0300
-Subject: [PATCH 49/73] PS4: a process that opens a game controller (\??\HID#
+Subject: [PATCH 49/74] PS4: a process that opens a game controller (\??\HID#
  or \??\WINEXINPUT#) says so to the WinePS4 desktop (ps4_controller_opened),
  which gives it the PS4's controllers while its window is in front
 
@@ -9831,7 +9831,7 @@ index 42c8253..8f1aad0 100644
 From fdb5d0008d624c3f3c723541da6ea57d3f190a2f Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Tue, 1 Dec 2026 02:44:25 +0300
-Subject: [PATCH 50/73] PS4: OpenGL in wineps4.drv on win32u's EGL driver:
+Subject: [PATCH 50/74] PS4: OpenGL in wineps4.drv on win32u's EGL driver:
  Mesa's surfaceless platform (Zink on RADV, linked into WinePS4's image), a
  window's surface an EGL pbuffer of its client area (made again when it
  changes size), each SwapBuffers reads the frame back and sends it to the
@@ -10244,7 +10244,7 @@ index daaf41c..c1da48c 100644
 From 4cea2cb8accd6781b279a23856a0afa6fbaf4a12 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Tue, 1 Dec 2026 04:48:19 +0300
-Subject: [PATCH 51/73] PS4: Steam's install-script runner (SteamService.exe
+Subject: [PATCH 51/74] PS4: Steam's install-script runner (SteamService.exe
  /installscript) is no longer left out: with Steam's service running, a game's
  launch stood at Running install script for good; it runs outside the PS4's 7
  as a background program
@@ -10294,7 +10294,7 @@ index 14448b9..4a1319b 100644
 From 179fa8f704f98a4b529081d593f98b16dd7fbe12 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Wed, 2 Dec 2026 18:03:52 +0300
-Subject: [PATCH 52/73] PS4: wmvcore without winegstreamer: the readers return
+Subject: [PATCH 52/74] PS4: wmvcore without winegstreamer: the readers return
  an error, as Windows without the codec, not a delay import that ended the
  program (GTA San Andreas, its videos)
 
@@ -10399,7 +10399,7 @@ index a5225d7..2e08a32 100644
 From 0d5d8937d0a463b0404e6b5a275400c068565062 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Wed, 2 Dec 2026 22:19:04 +0300
-Subject: [PATCH 53/73] PS4: a thread's Windows priority on the PS4
+Subject: [PATCH 53/74] PS4: a thread's Windows priority on the PS4
  (scePthreadSetprio from the process's program priority, 10 a step, 40 for
  time critical, never above 650): SetThreadPriority changed nothing,
  DirectSound's and mmdevapi's time critical threads ran with the game's busy
@@ -10501,7 +10501,7 @@ index 24cd058..058e13d 100644
 From a7cfcc865842b490678341739ecc42b8c95a4394 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Wed, 2 Dec 2026 22:52:48 +0300
-Subject: [PATCH 54/73] PS4: an audio stream reports 30 ms of latency at least
+Subject: [PATCH 54/74] PS4: an audio stream reports 30 ms of latency at least
  and keeps 100 ms in the desktop's ring: DirectSound keeps 3 times its
  stream's latency written ahead, 32 ms with the period's, and GTA San Andreas'
  sound ran dry
@@ -10551,7 +10551,7 @@ index 0fac7b6..78972d4
 From eb6ec39a9054323035cea96eb0fc5c4e2f13d24f Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Wed, 2 Dec 2026 23:39:26 +0300
-Subject: [PATCH 55/73] PS4: frames go to the desktop from a thread of their
+Subject: [PATCH 55/74] PS4: frames go to the desktop from a thread of their
  own (a 1080p frame written in the present held the program until the desktop
  read it); Audio log reports how late the program wrote when a stream runs low
 
@@ -10818,7 +10818,7 @@ index c1da48c..cf9fe17 100644
 From 933dd0771623691d7e67f4a9a496e033496f0949 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Thu, 3 Dec 2026 01:02:40 +0300
-Subject: [PATCH 56/73] PS4: wineserver syncs a registry file before renaming
+Subject: [PATCH 56/74] PS4: wineserver syncs a registry file before renaming
  it over the old one (the PS4 restarted by hand kept the rename and not the
  data: system.reg had 0 bytes and no program started)
 
@@ -10849,7 +10849,7 @@ index bb7897e..d0f6ecc 100644
 From a158181664e6586f2903d6e82d4a529e8ad4c85e Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sat, 5 Dec 2026 01:22:30 +0300
-Subject: [PATCH 57/73] PS4: dsound resamples linearly unless
+Subject: [PATCH 57/74] PS4: dsound resamples linearly unless
  WINEPS4_SOUND_FIR=1 (the FIR took a whole PS4 core in GTA San Andreas mixing
  and still ran late; the game waited on the mixer lock)
 
@@ -10945,7 +10945,7 @@ index dbc84cb..2638356 100644
 From bcc965262cda84771ea7408426d4f858683cc4a9 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sat, 5 Dec 2026 02:04:12 +0300
-Subject: [PATCH 58/73] PS4: windows.ui UISettings2 TextScaleFactor 1.0 and its
+Subject: [PATCH 58/74] PS4: windows.ui UISettings2 TextScaleFactor 1.0 and its
  changed event accepted (E_NOTIMPL sent Steam Chromium into a recursion until
  its stack overflowed)
 
@@ -10999,7 +10999,7 @@ index a58becf..86f1fb6 100644
 From 269f3699582aad72c9280cb612c7dee34636b94a Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sat, 5 Dec 2026 06:16:22 +0300
-Subject: [PATCH 59/73] PS4: dwrite lists Wine's own data fonts as system fonts
+Subject: [PATCH 59/74] PS4: dwrite lists Wine's own data fonts as system fonts
  (HKLM Fonts had lost them: Steam's Chromium found no Tahoma and recursed
  until its stack overflowed)
 
@@ -11073,7 +11073,7 @@ index b343d65..647d920 100644
 From f844df97dd3483c1d71f0c92f2751c3edbf15812 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sat, 5 Dec 2026 07:28:47 +0300
-Subject: [PATCH 60/73] ntdll: PS4: clear a pending x87 exception raised inside
+Subject: [PATCH 60/74] ntdll: PS4: clear a pending x87 exception raised inside
  the Unix side
 
 ---
@@ -11108,7 +11108,7 @@ index ebacf69..8695e8e 100644
 From 2661be318296585d93fb1de2767faa693d1b1b41 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sat, 5 Dec 2026 07:28:47 +0300
-Subject: [PATCH 61/73] dcomp, dxgi: PS4: a minimal DirectComposition;
+Subject: [PATCH 61/74] dcomp, dxgi: PS4: a minimal DirectComposition;
  composition swapchains present to the program window
 
 ---
@@ -11587,7 +11587,7 @@ index ebdb42a..26815d9 100644
 From a81bbbb8ad8419e4fdec1b3e97bbc730871e7f06 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sat, 5 Dec 2026 08:45:12 +0300
-Subject: [PATCH 62/73] winevulkan: PS4: batch a 32-bit program's plain vkCmd*
+Subject: [PATCH 62/74] winevulkan: PS4: batch a 32-bit program's plain vkCmd*
  calls and template updates into one Unix call
 
 ---
@@ -13834,7 +13834,7 @@ index dc22cf5..518a627 100644
 From 84d9f0ca700d5e1c1f33d0861e6a421f3dbf6159 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sat, 5 Dec 2026 09:05:58 +0300
-Subject: [PATCH 63/73] winevulkan: PS4: batch
+Subject: [PATCH 63/74] winevulkan: PS4: batch
  vkCmdSetDescriptorBufferOffsets2EXT, vkCmdPushConstants2 and
  vkCmdSetDepthBias2EXT
 
@@ -13902,7 +13902,7 @@ index 49911f0..2c6b0f8 100644
 From dccb902d4a112b14688f56915fa1545b20d1bf0a Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sat, 5 Dec 2026 09:06:10 +0300
-Subject: [PATCH 64/73] winevulkan: PS4: the batch log lists each call once
+Subject: [PATCH 64/74] winevulkan: PS4: the batch log lists each call once
 
 ---
  dlls/winevulkan/loader.c | 2 +-
@@ -13928,7 +13928,7 @@ index 2c6b0f8..5ec6464 100644
 From 82966836315d5b34b1a1e3ad6d6566b121ed0a07 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sat, 5 Dec 2026 09:32:05 +0300
-Subject: [PATCH 65/73] WinePS4: wineserver request profile
+Subject: [PATCH 65/74] WinePS4: wineserver request profile
  (WINEPS4_SERVER_PROFILE)
 
 ---
@@ -14081,7 +14081,7 @@ index fdac66a..8df1c8d 100644
 From 32fefa3d1acd4b26ac751003eff4f8bb3449a72e Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sat, 5 Dec 2026 10:33:13 +0300
-Subject: [PATCH 66/73] WinePS4: in-process sync on the PS4
+Subject: [PATCH 66/74] WinePS4: in-process sync on the PS4
  (port/ps4_ntsync.c), fast waits
 
 ---
@@ -14398,7 +14398,7 @@ index 3aed496..2ec9bdd 100644
 From 405932016e0c115ba6809144f10597f72bd24874 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sat, 5 Dec 2026 11:28:37 +0300
-Subject: [PATCH 67/73] WinePS4: wineps4.drv: frames in shared memory
+Subject: [PATCH 67/74] WinePS4: wineps4.drv: frames in shared memory
 
 ---
  dlls/wineps4.drv/ps4_display.h |  22 +++++-
@@ -14609,7 +14609,7 @@ index cf9fe17..ce4b3d5 100644
 From 52415809c98a7a4bc1a3dc9abb4caf795296491a Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sat, 5 Dec 2026 13:25:21 +0300
-Subject: [PATCH 68/73] WinePS4: fast waits defer signals, polls without the
+Subject: [PATCH 68/74] WinePS4: fast waits defer signals, polls without the
  clock
 
 ---
@@ -14698,7 +14698,7 @@ index 1ca0993..1244972 100644
 From e6faceae523bce3abd29007602513c60ff631a0a Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sat, 5 Dec 2026 13:53:27 +0300
-Subject: [PATCH 69/73] WinePS4: 32-bit fast waits in wow64.dll, shared table
+Subject: [PATCH 69/74] WinePS4: 32-bit fast waits in wow64.dll, shared table
  header
 
 ---
@@ -15415,7 +15415,7 @@ index 0000000..23ace0b
 From cc1587e178f85a95b7265ab728b8a78872228f17 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sat, 5 Dec 2026 14:08:33 +0300
-Subject: [PATCH 70/73] WinePS4: reload %ss after raw syscalls in Windows code
+Subject: [PATCH 70/74] WinePS4: reload %ss after raw syscalls in Windows code
  (AMD SYSRET)
 
 ---
@@ -15456,7 +15456,7 @@ index 23ace0b..cd455c1 100644
 From e8cdfcc116c563917f13a4f9d468285db1e47820 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sat, 5 Dec 2026 15:57:44 +0300
-Subject: [PATCH 71/73] WinePS4: 32-bit timer reads and yields in wow64.dll
+Subject: [PATCH 71/74] WinePS4: 32-bit timer reads and yields in wow64.dll
 
 ---
  dlls/ntdll/unix/sync.c      | 19 +++++++++++++++++
@@ -15629,7 +15629,7 @@ index cd455c1..df67b61 100644
 From 31592257a184e44a4755832507cf65eda636b7a0 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sat, 5 Dec 2026 17:18:30 +0300
-Subject: [PATCH 72/73] WinePS4: file read log (fd asks and reads per handle)
+Subject: [PATCH 72/74] WinePS4: file read log (fd asks and reads per handle)
 
 ---
  dlls/ntdll/unix/file.c   | 182 +++++++++++++++++++++++++++++++++++++++
@@ -15882,7 +15882,7 @@ index e1b64ad..65b42aa 100644
 From f5b2d4f74a36b88df8b0de7dfbedfea780fe1cc3 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Tue, 8 Dec 2026 00:22:55 +0300
-Subject: [PATCH 73/73] WinePS4: v01.20 fixes for more games.
+Subject: [PATCH 73/74] WinePS4: v01.20 fixes for more games.
 
 wineserver waits with kqueue (WINEPS4_SERVER_KQUEUE=0 for poll), the app's
 cores and a Jaguar layout for GetLogicalProcessorInformation, NtYieldExecution
@@ -18260,6 +18260,1758 @@ index 7785d3c..da2583c 100644
          if (!sndbuf)
          {
              /* setsockopt fails if a zero value is passed */
+-- 
+2.53.0
+
+
+From 8ef18db3d0049b496534449f78ef942058d83f11 Mon Sep 17 00:00:00 2001
+From: iHaiDeeZ <ihaideezi@gmail.com>
+Date: Tue, 8 Dec 2026 00:52:25 +0300
+Subject: [PATCH 74/74] WinePS4: secur32 Schannel on OpenSSL (schannel_ps4.c).
+
+The PS4 has no GnuTLS, so secur32 had no Unix half and no TLS at all: WinHTTP, WinINet and programs using Schannel failed every HTTPS connection. schannel_ps4.c does the same calls as schannel_gnutls.c on OpenSSL 3.5 (libssl), each session on a BIO over the caller's SecBuffers; random numbers from the kernel; a TLS log in wine.log (WINEPS4_TLS_LOG=0: off).
+---
+ dlls/secur32/schannel_ps4.c | 1731 +++++++++++++++++++++++++++++++++++
+ 1 file changed, 1731 insertions(+)
+ create mode 100755 dlls/secur32/schannel_ps4.c
+
+diff --git a/dlls/secur32/schannel_ps4.c b/dlls/secur32/schannel_ps4.c
+new file mode 100755
+index 0000000..7672440
+--- /dev/null
++++ b/dlls/secur32/schannel_ps4.c
+@@ -0,0 +1,1731 @@
++/*
++ * OpenSSL-based implementation of the schannel (SSL/TLS) provider, for the PS4 (WinePS4).
++ *
++ * Copyright 2005 Juan Lang
++ * Copyright 2008 Henri Verbeet
++ * Copyright 2026 WinePS4
++ *
++ * This library is free software; you can redistribute it and/or
++ * modify it under the terms of the GNU Lesser General Public
++ * License as published by the Free Software Foundation; either
++ * version 2.1 of the License, or (at your option) any later version.
++ *
++ * This library is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
++ * Lesser General Public License for more details.
++ *
++ * You should have received a copy of the GNU Lesser General Public
++ * License along with this library; if not, write to the Free Software
++ * Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA 02110-1301, USA
++ */
++
++/*
++ * Schannel's Unix half on the PS4 (WinePS4), on OpenSSL's libssl (the sysroot's OpenSSL 3.5, linked into
++ * the app) in place of GnuTLS, which the PS4 hasn't got. Without it secur32 had no TLS at all ("no
++ * schannel support, expect problems"): every WinHTTP, WinINet and Schannel HTTPS connection failed.
++ *
++ * The same calls as schannel_gnutls.c, each a TLS connection (SSL) on a BIO of its own that reads the
++ * SecBuffers schannel.c hands over and writes into the ones it gets back (as GnuTLS's pull and push
++ * functions). OpenSSL checks no certificate here: schannel.c's callers (WinHTTP, WinINet, programs) check
++ * the server's chain through crypt32, on WinePS4's root certificates. OpenSSL's random numbers come from
++ * the kernel (kern.arandom, ps4-kit's getrandom): the sysroot's OpenSSL reads /dev/urandom, which the
++ * app may not open.
++ *
++ * Settings > Diagnostics > TLS log (WINEPS4_TLS_LOG=0: off): each connection's server, protocol and
++ * cipher, or why it failed, in wine.log.
++ */
++
++#if 0
++#pragma makedep unix
++#endif
++
++#include "config.h"
++
++#ifdef __PS4_WINE__
++
++#include <assert.h>
++#include <stdarg.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include <pthread.h>
++#include <sys/types.h>
++#ifdef HAVE_SYS_RANDOM_H
++# include <sys/random.h>
++#endif
++
++/* (OpenSSL's types before wincrypt.h, whose X509_NAME and others are macros; RAND_set_rand_method is
++ * deprecated in OpenSSL 3, still there) */
++#define OPENSSL_SUPPRESS_DEPRECATED
++#include <openssl/bn.h>
++#include <openssl/core_names.h>
++#include <openssl/err.h>
++#include <openssl/evp.h>
++#include <openssl/param_build.h>
++#include <openssl/rand.h>
++#include <openssl/ssl.h>
++#include <openssl/x509.h>
++
++#include "ntstatus.h"
++#define WIN32_NO_STATUS
++#include "windef.h"
++#include "winbase.h"
++#include "winternl.h"
++#include "sspi.h"
++#include "secur32_priv.h"
++
++#include "wine/unixlib.h"
++#include "wine/debug.h"
++
++WINE_DEFAULT_DEBUG_CHANNEL(secur32);
++
++static int tls_log = 1;       /* Settings > Diagnostics > TLS log */
++static char process_name[64]; /* (for the log) */
++static BIO_METHOD *bio_method;
++
++/* a credentials handle: the certificate and key (a server's, or a client's own) and the last context made
++ * from them */
++struct ps4_credentials
++{
++    X509           *cert;
++    EVP_PKEY       *key;
++    pthread_mutex_t lock;
++    SSL_CTX        *ctx;
++    DWORD           ctx_protocols;
++    BOOL            ctx_server;
++};
++
++struct schan_buffers
++{
++    SIZE_T offset;
++    SIZE_T limit;
++    const SecBufferDesc *desc;
++    int current_buffer_idx;
++};
++
++/* a session handle */
++struct schan_transport
++{
++    SSL *ssl;
++    struct schan_buffers in;
++    struct schan_buffers out;
++    BOOL server;
++    BOOL dtls;
++    unsigned int mtu;
++    unsigned char *alpn;      /* a server's protocols for ALPN, in TLS's wire format */
++    unsigned int alpn_len;
++    char target[256];         /* the server's name (for SNI and the log) */
++};
++
++static inline struct schan_transport *transport_from_handle( UINT64 handle )
++{
++    return (struct schan_transport *)(ULONG_PTR)handle;
++}
++
++static inline struct ps4_credentials *creds_from_handle( UINT64 handle )
++{
++    return (struct ps4_credentials *)(ULONG_PTR)handle;
++}
++
++/* --- The SecBuffers (as schannel_gnutls.c's) --------------------------------------------------- */
++
++static void init_schan_buffers(struct schan_buffers *s, const PSecBufferDesc desc)
++{
++    s->offset = 0;
++    s->limit = ~0UL;
++    s->desc = desc;
++    s->current_buffer_idx = -1;
++}
++
++static int get_next_buffer(struct schan_buffers *s)
++{
++    if (s->current_buffer_idx == -1)
++        return s->desc->cBuffers ? 0 : -1;
++    if (s->current_buffer_idx == s->desc->cBuffers - 1)
++        return -1;
++    return s->current_buffer_idx + 1;
++}
++
++static char *get_buffer(struct schan_buffers *s, SIZE_T *count)
++{
++    SIZE_T max_count;
++    PSecBuffer buffer;
++
++    if (!s->desc)
++    {
++        TRACE("No desc\n");
++        return NULL;
++    }
++
++    if (s->current_buffer_idx == -1)
++    {
++        /* Initial buffer */
++        int buffer_idx = get_next_buffer(s);
++        if (buffer_idx == -1)
++        {
++            TRACE("No next buffer\n");
++            return NULL;
++        }
++        s->current_buffer_idx = buffer_idx;
++    }
++
++    buffer = &s->desc->pBuffers[s->current_buffer_idx];
++    TRACE("Using buffer %d: cbBuffer %d, BufferType %#x, pvBuffer %p\n",
++          s->current_buffer_idx, (unsigned)buffer->cbBuffer, (unsigned)buffer->BufferType, buffer->pvBuffer);
++
++    max_count = buffer->cbBuffer - s->offset;
++    if (s->limit != ~0UL && s->limit < max_count)
++        max_count = s->limit;
++
++    while (!max_count)
++    {
++        int buffer_idx;
++
++        buffer_idx = get_next_buffer(s);
++        if (buffer_idx == -1)
++        {
++            TRACE("No next buffer\n");
++            return NULL;
++        }
++        s->current_buffer_idx = buffer_idx;
++        s->offset = 0;
++        buffer = &s->desc->pBuffers[buffer_idx];
++        max_count = buffer->cbBuffer;
++        if (s->limit != ~0UL && s->limit < max_count)
++            max_count = s->limit;
++    }
++
++    if (*count > max_count)
++        *count = max_count;
++    if (s->limit != ~0UL)
++        s->limit -= *count;
++
++    return (char *)buffer->pvBuffer + s->offset;
++}
++
++/* --- The BIO: OpenSSL reads the input SecBuffers and writes into the output ones ---------------- */
++
++static int bio_read( BIO *bio, char *data, int len )
++{
++    struct schan_transport *t = BIO_get_data( bio );
++    SIZE_T count = len;
++    char *b;
++
++    BIO_clear_retry_flags( bio );
++    if (len <= 0) return 0;
++    if (!(b = get_buffer( &t->in, &count )))
++    {
++        BIO_set_retry_read( bio );
++        return -1;
++    }
++    memcpy( data, b, count );
++    t->in.offset += count;
++    TRACE( "Read %lu bytes\n", (unsigned long)count );
++    return count;
++}
++
++static int bio_write( BIO *bio, const char *data, int len )
++{
++    struct schan_transport *t = BIO_get_data( bio );
++    int total = 0;
++
++    BIO_clear_retry_flags( bio );
++    while (total < len)
++    {
++        SIZE_T count = len - total;
++        char *b = get_buffer( &t->out, &count );
++
++        if (!b) break;
++        memcpy( b, data + total, count );
++        t->out.offset += count;
++        total += count;
++    }
++    TRACE( "Wrote %d of %d bytes\n", total, len );
++    if (!total && len)
++    {
++        BIO_set_retry_write( bio );
++        return -1;
++    }
++    return total;
++}
++
++static int bio_puts( BIO *bio, const char *str )
++{
++    return bio_write( bio, str, strlen( str ) );
++}
++
++static long bio_ctrl( BIO *bio, int cmd, long num, void *ptr )
++{
++    struct schan_transport *t = BIO_get_data( bio );
++
++    switch (cmd)
++    {
++    case BIO_CTRL_FLUSH:
++        return 1;
++    case BIO_CTRL_DGRAM_QUERY_MTU:
++    case BIO_CTRL_DGRAM_GET_FALLBACK_MTU:
++        return t && t->mtu ? t->mtu : 1200;  /* (GnuTLS's default) */
++    case BIO_CTRL_DGRAM_GET_MTU_OVERHEAD:
++        return 28;  /* (IPv4 and UDP) */
++    default:
++        return 0;
++    }
++}
++
++static int bio_create( BIO *bio )
++{
++    BIO_set_init( bio, 1 );
++    return 1;
++}
++
++static int bio_destroy( BIO *bio )
++{
++    BIO_set_data( bio, NULL );
++    return 1;
++}
++
++/* --- Random numbers from the kernel ------------------------------------------------------------ */
++
++static int ps4_rand_bytes( unsigned char *buf, int num )
++{
++    while (num > 0)
++    {
++        ssize_t got = getrandom( buf, num, 0 );
++        if (got <= 0) return 0;
++        buf += got;
++        num -= got;
++    }
++    return 1;
++}
++
++static int ps4_rand_seed( const void *buf, int num ) { return 1; }
++static int ps4_rand_add( const void *buf, int num, double entropy ) { return 1; }
++static int ps4_rand_status( void ) { return 1; }
++
++static const RAND_METHOD ps4_rand_method =
++{
++    ps4_rand_seed, ps4_rand_bytes, NULL, ps4_rand_add, ps4_rand_bytes, ps4_rand_status
++};
++
++/* --- The log ------------------------------------------------------------------------------------ */
++
++static const char *log_name( const struct schan_transport *t )
++{
++    if (t->target[0]) return t->target;
++    return t->server ? "(as a server)" : "(no server name)";
++}
++
++static void log_connection( const struct schan_transport *t )
++{
++    const unsigned char *alpn = NULL;
++    unsigned int alpn_len = 0;
++
++    TRACE( "%s: %s, %s\n", log_name( t ), SSL_get_version( t->ssl ), SSL_get_cipher_name( t->ssl ) );
++    if (!tls_log) return;
++    SSL_get0_alpn_selected( t->ssl, &alpn, &alpn_len );
++    MESSAGE( "wineps4: tls: %s: %s %s, %s%s%.*s\n", process_name, log_name( t ), SSL_get_version( t->ssl ),
++             SSL_get_cipher_name( t->ssl ), alpn_len ? ", ALPN " : "", (int)alpn_len, alpn ? (const char *)alpn : "" );
++}
++
++static void log_failure( const struct schan_transport *t, const char *what, int ssl_error )
++{
++    char reason[256];
++    unsigned long error = ERR_get_error();
++
++    if (error) ERR_error_string_n( error, reason, sizeof(reason) );
++    else snprintf( reason, sizeof(reason), "OpenSSL error %d", ssl_error );
++    ERR_clear_error();
++    WARN( "%s: %s failed: %s\n", log_name( t ), what, reason );
++    if (tls_log) MESSAGE( "wineps4: tls: %s: %s %s failed: %s\n", process_name, log_name( t ), what, reason );
++}
++
++/* --- Protocols ---------------------------------------------------------------------------------- */
++
++struct protocol_version
++{
++    DWORD client, server;
++    int version;
++    unsigned long no_option;
++};
++
++/* (OpenSSL 3.5 here is built without SSL 3) */
++static const struct protocol_version tls_versions[] =
++{
++    { SP_PROT_TLS1_0_CLIENT, SP_PROT_TLS1_0_SERVER, TLS1_VERSION,   SSL_OP_NO_TLSv1 },
++    { SP_PROT_TLS1_1_CLIENT, SP_PROT_TLS1_1_SERVER, TLS1_1_VERSION, SSL_OP_NO_TLSv1_1 },
++    { SP_PROT_TLS1_2_CLIENT, SP_PROT_TLS1_2_SERVER, TLS1_2_VERSION, SSL_OP_NO_TLSv1_2 },
++    { SP_PROT_TLS1_3_CLIENT, SP_PROT_TLS1_3_SERVER, TLS1_3_VERSION, SSL_OP_NO_TLSv1_3 },
++};
++
++static const struct protocol_version dtls_versions[] =
++{
++    { SP_PROT_DTLS1_0_CLIENT, SP_PROT_DTLS1_0_SERVER, DTLS1_VERSION,   0 },
++    { SP_PROT_DTLS1_2_CLIENT, SP_PROT_DTLS1_2_SERVER, DTLS1_2_VERSION, 0 },
++};
++
++static DWORD supported_protocols;
++
++static NTSTATUS schan_get_enabled_protocols( void *args )
++{
++    return supported_protocols;
++}
++
++/* the oldest and newest of the protocols schannel enabled (OpenSSL's), the ones between not enabled
++ * turned off */
++static BOOL set_versions( SSL_CTX *ctx, DWORD protocols, BOOL server, BOOL dtls )
++{
++    const struct protocol_version *versions = dtls ? dtls_versions : tls_versions;
++    unsigned int i, count = dtls ? ARRAY_SIZE(dtls_versions) : ARRAY_SIZE(tls_versions);
++    int min = 0, max = 0;
++    unsigned long no = 0;
++
++    for (i = 0; i < count; i++)
++    {
++        if (protocols & (server ? versions[i].server : versions[i].client))
++        {
++            if (!min) min = versions[i].version;
++            max = versions[i].version;
++        }
++        else no |= versions[i].no_option;
++    }
++    if (!min) return FALSE;
++    if (!SSL_CTX_set_min_proto_version( ctx, min ) || !SSL_CTX_set_max_proto_version( ctx, max )) return FALSE;
++    if (!dtls) SSL_CTX_set_options( ctx, no );
++    return TRUE;
++}
++
++/* a server's choice from the client's protocols (ALPN), its own order first (as GnuTLS's
++ * GNUTLS_ALPN_SERVER_PRECEDENCE) */
++static int alpn_select( SSL *ssl, const unsigned char **out, unsigned char *outlen, const unsigned char *in,
++                        unsigned int inlen, void *arg )
++{
++    struct schan_transport *t = SSL_get_app_data( ssl );
++    unsigned char *selected;
++
++    if (!t || !t->alpn) return SSL_TLSEXT_ERR_NOACK;
++    if (SSL_select_next_proto( &selected, outlen, t->alpn, t->alpn_len, in, inlen ) != OPENSSL_NPN_NEGOTIATED)
++        return SSL_TLSEXT_ERR_NOACK;
++    *out = selected;
++    return SSL_TLSEXT_ERR_OK;
++}
++
++static SSL_CTX *make_ctx( struct ps4_credentials *creds, DWORD protocols, BOOL server, BOOL dtls )
++{
++    SSL_CTX *ctx = SSL_CTX_new( dtls ? DTLS_method() : TLS_method() );
++
++    if (!ctx) return NULL;
++    /* (OpenSSL's workarounds for other implementations' bugs, as Windows' tolerance; no compression) */
++    SSL_CTX_set_options( ctx, SSL_OP_ALL | SSL_OP_NO_COMPRESSION | SSL_OP_NO_TICKET );
++    if (!set_versions( ctx, protocols, server, dtls ))
++    {
++        WARN( "no protocol enabled (%#x)\n", (unsigned int)protocols );
++        SSL_CTX_free( ctx );
++        return NULL;
++    }
++    /* Windows' choices (AES, no ChaCha20 in TLS 1.2: its cipher has no ALG_ID); security level 1 (OpenSSL
++     * 3.5's 2 refuses 1024-bit keys and SHA-1 signatures) */
++    SSL_CTX_set_cipher_list( ctx, "DEFAULT:!CHACHA20" );
++    SSL_CTX_set_security_level( ctx, 1 );
++    /* the chain is checked by crypt32, after the handshake */
++    SSL_CTX_set_verify( ctx, SSL_VERIFY_NONE, NULL );
++    SSL_CTX_set_session_cache_mode( ctx, SSL_SESS_CACHE_OFF );
++    SSL_CTX_set_num_tickets( ctx, 0 );
++    SSL_CTX_set_mode( ctx, SSL_MODE_ACCEPT_MOVING_WRITE_BUFFER );
++    if (server) SSL_CTX_set_alpn_select_cb( ctx, alpn_select, NULL );
++
++    if (creds && creds->cert)
++    {
++        if (!SSL_CTX_use_certificate( ctx, creds->cert ) || (creds->key && !SSL_CTX_use_PrivateKey( ctx, creds->key )))
++        {
++            char reason[256];
++            ERR_error_string_n( ERR_get_error(), reason, sizeof(reason) );
++            ERR_clear_error();
++            WARN( "certificate refused: %s\n", reason );
++            SSL_CTX_free( ctx );
++            return NULL;
++        }
++    }
++    return ctx;
++}
++
++/* a context for a session: the credentials' last one when it was made for the same, else a new one
++ * (each takes OpenSSL a while); a reference for the caller */
++static SSL_CTX *get_ctx( struct ps4_credentials *creds, DWORD protocols, BOOL server, BOOL dtls )
++{
++    SSL_CTX *ctx;
++
++    if (!creds) return make_ctx( NULL, protocols, server, dtls );
++    pthread_mutex_lock( &creds->lock );
++    if (creds->ctx && creds->ctx_protocols == protocols && creds->ctx_server == server)
++    {
++        ctx = creds->ctx;
++        SSL_CTX_up_ref( ctx );
++    }
++    else if ((ctx = make_ctx( creds, protocols, server, dtls )))
++    {
++        if (creds->ctx) SSL_CTX_free( creds->ctx );
++        creds->ctx = ctx;
++        creds->ctx_protocols = protocols;
++        creds->ctx_server = server;
++        SSL_CTX_up_ref( ctx );
++    }
++    pthread_mutex_unlock( &creds->lock );
++    return ctx;
++}
++
++/* --- Sessions ----------------------------------------------------------------------------------- */
++
++static NTSTATUS schan_create_session( void *args )
++{
++    const struct create_session_params *params = args;
++    schan_credentials *cred = params->cred;
++    BOOL server = cred->credential_use == SECPKG_CRED_INBOUND;
++    BOOL dtls = !!(cred->enabled_protocols & SP_PROT_DTLS1_X);
++    struct schan_transport *t;
++    SSL_CTX *ctx;
++    BIO *bio;
++
++    *params->session = 0;
++
++    ERR_clear_error();
++    if (!(ctx = get_ctx( creds_from_handle( cred->credentials ), cred->enabled_protocols, server, dtls )))
++        return STATUS_INTERNAL_ERROR;
++    if (!(t = calloc( 1, sizeof(*t) )))
++    {
++        SSL_CTX_free( ctx );
++        return STATUS_NO_MEMORY;
++    }
++    t->ssl = SSL_new( ctx );
++    SSL_CTX_free( ctx );  /* (the session holds a reference of its own) */
++    if (!t->ssl || !(bio = BIO_new( bio_method )))
++    {
++        if (t->ssl) SSL_free( t->ssl );
++        free( t );
++        return STATUS_INTERNAL_ERROR;
++    }
++    BIO_set_data( bio, t );
++    SSL_set_bio( t->ssl, bio, bio );  /* (one reference for both) */
++    SSL_set_app_data( t->ssl, t );
++    t->server = server;
++    t->dtls = dtls;
++    if (server) SSL_set_accept_state( t->ssl );
++    else SSL_set_connect_state( t->ssl );
++    init_schan_buffers( &t->in, NULL );
++    init_schan_buffers( &t->out, NULL );
++
++    *params->session = (ULONG_PTR)t;
++    return STATUS_SUCCESS;
++}
++
++static NTSTATUS schan_dispose_session( void *args )
++{
++    const struct session_params *params = args;
++    struct schan_transport *t = transport_from_handle( params->session );
++
++    if (!t) return STATUS_SUCCESS;
++    SSL_free( t->ssl );  /* (and its BIO) */
++    free( t->alpn );
++    free( t );
++    return STATUS_SUCCESS;
++}
++
++/* whether a name is an IP address (a.b.c.d, or IPv6's hexadecimal and colons) */
++static BOOL is_address( const char *name )
++{
++    const char *p;
++    BOOL digits_dots = TRUE, hex_colons = strchr( name, ':' ) != NULL;
++
++    for (p = name; *p; p++)
++    {
++        if (!((*p >= '0' && *p <= '9') || *p == '.')) digits_dots = FALSE;
++        if (!((*p >= '0' && *p <= '9') || (*p >= 'a' && *p <= 'f') || (*p >= 'A' && *p <= 'F') ||
++              *p == ':' || *p == '.' || *p == '[' || *p == ']')) hex_colons = FALSE;
++    }
++    return digits_dots || hex_colons;
++}
++
++/* the server's name for SNI: none for an address (Windows sends none, and servers refuse one) */
++static NTSTATUS schan_set_session_target( void *args )
++{
++    const struct set_session_target_params *params = args;
++    struct schan_transport *t = transport_from_handle( params->session );
++
++    if (!params->target) return STATUS_SUCCESS;
++    snprintf( t->target, sizeof(t->target), "%s", params->target );
++    if (!is_address( t->target ) && !SSL_set_tlsext_host_name( t->ssl, t->target ))
++    {
++        WARN( "SNI %s refused\n", debugstr_a(t->target) );
++        ERR_clear_error();
++    }
++    return STATUS_SUCCESS;
++}
++
++/* ApplyControlToken's: close_notify (SCHANNEL_SHUTDOWN); OpenSSL can send no other alert of a caller's */
++static NTSTATUS send_alert( struct schan_transport *t, enum control_token token, unsigned int type, unsigned int number )
++{
++    int ret;
++
++    if (token != CONTROL_TOKEN_SHUTDOWN && !(type == TLS1_ALERT_WARNING && number == TLS1_ALERT_CLOSE_NOTIFY))
++    {
++        FIXME( "alert %u/%u not sent\n", type, number );
++        return SEC_E_OK;
++    }
++    if (!SSL_is_init_finished( t->ssl )) return SEC_E_OK;
++    ret = SSL_shutdown( t->ssl );
++    if (ret < 0 && SSL_get_error( t->ssl, ret ) == SSL_ERROR_SSL)
++    {
++        log_failure( t, "close", SSL_ERROR_SSL );
++        return SEC_E_INTERNAL_ERROR;
++    }
++    return SEC_E_OK;
++}
++
++static NTSTATUS schan_handshake( void *args )
++{
++    const struct handshake_params *params = args;
++    struct schan_transport *t = transport_from_handle( params->session );
++    NTSTATUS status;
++    int ret, err;
++
++    init_schan_buffers( &t->in, params->input );
++    t->in.limit = params->input_size;
++    init_schan_buffers( &t->out, params->output );
++    ERR_clear_error();
++
++    if (params->control_token)
++    {
++        status = send_alert( t, params->control_token, params->alert_type, params->alert_number );
++        goto done;
++    }
++
++    ret = SSL_do_handshake( t->ssl );
++    if (ret == 1)
++    {
++        TRACE( "Handshake completed\n" );
++        log_connection( t );
++        status = SEC_E_OK;
++    }
++    else
++    {
++        err = SSL_get_error( t->ssl, ret );
++        if (err == SSL_ERROR_WANT_READ || err == SSL_ERROR_WANT_WRITE)
++        {
++            TRACE( "Continue...\n" );
++            status = SEC_I_CONTINUE_NEEDED;
++        }
++        else
++        {
++            log_failure( t, "handshake", err );
++            status = SEC_E_INTERNAL_ERROR;
++        }
++    }
++
++done:
++    *params->input_offset = t->in.offset;
++    *params->output_buffer_idx = t->out.current_buffer_idx;
++    *params->output_offset = t->out.offset;
++    init_schan_buffers( &t->in, NULL );  /* (the caller's buffers are gone after this) */
++    init_schan_buffers( &t->out, NULL );
++    return status;
++}
++
++/* --- What schannel.c asks about a session ------------------------------------------------------ */
++
++static int cipher_nid( const struct schan_transport *t )
++{
++    const SSL_CIPHER *cipher = SSL_get_current_cipher( t->ssl );
++    return cipher ? SSL_CIPHER_get_cipher_nid( cipher ) : NID_undef;
++}
++
++static BOOL cipher_is_aead( int nid )
++{
++    switch (nid)
++    {
++    case NID_aes_128_gcm: case NID_aes_256_gcm:
++    case NID_aes_128_ccm: case NID_aes_256_ccm:
++    case NID_chacha20_poly1305:
++        return TRUE;
++    default:
++        return FALSE;
++    }
++}
++
++/* the MAC's digest; for an AEAD cipher the handshake's (as GnuTLS's: the PRF's, RFC 5289) */
++static const EVP_MD *mac_digest( const struct schan_transport *t, BOOL *aead )
++{
++    const SSL_CIPHER *cipher = SSL_get_current_cipher( t->ssl );
++    int nid;
++
++    *aead = FALSE;
++    if (!cipher) return NULL;
++    if (cipher_is_aead( SSL_CIPHER_get_cipher_nid( cipher ) ))
++    {
++        *aead = TRUE;
++        return SSL_CIPHER_get_handshake_digest( cipher );
++    }
++    nid = SSL_CIPHER_get_digest_nid( cipher );
++    return nid == NID_undef ? NULL : EVP_get_digestbynid( nid );
++}
++
++static DWORD protocol_flag( const struct schan_transport *t )
++{
++    const struct protocol_version *versions = t->dtls ? dtls_versions : tls_versions;
++    unsigned int i, count = t->dtls ? ARRAY_SIZE(dtls_versions) : ARRAY_SIZE(tls_versions);
++    int version = SSL_version( t->ssl );
++
++    for (i = 0; i < count; i++)
++        if (versions[i].version == version) return t->server ? versions[i].server : versions[i].client;
++    FIXME( "unknown protocol %#x\n", version );
++    return 0;
++}
++
++static ALG_ID get_cipher_algid( int nid )
++{
++    switch (nid)
++    {
++    case NID_undef: return 0;
++    case NID_rc4: return CALG_RC4;
++    case NID_des_cbc: return CALG_DES;
++    case NID_des_ede3_cbc: return CALG_3DES;
++    case NID_aes_128_cbc: case NID_aes_128_gcm: case NID_aes_128_ccm: return CALG_AES_128;
++    case NID_aes_256_cbc: case NID_aes_256_gcm: case NID_aes_256_ccm: return CALG_AES_256;
++    default:
++        FIXME( "unknown cipher %d\n", nid );
++        return 0;
++    }
++}
++
++static ALG_ID get_hash_algid( const EVP_MD *md )
++{
++    if (!md) return 0;
++    switch (EVP_MD_get_type( md ))
++    {
++    case NID_md5: return CALG_MD5;
++    case NID_sha1: return CALG_SHA1;
++    case NID_sha256: return CALG_SHA_256;
++    case NID_sha384: return CALG_SHA_384;
++    case NID_sha512: return CALG_SHA_512;
++    default:
++        FIXME( "unknown digest %d\n", EVP_MD_get_type( md ) );
++        return 0;
++    }
++}
++
++static ALG_ID get_kx_algid( const struct schan_transport *t )
++{
++    const SSL_CIPHER *cipher = SSL_get_current_cipher( t->ssl );
++
++    if (!cipher) return 0;
++    switch (SSL_CIPHER_get_kx_nid( cipher ))
++    {
++    case NID_kx_rsa: return CALG_RSA_KEYX;
++    case NID_kx_dhe: return CALG_DH_EPHEM;
++    case NID_kx_ecdhe: case NID_kx_any: return CALG_ECDH_EPHEM;  /* (TLS 1.3's: (EC)DHE) */
++    default:
++        FIXME( "unknown key exchange %d\n", SSL_CIPHER_get_kx_nid( cipher ) );
++        return 0;
++    }
++}
++
++/* the server's certificate's key: CALG_RSA_SIGN, CALG_ECDSA or 0 */
++static ALG_ID get_signature_algid( const struct schan_transport *t )
++{
++    const SSL_CIPHER *cipher = SSL_get_current_cipher( t->ssl );
++    X509 *cert;
++    EVP_PKEY *key;
++
++    if (!cipher) return 0;
++    switch (SSL_CIPHER_get_auth_nid( cipher ))
++    {
++    case NID_auth_rsa: return CALG_RSA_SIGN;
++    case NID_auth_ecdsa: return CALG_ECDSA;
++    case NID_auth_any:  /* (TLS 1.3: the certificate's) */
++        cert = t->server ? SSL_get_certificate( t->ssl ) : SSL_get0_peer_certificate( t->ssl );
++        if (!cert || !(key = X509_get0_pubkey( cert ))) return 0;
++        if (EVP_PKEY_is_a( key, "RSA" ) || EVP_PKEY_is_a( key, "RSA-PSS" )) return CALG_RSA_SIGN;
++        if (EVP_PKEY_is_a( key, "EC" )) return CALG_ECDSA;
++        return 0;
++    default:
++        return 0;
++    }
++}
++
++static unsigned int cipher_block_size( const struct schan_transport *t )
++{
++    int nid = cipher_nid( t );
++    const EVP_CIPHER *cipher;
++
++    if (nid == NID_undef) return 0;
++    if (cipher_is_aead( nid ) && nid != NID_chacha20_poly1305) return 16;  /* (AES's) */
++    if (!(cipher = EVP_get_cipherbynid( nid ))) return 1;
++    return EVP_CIPHER_get_block_size( cipher );
++}
++
++static NTSTATUS schan_get_session_cipher_block_size( void *args )
++{
++    const struct session_params *params = args;
++    return cipher_block_size( transport_from_handle( params->session ) );
++}
++
++static NTSTATUS schan_get_max_message_size( void *args )
++{
++    return SSL3_RT_MAX_PLAIN_LENGTH;  /* (16384, as GnuTLS's gnutls_record_get_max_size) */
++}
++
++static NTSTATUS schan_get_connection_info( void *args )
++{
++    const struct get_connection_info_params *params = args;
++    struct schan_transport *t = transport_from_handle( params->session );
++    SecPkgContext_ConnectionInfo *info = params->info;
++    const SSL_CIPHER *cipher = SSL_get_current_cipher( t->ssl );
++    const EVP_MD *md;
++    BOOL aead;
++
++    md = mac_digest( t, &aead );
++    info->dwProtocol = protocol_flag( t );
++    info->aiCipher = get_cipher_algid( cipher_nid( t ) );
++    info->dwCipherStrength = cipher ? SSL_CIPHER_get_bits( cipher, NULL ) : 0;
++    info->aiHash = get_hash_algid( md );
++    /* (the MAC key's bits, none with AEAD, as GnuTLS's: schannel.c's stream trailer is this + 256) */
++    info->dwHashStrength = (md && !aead) ? EVP_MD_get_size( md ) * 8 : 0;
++    info->aiExch = get_kx_algid( t );
++    /* FIXME: info->dwExchStrength? */
++    info->dwExchStrength = 0;
++    return SEC_E_OK;
++}
++
++static DWORD get_protocol_version( const struct schan_transport *t )
++{
++    switch (SSL_version( t->ssl ))
++    {
++    case TLS1_VERSION:    return 0x301;
++    case TLS1_1_VERSION:  return 0x302;
++    case TLS1_2_VERSION:  return 0x303;
++    case TLS1_3_VERSION:  return 0x304;
++    case DTLS1_VERSION:   return 0x201;
++    case DTLS1_2_VERSION: return 0x202;
++    default:
++        FIXME( "unknown protocol %#x\n", SSL_version( t->ssl ) );
++        return 0;
++    }
++}
++
++static void copy_ascii( WCHAR *dst, const char *src )
++{
++    while ((*dst++ = (unsigned char)*src++));
++}
++
++static void append_ascii( WCHAR *dst, const char *src )
++{
++    while (*dst) dst++;
++    copy_ascii( dst, src );
++}
++
++static const char *cipher_str( int nid )
++{
++    switch (nid)
++    {
++    case NID_aes_128_cbc: case NID_aes_256_cbc:
++    case NID_aes_128_gcm: case NID_aes_256_gcm:
++    case NID_aes_128_ccm: case NID_aes_256_ccm:
++        return "AES";
++    case NID_des_ede3_cbc: return "3DES";
++    case NID_rc4: return "RC4";
++    case NID_chacha20_poly1305: return "CHACHA20";
++    default:
++        FIXME( "unknown cipher %d\n", nid );
++        return "<unknown>";
++    }
++}
++
++static const char *chaining_mode_str( int nid )
++{
++    switch (nid)
++    {
++    case NID_aes_128_cbc: case NID_aes_256_cbc: case NID_des_ede3_cbc: return "CBC";
++    case NID_aes_128_gcm: case NID_aes_256_gcm: return "GCM";
++    case NID_aes_128_ccm: case NID_aes_256_ccm: return "CCM";
++    default:
++        FIXME( "unknown cipher %d\n", nid );
++        return "<unknown>";
++    }
++}
++
++static const char *hash_str( const struct schan_transport *t, BOOL full )
++{
++    BOOL aead;
++    const EVP_MD *md = mac_digest( t, &aead );
++
++    if (aead) return "";
++    switch (md ? EVP_MD_get_type( md ) : NID_undef)
++    {
++    case NID_sha1: return full ? "SHA1" : "SHA";
++    case NID_sha224: return "SHA224";
++    case NID_sha256: return "SHA256";
++    case NID_sha384: return "SHA384";
++    case NID_sha512: return "SHA512";
++    default:
++        FIXME( "unknown mac\n" );
++        return "<unknown>";
++    }
++}
++
++static const char *exchange_str( const struct schan_transport *t, BOOL full )
++{
++    const SSL_CIPHER *cipher = SSL_get_current_cipher( t->ssl );
++
++    switch (cipher ? SSL_CIPHER_get_kx_nid( cipher ) : NID_undef)
++    {
++    case NID_kx_ecdhe: case NID_kx_any: return full ? "ECDHE" : "ECDH";
++    case NID_kx_dhe: return full ? "DHE" : "DH";
++    case NID_kx_rsa: return "RSA";
++    default:
++        FIXME( "unknown kx\n" );
++        return "<unknown>";
++    }
++}
++
++static const char *certificate_str( const struct schan_transport *t )
++{
++    switch (get_signature_algid( t ))
++    {
++    case CALG_RSA_SIGN: return "RSA";
++    case CALG_ECDSA: return "ECDSA";
++    default:
++        FIXME( "unknown certificate key\n" );
++        return "<unknown>";
++    }
++}
++
++static NTSTATUS schan_get_cipher_info( void *args )
++{
++    const struct get_cipher_info_params *params = args;
++    struct schan_transport *t = transport_from_handle( params->session );
++    SecPkgContext_CipherInfo *info = params->info;
++    const SSL_CIPHER *cipher = SSL_get_current_cipher( t->ssl );
++    int nid = cipher_nid( t );
++    char buf[16];
++    BOOL aead;
++    const EVP_MD *md = mac_digest( t, &aead );
++
++    info->dwProtocol = get_protocol_version( t );
++    info->dwCipherSuite = cipher ? SSL_CIPHER_get_protocol_id( cipher ) : 0;
++    info->dwBaseCipherSuite = info->dwCipherSuite;
++    copy_ascii( info->szCipher, cipher_str( nid ) );
++    info->dwCipherLen = cipher ? SSL_CIPHER_get_bits( cipher, NULL ) : 0;
++    info->dwCipherBlockLen = cipher_block_size( t );
++    copy_ascii( info->szHash, hash_str( t, TRUE ) );
++    info->dwHashLen = (md && !aead) ? EVP_MD_get_size( md ) * 8 : 0;
++    copy_ascii( info->szExchange, exchange_str( t, FALSE ) );
++    info->dwMinExchangeLen = 0;
++    info->dwMaxExchangeLen = 65536;
++    copy_ascii( info->szCertificate, certificate_str( t ) );
++    info->dwKeyType = 0; /* FIXME */
++
++    /* TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256, as GnuTLS's */
++    copy_ascii( info->szCipherSuite, "TLS_" );
++    append_ascii( info->szCipherSuite, exchange_str( t, TRUE ) );
++    append_ascii( info->szCipherSuite, "_" );
++    append_ascii( info->szCipherSuite, certificate_str( t ) );
++    append_ascii( info->szCipherSuite, "_WITH_" );
++    append_ascii( info->szCipherSuite, cipher_str( nid ) );
++    snprintf( buf, sizeof(buf), "_%u_", (unsigned int)info->dwCipherLen );
++    append_ascii( info->szCipherSuite, buf );
++    append_ascii( info->szCipherSuite, chaining_mode_str( nid ) );
++    append_ascii( info->szCipherSuite, "_" );
++    if (aead) append_ascii( info->szCipherSuite, md && EVP_MD_get_type( md ) == NID_sha384 ? "SHA384" : "SHA256" );
++    else append_ascii( info->szCipherSuite, hash_str( t, FALSE ) );
++    return SEC_E_OK;
++}
++
++/* tls-unique: the first Finished message of the last handshake (the client's; a resumed session's, the
++ * server's) */
++static NTSTATUS schan_get_unique_channel_binding( void *args )
++{
++    const struct get_unique_channel_binding_params *params = args;
++    struct schan_transport *t = transport_from_handle( params->session );
++    unsigned char finished[EVP_MAX_MD_SIZE];
++    BOOL own = (!SSL_session_reused( t->ssl )) == !t->server;
++    size_t size;
++    SECURITY_STATUS ret;
++
++    size = own ? SSL_get_finished( t->ssl, finished, sizeof(finished) )
++               : SSL_get_peer_finished( t->ssl, finished, sizeof(finished) );
++    if (!size || size > sizeof(finished)) return SEC_E_INTERNAL_ERROR;
++    if (params->buffer && *params->bufsize >= size)
++    {
++        memcpy( params->buffer, finished, size );
++        ret = SEC_E_OK;
++    }
++    else ret = SEC_E_BUFFER_TOO_SMALL;
++
++    *params->bufsize = size;
++    return ret;
++}
++
++static NTSTATUS schan_get_key_signature_algorithm( void *args )
++{
++    const struct session_params *params = args;
++    return get_signature_algid( transport_from_handle( params->session ) );
++}
++
++/* the peer's certificate and the chain it sent (sizes, then the DER certificates one after another) */
++static NTSTATUS schan_get_session_peer_certificate( void *args )
++{
++    const struct get_session_peer_certificate_params *params = args;
++    struct schan_transport *t = transport_from_handle( params->session );
++    X509 *leaf = SSL_get0_peer_certificate( t->ssl );
++    STACK_OF(X509) *chain = SSL_get_peer_cert_chain( t->ssl );
++    X509 *certs[16];
++    unsigned int i, count = 0, size;
++    int len;
++    unsigned char *ptr;
++    ULONG *sizes;
++
++    if (!leaf) return SEC_E_INTERNAL_ERROR;
++    certs[count++] = leaf;
++    /* (a client's chain starts with the server's certificate, a server's doesn't) */
++    for (i = 0; chain && i < (unsigned int)sk_X509_num( chain ) && count < ARRAY_SIZE(certs); i++)
++    {
++        X509 *cert = sk_X509_value( chain, i );
++        if (X509_cmp( cert, leaf )) certs[count++] = cert;
++    }
++
++    size = count * sizeof(*sizes);
++    for (i = 0; i < count; i++)
++    {
++        if ((len = i2d_X509( certs[i], NULL )) <= 0) return SEC_E_INTERNAL_ERROR;
++        size += len;
++    }
++
++    if (!params->buffer || *params->bufsize < size)
++    {
++        *params->bufsize = size;
++        return SEC_E_BUFFER_TOO_SMALL;
++    }
++    sizes = (ULONG *)params->buffer;
++    ptr = params->buffer + count * sizeof(*sizes);
++    for (i = 0; i < count; i++) sizes[i] = i2d_X509( certs[i], &ptr );  /* (moves ptr on) */
++
++    *params->bufsize = size;
++    *params->retcount = count;
++    return SEC_E_OK;
++}
++
++/* --- Data --------------------------------------------------------------------------------------- */
++
++static NTSTATUS schan_send( void *args )
++{
++    const struct send_params *params = args;
++    struct schan_transport *t = transport_from_handle( params->session );
++    size_t total = 0, written;
++    int ret, err;
++
++    init_schan_buffers( &t->in, NULL );
++    init_schan_buffers( &t->out, params->output );
++    ERR_clear_error();
++
++    while (total < params->length)
++    {
++        written = 0;
++        ret = SSL_write_ex( t->ssl, (const char *)params->buffer + total, params->length - total, &written );
++        if (ret)
++        {
++            total += written;
++            TRACE( "sent %lu now %lu/%u\n", (unsigned long)written, (unsigned long)total, (unsigned)params->length );
++            continue;
++        }
++        err = SSL_get_error( t->ssl, ret );
++        if (err == SSL_ERROR_WANT_WRITE)
++        {
++            SIZE_T count = 0;
++
++            if (get_buffer( &t->out, &count )) continue;
++            init_schan_buffers( &t->out, NULL );
++            return SEC_I_CONTINUE_NEEDED;
++        }
++        log_failure( t, "send", err );
++        init_schan_buffers( &t->out, NULL );
++        return SEC_E_INTERNAL_ERROR;
++    }
++
++    *params->output_buffer_idx = t->out.current_buffer_idx;
++    *params->output_offset = t->out.offset;
++    init_schan_buffers( &t->out, NULL );
++    return SEC_E_OK;
++}
++
++static NTSTATUS schan_recv( void *args )
++{
++    const struct recv_params *params = args;
++    struct schan_transport *t = transport_from_handle( params->session );
++    size_t data_size = *params->length;
++    size_t received = 0, got;
++    SECURITY_STATUS status = SEC_E_OK;
++    int ret, err;
++
++    init_schan_buffers( &t->in, params->input );
++    t->in.limit = params->input_size;
++    init_schan_buffers( &t->out, NULL );
++    ERR_clear_error();
++
++    while (received < data_size)
++    {
++        got = 0;
++        ret = SSL_read_ex( t->ssl, (char *)params->buffer + received, data_size - received, &got );
++        if (ret)
++        {
++            received += got;
++            continue;
++        }
++        err = SSL_get_error( t->ssl, ret );
++        if (err == SSL_ERROR_WANT_READ)
++        {
++            SIZE_T count = 0;
++
++            if (!get_buffer( &t->in, &count )) break;
++        }
++        else if (err == SSL_ERROR_ZERO_RETURN)  /* (close_notify) */
++            break;
++        else if (err == SSL_ERROR_WANT_WRITE)  /* (the server asked for a new handshake) */
++        {
++            TRACE( "Rehandshake requested\n" );
++            status = SEC_I_RENEGOTIATE;
++            break;
++        }
++        else
++        {
++            log_failure( t, "receive", err );
++            init_schan_buffers( &t->in, NULL );
++            return SEC_E_INTERNAL_ERROR;
++        }
++    }
++
++    *params->length = received;
++    init_schan_buffers( &t->in, NULL );
++    return status;
++}
++
++/* --- ALPN, DTLS --------------------------------------------------------------------------------- */
++
++static NTSTATUS schan_set_application_protocols( void *args )
++{
++    const struct set_application_protocols_params *params = args;
++    struct schan_transport *t = transport_from_handle( params->session );
++    unsigned int extension, offset = 0, i;
++    unsigned short list_len;
++    const unsigned char *list;
++
++    if (sizeof(unsigned int) > params->buflen) return STATUS_INVALID_PARAMETER;
++    offset += sizeof(unsigned int);  /* (the extension's length) */
++
++    if (offset + sizeof(extension) > params->buflen) return STATUS_INVALID_PARAMETER;
++    extension = *(unsigned int *)&params->buffer[offset];
++    if (extension != SecApplicationProtocolNegotiationExt_ALPN)
++    {
++        FIXME("extension %u not supported\n", extension);
++        return STATUS_NOT_SUPPORTED;
++    }
++    offset += sizeof(extension);
++
++    if (offset + sizeof(list_len) > params->buflen) return STATUS_INVALID_PARAMETER;
++    list_len = *(unsigned short *)&params->buffer[offset];
++    offset += sizeof(list_len);
++
++    if (offset + list_len > params->buflen || !list_len) return STATUS_INVALID_PARAMETER;
++    /* (the list is TLS's own format already: each name after its length) */
++    list = &params->buffer[offset];
++    for (i = 0; i < list_len; i += 1 + list[i])
++        if (!list[i] || i + 1 + list[i] > list_len) return STATUS_INVALID_PARAMETER;
++
++    free( t->alpn );
++    t->alpn_len = 0;
++    if (!(t->alpn = malloc( list_len ))) return STATUS_NO_MEMORY;
++    memcpy( t->alpn, list, list_len );
++    t->alpn_len = list_len;
++    if (!t->server && SSL_set_alpn_protos( t->ssl, t->alpn, t->alpn_len ))
++        WARN( "ALPN refused\n" );
++    return STATUS_SUCCESS;
++}
++
++static NTSTATUS schan_get_application_protocol( void *args )
++{
++    const struct get_application_protocol_params *params = args;
++    struct schan_transport *t = transport_from_handle( params->session );
++    SecPkgContext_ApplicationProtocol *protocol = params->protocol;
++    const unsigned char *selected = NULL;
++    unsigned int size = 0;
++
++    memset(protocol, 0, sizeof(*protocol));
++    SSL_get0_alpn_selected( t->ssl, &selected, &size );
++    if (!selected || !size) return SEC_E_OK;
++
++    if (size <= sizeof(protocol->ProtocolId))
++    {
++        protocol->ProtoNegoStatus = SecApplicationProtocolNegotiationStatus_Success;
++        protocol->ProtoNegoExt    = SecApplicationProtocolNegotiationExt_ALPN;
++        protocol->ProtocolIdSize  = size;
++        memcpy(protocol->ProtocolId, selected, size);
++        TRACE("returning %s\n", wine_dbgstr_an((const char *)selected, size));
++    }
++    return SEC_E_OK;
++}
++
++static NTSTATUS schan_set_dtls_mtu( void *args )
++{
++    const struct set_dtls_mtu_params *params = args;
++    struct schan_transport *t = transport_from_handle( params->session );
++
++    t->mtu = params->mtu;
++    if (t->dtls) SSL_set_mtu( t->ssl, params->mtu );
++    TRACE("MTU set to %u\n", params->mtu);
++    return SEC_E_OK;
++}
++
++static NTSTATUS schan_set_dtls_timeouts( void *args )
++{
++    const struct set_dtls_timeouts_params *params = args;
++
++    /* (no timer here: OpenSSL resends nothing by itself on this BIO) */
++    TRACE( "timeouts %u %u ms not used\n", params->retrans_timeout, params->total_timeout );
++    return SEC_E_OK;
++}
++
++/* --- Credentials -------------------------------------------------------------------------------- */
++
++/* a PRIVATEKEYBLOB's RSA key (little-endian numbers after the header) */
++static EVP_PKEY *get_key( ULONG key_size, const BYTE *key_blob )
++{
++    const RSAPUBKEY *rsakey;
++    const BYTE *ptr;
++    ULONG bytes, half;
++    BIGNUM *bn[8] = { NULL };
++    static const char * const names[8] =
++    {
++        OSSL_PKEY_PARAM_RSA_N, OSSL_PKEY_PARAM_RSA_E, OSSL_PKEY_PARAM_RSA_FACTOR1, OSSL_PKEY_PARAM_RSA_FACTOR2,
++        OSSL_PKEY_PARAM_RSA_EXPONENT1, OSSL_PKEY_PARAM_RSA_EXPONENT2, OSSL_PKEY_PARAM_RSA_COEFFICIENT1,
++        OSSL_PKEY_PARAM_RSA_D,
++    };
++    OSSL_PARAM_BLD *bld = NULL;
++    OSSL_PARAM *params = NULL;
++    EVP_PKEY_CTX *ctx = NULL;
++    EVP_PKEY *key = NULL;
++    unsigned int i;
++
++    if (!key_blob || key_size < sizeof(BLOBHEADER) + sizeof(RSAPUBKEY)) return NULL;
++    rsakey = (const RSAPUBKEY *)(key_blob + sizeof(BLOBHEADER));
++    TRACE("RSA key bitlen %u pubexp %u\n", (unsigned)rsakey->bitlen, (unsigned)rsakey->pubexp);
++    if (rsakey->magic != 0x32415352 /* RSA2 */)
++    {
++        FIXME( "key magic %#x not supported\n", (unsigned int)rsakey->magic );
++        return NULL;
++    }
++    bytes = rsakey->bitlen / 8;
++    half = rsakey->bitlen / 16;
++    if (key_size < sizeof(BLOBHEADER) + sizeof(RSAPUBKEY) + bytes * 2 + half * 5) return NULL;
++
++    ptr = (const BYTE *)(rsakey + 1);
++    bn[0] = BN_lebin2bn( ptr, bytes, NULL ); ptr += bytes;  /* modulus */
++    if ((bn[1] = BN_new())) BN_set_word( bn[1], rsakey->pubexp );
++    for (i = 2; i < 7; i++) { bn[i] = BN_lebin2bn( ptr, half, NULL ); ptr += half; }  /* p, q, dp, dq, qinv */
++    bn[7] = BN_lebin2bn( ptr, bytes, NULL );  /* private exponent */
++
++    if (!(bld = OSSL_PARAM_BLD_new())) goto done;
++    for (i = 0; i < ARRAY_SIZE(bn); i++)
++        if (!bn[i] || !OSSL_PARAM_BLD_push_BN( bld, names[i], bn[i] )) goto done;
++    if (!(params = OSSL_PARAM_BLD_to_param( bld ))) goto done;
++    if (!(ctx = EVP_PKEY_CTX_new_from_name( NULL, "RSA", NULL ))) goto done;
++    if (EVP_PKEY_fromdata_init( ctx ) <= 0 || EVP_PKEY_fromdata( ctx, &key, EVP_PKEY_KEYPAIR, params ) <= 0) key = NULL;
++
++done:
++    EVP_PKEY_CTX_free( ctx );
++    OSSL_PARAM_free( params );
++    OSSL_PARAM_BLD_free( bld );
++    for (i = 0; i < ARRAY_SIZE(bn); i++) BN_clear_free( bn[i] );
++    if (!key) WARN( "key not imported\n" );
++    return key;
++}
++
++static NTSTATUS schan_allocate_certificate_credentials( void *args )
++{
++    const struct allocate_certificate_credentials_params *params = args;
++    struct ps4_credentials *creds;
++
++    if (!(creds = calloc( 1, sizeof(*creds) ))) return STATUS_NO_MEMORY;
++    pthread_mutex_init( &creds->lock, NULL );
++
++    if (params->cert_blob)
++    {
++        const unsigned char *ptr = params->cert_blob;
++
++        if (params->cert_encoding != X509_ASN_ENCODING)
++        {
++            FIXME("encoding type %u not supported\n", (unsigned)params->cert_encoding);
++            goto fail;
++        }
++        if (!(creds->cert = d2i_X509( NULL, &ptr, params->cert_size )))
++        {
++            WARN( "certificate not read\n" );
++            goto fail;
++        }
++        if (!(creds->key = get_key( params->key_size, params->key_blob ))) goto fail;
++    }
++
++    params->c->credentials = (ULONG_PTR)creds;
++    return STATUS_SUCCESS;
++
++fail:
++    ERR_clear_error();
++    X509_free( creds->cert );
++    pthread_mutex_destroy( &creds->lock );
++    free( creds );
++    return STATUS_INTERNAL_ERROR;
++}
++
++static NTSTATUS schan_free_certificate_credentials( void *args )
++{
++    const struct free_certificate_credentials_params *params = args;
++    struct ps4_credentials *creds = creds_from_handle( params->c->credentials );
++
++    if (!creds) return STATUS_SUCCESS;
++    if (creds->ctx) SSL_CTX_free( creds->ctx );
++    X509_free( creds->cert );
++    EVP_PKEY_free( creds->key );
++    pthread_mutex_destroy( &creds->lock );
++    free( creds );
++    return STATUS_SUCCESS;
++}
++
++/* --- Start --------------------------------------------------------------------------------------- */
++
++/* the program's file name, for the log */
++static void get_process_name( void )
++{
++    ULONG_PTR buffer[(sizeof(UNICODE_STRING) + MAX_PATH * 2 * sizeof(WCHAR)) / sizeof(ULONG_PTR)];
++    UNICODE_STRING *name = (UNICODE_STRING *)buffer;
++    ULONG len = 0, i, start = 0, n = 0;
++
++    strcpy( process_name, "?" );
++    if (NtQueryInformationProcess( NtCurrentProcess(), ProcessImageFileName, buffer, sizeof(buffer), &len ) ||
++        !name->Buffer)
++        return;
++    len = name->Length / sizeof(WCHAR);
++    for (i = 0; i < len; i++) if (name->Buffer[i] == '\\' || name->Buffer[i] == '/') start = i + 1;
++    for (i = start; i < len && n < sizeof(process_name) - 1; i++)
++        process_name[n++] = name->Buffer[i] < 0x80 ? name->Buffer[i] : '?';
++    process_name[n] = 0;
++}
++
++static NTSTATUS process_attach( void *args )
++{
++    const char *setting = getenv( "WINEPS4_TLS_LOG" );
++    unsigned int i;
++
++    tls_log = !setting || strcmp( setting, "0" );
++    get_process_name();
++
++    if (!OPENSSL_init_ssl( OPENSSL_INIT_NO_LOAD_CONFIG | OPENSSL_INIT_NO_ATEXIT, NULL ))
++    {
++        ERR( "OpenSSL not started\n" );
++        return STATUS_DLL_NOT_FOUND;
++    }
++    if (!RAND_set_rand_method( &ps4_rand_method )) WARN( "random numbers stay OpenSSL's\n" );
++
++    if (!bio_method)
++    {
++        BIO_METHOD *method = BIO_meth_new( BIO_get_new_index() | BIO_TYPE_SOURCE_SINK, "schannel" );
++
++        if (!method || !BIO_meth_set_read( method, bio_read ) || !BIO_meth_set_write( method, bio_write ) ||
++            !BIO_meth_set_puts( method, bio_puts ) || !BIO_meth_set_ctrl( method, bio_ctrl ) ||
++            !BIO_meth_set_create( method, bio_create ) || !BIO_meth_set_destroy( method, bio_destroy ))
++        {
++            ERR( "no BIO method\n" );
++            BIO_meth_free( method );
++            return STATUS_DLL_NOT_FOUND;
++        }
++        bio_method = method;
++    }
++
++    supported_protocols = 0;
++    for (i = 0; i < ARRAY_SIZE(tls_versions); i++)
++        supported_protocols |= tls_versions[i].client | tls_versions[i].server;
++    for (i = 0; i < ARRAY_SIZE(dtls_versions); i++)
++        supported_protocols |= dtls_versions[i].client | dtls_versions[i].server;
++    TRACE( "%s, protocols %#x\n", OpenSSL_version( OPENSSL_VERSION ), (unsigned int)supported_protocols );
++    return STATUS_SUCCESS;
++}
++
++static NTSTATUS process_detach( void *args )
++{
++    return STATUS_SUCCESS;
++}
++
++const unixlib_entry_t __wine_unix_call_funcs[] =
++{
++    process_attach,
++    process_detach,
++    schan_allocate_certificate_credentials,
++    schan_create_session,
++    schan_dispose_session,
++    schan_free_certificate_credentials,
++    schan_get_application_protocol,
++    schan_get_cipher_info,
++    schan_get_connection_info,
++    schan_get_enabled_protocols,
++    schan_get_key_signature_algorithm,
++    schan_get_max_message_size,
++    schan_get_session_cipher_block_size,
++    schan_get_session_peer_certificate,
++    schan_get_unique_channel_binding,
++    schan_handshake,
++    schan_recv,
++    schan_send,
++    schan_set_application_protocols,
++    schan_set_dtls_mtu,
++    schan_set_session_target,
++    schan_set_dtls_timeouts,
++};
++
++C_ASSERT(ARRAYSIZE(__wine_unix_call_funcs) == unix_funcs_count);
++
++#ifdef _WIN64
++
++/* --- 32-bit programs' calls (WoW64), as schannel_gnutls.c's ------------------------------------- */
++
++typedef ULONG PTR32;
++
++typedef struct SecBufferDesc32
++{
++    ULONG ulVersion;
++    ULONG cBuffers;
++    PTR32 pBuffers;
++} SecBufferDesc32;
++
++typedef struct SecBuffer32
++{
++    ULONG cbBuffer;
++    ULONG BufferType;
++    PTR32 pvBuffer;
++} SecBuffer32;
++
++static NTSTATUS wow64_schan_allocate_certificate_credentials( void *args )
++{
++    struct
++    {
++        PTR32 c;
++        ULONG cert_encoding;
++        ULONG cert_size;
++        PTR32 cert_blob;
++        ULONG key_size;
++        PTR32 key_blob;
++    } const *params32 = args;
++    struct allocate_certificate_credentials_params params =
++    {
++        ULongToPtr(params32->c),
++        params32->cert_encoding,
++        params32->cert_size,
++        ULongToPtr(params32->cert_blob),
++        params32->key_size,
++        ULongToPtr(params32->key_blob),
++    };
++    return schan_allocate_certificate_credentials(&params);
++}
++
++static NTSTATUS wow64_schan_create_session( void *args )
++{
++    struct
++    {
++        PTR32 cred;
++        PTR32 session;
++    } const *params32 = args;
++    struct create_session_params params =
++    {
++        ULongToPtr(params32->cred),
++        ULongToPtr(params32->session),
++    };
++    return schan_create_session(&params);
++}
++
++static NTSTATUS wow64_schan_free_certificate_credentials( void *args )
++{
++    struct
++    {
++        PTR32 c;
++    } const *params32 = args;
++    struct free_certificate_credentials_params params =
++    {
++        ULongToPtr(params32->c),
++    };
++    return schan_free_certificate_credentials(&params);
++}
++
++static NTSTATUS wow64_schan_get_application_protocol( void *args )
++{
++    struct
++    {
++        schan_session session;
++        PTR32 protocol;
++    } const *params32 = args;
++    struct get_application_protocol_params params =
++    {
++        params32->session,
++        ULongToPtr(params32->protocol),
++    };
++    return schan_get_application_protocol(&params);
++}
++
++static NTSTATUS wow64_schan_get_connection_info( void *args )
++{
++    struct
++    {
++        schan_session session;
++        PTR32 info;
++    } const *params32 = args;
++    struct get_connection_info_params params =
++    {
++        params32->session,
++        ULongToPtr(params32->info),
++    };
++    return schan_get_connection_info(&params);
++}
++
++static NTSTATUS wow64_schan_get_cipher_info( void *args )
++{
++    struct
++    {
++        schan_session session;
++        PTR32 info;
++    } const *params32 = args;
++    struct get_cipher_info_params params =
++    {
++        params32->session,
++        ULongToPtr(params32->info),
++    };
++    return schan_get_cipher_info(&params);
++}
++
++static NTSTATUS wow64_schan_get_session_peer_certificate( void *args )
++{
++    struct
++    {
++        schan_session session;
++        PTR32 buffer;
++        PTR32 bufsize;
++        PTR32 retcount;
++    } const *params32 = args;
++    struct get_session_peer_certificate_params params =
++    {
++        params32->session,
++        ULongToPtr(params32->buffer),
++        ULongToPtr(params32->bufsize),
++        ULongToPtr(params32->retcount),
++    };
++    return schan_get_session_peer_certificate(&params);
++}
++
++static NTSTATUS wow64_schan_get_unique_channel_binding( void *args )
++{
++    struct
++    {
++        schan_session session;
++        PTR32 buffer;
++        PTR32 bufsize;
++    } const *params32 = args;
++    struct get_unique_channel_binding_params params =
++    {
++        params32->session,
++        ULongToPtr(params32->buffer),
++        ULongToPtr(params32->bufsize),
++    };
++    return schan_get_unique_channel_binding(&params);
++}
++
++static void secbufferdesc_32to64(const SecBufferDesc32 *desc32, SecBufferDesc *desc)
++{
++    unsigned int i;
++
++    desc->ulVersion = desc32->ulVersion;
++    desc->cBuffers = desc32->cBuffers;
++    for (i = 0; i < desc->cBuffers; ++i)
++    {
++        SecBuffer32 *buffer32 = ULongToPtr(desc32->pBuffers + i * sizeof(*buffer32));
++        desc->pBuffers[i].cbBuffer = buffer32->cbBuffer;
++        desc->pBuffers[i].BufferType = buffer32->BufferType;
++        desc->pBuffers[i].pvBuffer = ULongToPtr(buffer32->pvBuffer);
++    }
++}
++
++static NTSTATUS wow64_schan_handshake( void *args )
++{
++    SecBuffer input_buffers[3];
++    SecBufferDesc input = { 0, 0, input_buffers };
++    SecBuffer output_buffers[3];
++    SecBufferDesc output = { 0, 0, output_buffers };
++
++    struct
++    {
++        schan_session session;
++        PTR32 input;
++        ULONG input_size;
++        PTR32 output;
++        PTR32 input_offset;
++        PTR32 output_buffer_idx;
++        PTR32 output_offset;
++        enum control_token control_token;
++        unsigned int alert_type;
++        unsigned int alert_number;
++    } const *params32 = args;
++    struct handshake_params params =
++    {
++        params32->session,
++        params32->input ? &input : NULL,
++        params32->input_size,
++        params32->output ? &output : NULL,
++        ULongToPtr(params32->input_offset),
++        ULongToPtr(params32->output_buffer_idx),
++        ULongToPtr(params32->output_offset),
++        params32->control_token,
++        params32->alert_type,
++        params32->alert_number,
++    };
++    if (params32->input)
++    {
++        SecBufferDesc32 *desc32 = ULongToPtr(params32->input);
++        assert(desc32->cBuffers <= ARRAY_SIZE(input_buffers));
++        secbufferdesc_32to64(desc32, &input);
++    }
++    if (params32->output)
++    {
++        SecBufferDesc32 *desc32 = ULongToPtr(params32->output);
++        assert(desc32->cBuffers <= ARRAY_SIZE(output_buffers));
++        secbufferdesc_32to64(desc32, &output);
++    }
++    return schan_handshake(&params);
++}
++
++static NTSTATUS wow64_schan_recv( void *args )
++{
++    SecBuffer buffers[3];
++    SecBufferDesc input = { 0, 0, buffers };
++
++    struct
++    {
++        schan_session session;
++        PTR32 input;
++        ULONG input_size;
++        PTR32 buffer;
++        PTR32 length;
++    } const *params32 = args;
++    struct recv_params params =
++    {
++        params32->session,
++        params32->input ? &input : NULL,
++        params32->input_size,
++        ULongToPtr(params32->buffer),
++        ULongToPtr(params32->length),
++    };
++    if (params32->input)
++    {
++        SecBufferDesc32 *desc32 = ULongToPtr(params32->input);
++        assert(desc32->cBuffers <= ARRAY_SIZE(buffers));
++        secbufferdesc_32to64(desc32, &input);
++    }
++    return schan_recv(&params);
++}
++
++static NTSTATUS wow64_schan_send( void *args )
++{
++    SecBuffer buffers[3];
++    SecBufferDesc output = { 0, 0, buffers };
++
++    struct
++    {
++        schan_session session;
++        PTR32 output;
++        PTR32 buffer;
++        ULONG length;
++        PTR32 output_buffer_idx;
++        PTR32 output_offset;
++    } const *params32 = args;
++    struct send_params params =
++    {
++        params32->session,
++        params32->output ? &output : NULL,
++        ULongToPtr(params32->buffer),
++        params32->length,
++        ULongToPtr(params32->output_buffer_idx),
++        ULongToPtr(params32->output_offset),
++    };
++    if (params32->output)
++    {
++        SecBufferDesc32 *desc32 = ULongToPtr(params32->output);
++        assert(desc32->cBuffers <= ARRAY_SIZE(buffers));
++        secbufferdesc_32to64(desc32, &output);
++    }
++    return schan_send(&params);
++}
++
++static NTSTATUS wow64_schan_set_application_protocols( void *args )
++{
++    struct
++    {
++        schan_session session;
++        PTR32 buffer;
++        unsigned int buflen;
++    } const *params32 = args;
++    struct set_application_protocols_params params =
++    {
++        params32->session,
++        ULongToPtr(params32->buffer),
++        params32->buflen,
++    };
++    return schan_set_application_protocols(&params);
++}
++
++static NTSTATUS wow64_schan_set_session_target( void *args )
++{
++    struct
++    {
++        schan_session session;
++        PTR32 target;
++    } const *params32 = args;
++    struct set_session_target_params params =
++    {
++        params32->session,
++        ULongToPtr(params32->target),
++    };
++    return schan_set_session_target(&params);
++}
++
++const unixlib_entry_t __wine_unix_call_wow64_funcs[] =
++{
++    process_attach,
++    process_detach,
++    wow64_schan_allocate_certificate_credentials,
++    wow64_schan_create_session,
++    schan_dispose_session,
++    wow64_schan_free_certificate_credentials,
++    wow64_schan_get_application_protocol,
++    wow64_schan_get_cipher_info,
++    wow64_schan_get_connection_info,
++    schan_get_enabled_protocols,
++    schan_get_key_signature_algorithm,
++    schan_get_max_message_size,
++    schan_get_session_cipher_block_size,
++    wow64_schan_get_session_peer_certificate,
++    wow64_schan_get_unique_channel_binding,
++    wow64_schan_handshake,
++    wow64_schan_recv,
++    wow64_schan_send,
++    wow64_schan_set_application_protocols,
++    schan_set_dtls_mtu,
++    wow64_schan_set_session_target,
++    schan_set_dtls_timeouts,
++};
++
++C_ASSERT(ARRAYSIZE(__wine_unix_call_wow64_funcs) == unix_funcs_count);
++
++#endif /* _WIN64 */
++
++#endif /* __PS4_WINE__ */
 -- 
 2.53.0
 

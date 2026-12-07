@@ -60,6 +60,7 @@ MODULE_WOW64(dnsapi)
 MODULE_WOW64(bcrypt)
 MODULE(mountmgr)
 MODULE_WOW64(crypt32)
+MODULE_WOW64(secur32)
 MODULE_WOW64(opengl32)
 MODULE_WOW64(dwrite)
 #ifndef WINEPS4_LITE
@@ -141,6 +142,7 @@ const struct ps4_unixlib ps4_unixlibs[] =
     { "bcrypt.so", bcrypt_symbols },
     { "mountmgr.so", mountmgr_symbols },
     { "crypt32.so", crypt32_symbols },
+    { "secur32.so", secur32_symbols },
     { "opengl32.so", opengl32_symbols },
     { "dwrite.so", dwrite_symbols },
 #ifndef WINEPS4_LITE
