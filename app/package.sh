@@ -9,6 +9,9 @@
 # /app0/wine/lib/wine/x86_64-windows   Wine's 64-bit PE DLLs and programs (no import libraries)
 # /app0/wine/lib/wine/i386-windows     its 32-bit ones (WoW64: 32-bit programs in the 64-bit process)
 # /app0/wine/share/wine                nls files, wine.inf, fonts (Wine's and app/windows-fonts)
+#   .../share/wine/mono, .../gecko      Wine Mono and wine-gecko, shared installs (scripts/fetch-addons.sh)
+# /app0/wine/mono-support              Wine Mono's support package: keys and files the console adds to its prefix
+# /app0/tests                          the .NET, XNA and browser tests (tests/dotnet)
 # /app0/wine/share/ca-certificates.crt the root certificates (crypt32)
 # /app0/wine/prefix                    the prefix without dosdevices/ and without system32's and
 #                                      syswow64's copies of the DLLs above (system32-from-lib.txt lists
@@ -57,6 +60,21 @@ DXVK="$HOME/wineps4-build/dxvk-3.1.1"
 mkdir -p "$STAGE/wine/dxvk"
 cp -r "$DXVK/x64" "$DXVK/x32" "$STAGE/wine/dxvk/"
 printf 'DXVK 3.1.1, https://github.com/doitsujin/dxvk (zlib/libpng licence), its release build unchanged.\n' > "$STAGE/wine/dxvk/README.txt"
+# Wine Mono (.NET programs, XNA games through its FNA) and wine-gecko (MSHTML: programs' web views), WineHQ's
+# releases for this Wine (scripts/fetch-addons.sh), as shared installs where Wine looks first: WINEDATADIR's
+# mono/wine-mono-<version> and gecko/wine-gecko-<version>-<x86|x86_64> (/app0/wine/share/wine). Nothing is
+# installed into the prefix but the support package's keys and files (mono-support/, port/ps4_main.c
+# add_mono_support). Left out: Mono's reference assemblies for compilers (lib/mono/*-api, 90 MiB).
+ADDONS="$HOME/wineps4-build/addons"
+MONO_VERSION=10.4.1
+GECKO_VERSION=2.47.4
+for d in "wine-mono-$MONO_VERSION" "wine-gecko-$GECKO_VERSION-x86" "wine-gecko-$GECKO_VERSION-x86_64" "mono-support-$MONO_VERSION"; do
+    [ -d "$ADDONS/$d" ] || { echo "no $ADDONS/$d: run scripts/fetch-addons.sh" >&2; exit 1; }
+done
+mkdir -p "$STAGE/wine/share/wine/mono" "$STAGE/wine/share/wine/gecko"
+rsync -a --exclude 'lib/mono/*-api' "$ADDONS/wine-mono-$MONO_VERSION" "$STAGE/wine/share/wine/mono/"
+rsync -a "$ADDONS/wine-gecko-$GECKO_VERSION-x86" "$ADDONS/wine-gecko-$GECKO_VERSION-x86_64" "$STAGE/wine/share/wine/gecko/"
+rsync -a "$ADDONS/mono-support-$MONO_VERSION/" "$STAGE/wine/mono-support/"
 # the root certificates Windows programs trust (crypt32, Wine patch): Mozilla's list (Ubuntu's
 # ca-certificates, MPL 2.0); the console has none of its own
 cp "$ROOT/app/certs/ca-certificates.crt" "$STAGE/wine/share/ca-certificates.crt"
@@ -89,6 +107,9 @@ cp "$ROOT/tests/hello.exe" "$STAGE/wine/hello.exe"
 cp "$ROOT/tests/hello32.exe" "$STAGE/wine/hello32.exe"   # the 32-bit test (WoW64)
 cp "$ROOT/tests/window.exe" "$STAGE/wine/window.exe"     # the window test (wineps4.drv)
 cp "$ROOT/tests/https-test.exe" "$ROOT/tests/https-test32.exe" "$STAGE/wine/"  # the HTTPS test (Schannel, v01.21)
+# the .NET, XNA and browser tests (tests/dotnet/build.sh, tests/build.sh), in Files > This PS4 > WinePS4 (/app0) > tests
+mkdir -p "$STAGE/tests"
+cp "$ROOT"/tests/dotnet/*.exe "$ROOT/tests/dotnet/README.txt" "$ROOT/tests/browser.exe" "$STAGE/tests/"
 mkdir -p "$STAGE/fonts"
 cp "$ROOT"/app/fonts/* "$STAGE/fonts/"   # the desktop's (Roboto, OFL)
 mkdir -p "$STAGE/wallpapers"

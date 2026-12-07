@@ -1667,3 +1667,46 @@ bootstrapper: statically linked OpenSSL) were never affected.
   paths, PC Wine around them).
 - app/build.sh, app/package.sh: WINEPS4_BUILD_DIR picks a build folder of its own (v01.21 was built from a git
   worktree there, while other sessions had unfinished changes in the shared tree).
+
+## v01.22: .NET programs, XNA games and web views: Wine Mono and wine-gecko (2026-12-08, untested on the console)
+
+Before: no Wine Mono and no wine-gecko anywhere. A .NET program (launchers in WinForms/WPF, XNA 4 games, many indie
+games) ended at once ("Wine Mono is not installed", mscoree), and a program that shows HTML (the WebBrowser control,
+iexplore, hh, launchers' news pages) drew nothing ("Could not find Wine Gecko").
+- Versions: the ones this Wine asks for, WINE_MONO_VERSION 10.4.1 (dlls/mscoree/mscoree_private.h) and GECKO_VERSION
+  2.47.4 (dlls/appwiz.cpl/addons.c); WineHQ's shared-install tarballs, wine-mono-10.4.1-x86.tar.xz (both bitnesses in
+  one) and wine-gecko-2.47.4-x86/-x86_64.tar.xz. scripts/fetch-addons.sh downloads them (SHA-256 checked) into
+  ~/wineps4-build/addons and unpacks them; never in git.
+- Where: /app0/wine/share/wine/mono/wine-mono-10.4.1 and /app0/wine/share/wine/gecko/wine-gecko-2.47.4-{x86,x86_64},
+  the first places Wine looks: WINEDATADIR (\??\Z:\app0\wine\share\wine; mscoree's get_mono_path_datadir, mshtml's
+  find_wine_gecko_datadir). Nothing is installed per prefix and no MSI runs on the console. Mono's reference
+  assemblies for compilers (lib/mono/*-api, 90 MiB) are left out; the package grows by ~355 MiB (Mono 144, Gecko 2x105).
+- What Wine Mono's support MSI would put in a prefix (mscoree's DllRegisterServer installs it in a wineboot update,
+  which the console never runs): the keys installers, launchers and Steam's redistributable checks look for ("NET
+  Framework Setup\NDP\v4\Full" Install=1 Release=0x82348, XNA\Framework\v4.0, mscoree's classes, .NETFramework
+  InstallRoot) and C:\windows\Microsoft.NET\Framework{,64}\v1.1/v2.0/v3.0/v3.5/v4.0 with machine.config and fake DLLs.
+  fetch-addons.sh runs the MSI once on a copy of the PC's prefix (wine-wow64's msiexec /qn) and keeps what it added:
+  the files (57, 9 MiB) and system.reg's new keys (89; scripts/reg-delta.py, the PC's device keys left out; user.reg
+  and userdef.reg unchanged; no key the prefix had is changed), led by [Software\Wine\WinePS4\MonoSupport\10.4.1].
+  The package has them in /app0/wine/mono-support; port/ps4_main.c add_mono_support appends the keys to the prefix's
+  system.reg before wineserver loads it (wineserver merges a key that is named twice) and copies the files, whenever
+  system.reg lacks that first key (a new prefix, a registry put back from the package, a newer Mono).
+- Wine Mono 10.4.1 brings its own XNA 4: Microsoft.Xna.Framework*.dll 4.0.0.0 (XNA's public key) in its GAC as
+  forwarders to WineMono.FNA (FNA 25.11) with FNA3D (SDL GPU, D3D11, OpenGL), FAudio and SDL3 in lib/x86, lib/x86_64:
+  no XNA redistributable needed. Its WinForms hosts the real WebBrowser ActiveX (IWebBrowser2 on Wine's MSHTML).
+- The JIT and the memory layer: Mono's code goes into VirtualAlloc'd PAGE_EXECUTE_READWRITE memory: anonymous, so
+  port/ps4_wine_vm.c backs it with direct memory (system flexible where direct memory can't run code), the only kind
+  that runs code here. Assemblies Mono maps with MapViewOfFile are fixed private file mappings: refused, so Wine reads
+  them into memory (their full size counts); xul.dll (70 MiB) is a PE image, read in the same way.
+- Tests (/app0/tests, Files > This PS4 > WinePS4 (/app0) > tests; README.txt there): tests/dotnet (C#, built with
+  Windows' .NET Framework 4 csc by tests/dotnet/build.sh) dotnet-console(32).exe (20 checks: JIT, generics, LINQ,
+  NullReferenceException from a fault, Reflection.Emit, compiled Regex, threads, Tasks, GC through 256 MiB, P/Invoke,
+  files, XML), dotnet-winforms.exe (controls + GDI+ panel at 30 frames/s), dotnet-webbrowser(32).exe (WebBrowser with
+  CSS, canvas and JavaScript; logs the page's script answer), xna.exe (32-bit XNA 4 game: 300 squares, a tone on Cross,
+  Share ends; xna-d3d11/-vulkan/-opengl.exe force FNA3D's driver, xna64.exe 64-bit; first checks that XNA's own
+  assembly names bind to FNA's types, as a real XNA game's references do); tests/browser.c (browser.exe: the
+  WebBrowser control in a plain Win32 window through ATL's AtlAxWin, no .NET). All log to
+  /data/WinePS4/dotnet-tests.log. The console test passes 20/20 in both bitnesses on Windows 11's .NET 4.8 and on the
+  PC's Wine (wine-wow64) with this Wine Mono; there XNA's three assembly names bind to FNA's types too.
+- Built from a git worktree of v01.21 (7835cd8) with this change only (WINEPS4_BUILD_DIR) and v01.21's copy of the PE
+  DLLs (WINEPS4_HOSTWINE=~/wineps4-v0121-hostwine): no other session's unfinished work is in it. No Wine change.

@@ -1,0 +1,3 @@
+# built by build.sh (app/package.sh takes them from here)
+*.exe
+obj/

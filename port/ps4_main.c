@@ -1379,6 +1379,56 @@ static void add_user_defaults( void )
     free( text );
 }
 
+/* (v01.22) Wine Mono's support package: what its MSI puts in a prefix, the keys installers, launchers and Steam's
+ * redistributable checks look for ("NET Framework Setup\NDP\v4\Full", XNA 4.0's, mscoree's classes) and the
+ * Framework folders with machine.config and fake DLLs. Wine Mono itself and wine-gecko are shared, in the package
+ * (share/wine/mono, share/wine/gecko: Wine finds them through WINEDATADIR), and the prefix never runs an installer:
+ * this part was made on the PC by running the MSI once on a copy of the prefix (scripts/fetch-addons.sh). Its keys
+ * are appended to system.reg before wineserver loads it (wineserver merges a key named twice: server/registry.c
+ * load_key) and its files copied, whenever system.reg lacks its first key, which names the Mono version: a new
+ * prefix, a registry put back from the package, a newer Mono. */
+#define MONO_SUPPORT_DIR WINE_APP_DIR "/mono-support"
+
+static void add_mono_support( void )
+{
+    char *delta, *text, *keys, *end, mark[160];
+    FILE *f;
+    int ok;
+
+    if (!(delta = read_whole( MONO_SUPPORT_DIR "/system.reg" ))) return;  /* (a package without it) */
+    if (!(keys = strstr( delta, "\n[" )) || !(end = strchr( keys, ']' )) || end - keys >= (long)sizeof(mark))
+    {
+        logf_( "wineps4: " MONO_SUPPORT_DIR "/system.reg has no keys\n" );
+        free( delta );
+        return;
+    }
+    memcpy( mark, keys, end + 1 - keys );  /* "\n[Software\\Wine\\WinePS4\\MonoSupport\\<version>]" */
+    mark[end + 1 - keys] = 0;
+    if (!(text = read_whole( PREFIX_DIR "/system.reg" )) || strstr( text, mark ))
+    {
+        free( text );
+        free( delta );
+        return;
+    }
+    ps4_shell_status( "adding .NET's registry keys and folders (once)" );
+    ok = copy_tree( MONO_SUPPORT_DIR "/drive_c", PREFIX_DIR "/drive_c" );
+    if ((f = fopen( PREFIX_DIR "/system.reg.new", "wb" )))
+    {
+        const size_t len = strlen( text + 1 );
+        ok &= fwrite( text + 1, 1, len, f ) == len;
+        if (len && text[len] != '\n') ok &= fputc( '\n', f ) != EOF;
+        ok &= fprintf( f, "%s", keys ) >= 0;
+        if (!fflush( f ) && !fsync( fileno( f )) && !fclose( f ) && ok &&
+            !rename( PREFIX_DIR "/system.reg.new", PREFIX_DIR "/system.reg" ))
+            logf_( "wineps4: Wine Mono's support package added to the prefix (%s)\n", mark + 1 );
+        else
+            logf_( "wineps4: Wine Mono's support package could not be added: %s\n", strerror( errno ));
+    }
+    else logf_( "wineps4: Wine Mono's support package: no system.reg.new: %s\n", strerror( errno ));
+    free( text );
+    free( delta );
+}
+
 /* DXVK (Direct3D 8 to 11 on Vulkan), from the package (app/package.sh) into the prefix: its 64-bit DLLs
  * in system32, its 32-bit ones in syswow64, where Wine's own were; each when it isn't the same file
  * already (a new package's DXVK, or Wine's DLL a prefix copy put back). user.reg's DLL overrides make
@@ -1732,6 +1782,7 @@ static void *setup_thread( void *arg )
     trim_windows_startup();
     add_user_defaults();
     add_system_defaults();
+    add_mono_support();
     install_dxvk();
     ps4_start_wineserver_listening();
     /* (its socket is there once the thread has opened it, before the registry loads: the first
