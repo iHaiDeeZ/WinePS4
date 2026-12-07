@@ -1600,3 +1600,33 @@ Desktop stays the default). Also has v01.18's file read log (still untested).
   Remove from Library; Add a program, Show removed items, Read the list again, Desktop), Circle goes to the desktop,
   L1/R1 page. Keyboard: arrows, Enter, Esc, F2 rename, Delete remove, F5 read again. Mouse: hover and click.
 - Nothing drawn while idle (dirty flags; quick frames and the full-screen game copy are off while it shows).
+
+## v01.20: Wine fixes for more games (2026-12-08, untested)
+
+Aim: the games prospero-win (PS5 Wine, LGPL), OrbisDesk and playden-ps5 run, not only GTA IV and Bully. Wine tree:
+- wineserver waits with kqueue (server/fd.c, FreeBSD 9 kevent from libkernel, a pipe self-test at start): woken
+  with the ready descriptors only, not poll() over the whole table. Settings switch WINEPS4_SERVER_KQUEUE=0.
+- Programs see the app's cores (ps4_app_cpu_count in port/ps4_wine_port.c: cpuset_getaffinity, WINEPS4_CPU_COUNT
+  1-8 overrides) and a Jaguar layout in GetLogicalProcessorInformation(Ex): 4-core modules, 32 KiB L1i/L1d a
+  core, 2 MiB L2 a module. NtYieldExecution = sched_yield.
+- xaudio2: CreateSourceVoice's failure path left the voice's lock held (Proton).
+- MESA_EXTENSION_MAX_YEAR=2001 for old OpenGL games that copy the extension string into a fixed buffer (Quake 2/3,
+  RtCW, JK2/JA, CoD 1, MoH:AA, SoF2...; port/ps4_main.c program_env).
+- prospero-win patches as they are: 1017 sock (send buffer size 0), 0893 decommitted 4 KiB pages in a 16 KiB host
+  page are cleared, 0891 a re-protected image page reports PAGE_READWRITE (Chromium/CEF), 0894 narrow win32u
+  syscall arguments extended (clang), 0892 DIB sections below the WoW64 limit, 0700 strmbase renderer waits
+  without the filter lock (DirectShow video hangs), 0640 a drawing thread's surface flushed every 16 ms (videos at
+  full rate), 0760 ws2_32 reads the FQDN once, 1049 NtWriteVirtualMemory on itself in-process (hookers), 0750
+  winspool fails without a printing backend, 0969 msvcp90 ctype narrow as native, 0998 video memory within 32 bits
+  (32-bit games), 1051 wintrust code-signing roots; 1001 d3dx9 effect compiler compiles a function of the source,
+  1020 commit limit, 0456 swapchain pNext kept when scaling. Guards WINE_PS5_USER_DRIVER/__PROSPERO__ ->
+  __PS4_WINE__. 0894 needed wine/asm.h and leaves out NtUserSetWindowFNID (a stub syscall in this tree).
+- Ported by hand: 0981 builtin window classes registered without a once (a DllMain making a window hung Source
+  games), 1052 D3DX11CreateShaderResourceViewFromMemory (was E_NOTIMPL), 0884+1019 folder change watching by
+  listing watched folders (no inotify on the PS4; 1019 without its fd.c part, set_fd_watched_by_name is empty
+  because our parking keeps fds with a queued wait). Settings switch WINEPS4_DIR_POLL=0.
+- Left out: 0604 (stacks committed on demand): built for the PS5's direct memory, and a mistake breaks every
+  thread's stack growth.
+- Left out: 0962/0963 (vkd3d-shader fx_2_0 states, ps_1_x effect shaders): written for a newer vkd3d than ours.
+- include/Makefile.in lists wine/ps4_fastsync.h (makedep stopped on it once a Makefile.in changed).
+PE DLLs rebuilt by hand (make in build/wine-wow64, copied to install/wine-wow64/lib/wine).

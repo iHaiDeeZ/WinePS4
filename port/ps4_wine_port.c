@@ -1478,6 +1478,26 @@ void ps4_program_cores( void )
              (unsigned long long)mask[0], r == -1 ? ": refused: " : "", r == -1 ? strerror( e ) : "" );
 }
 
+/* (v01.20) For ntdll's init_cpu_info: the cores this process may run on (cpuset_getaffinity), or
+ * WINEPS4_CPU_COUNT (Settings: 1-8); 0 when unknown (ntdll then asks sysconf: the machine's 8) */
+int ps4_app_cpu_count( void )
+{
+    static const long sizes[] = { 8, 16, 4, 32 };
+    const char *env = getenv( "WINEPS4_CPU_COUNT" );
+    uint64_t mask[4] = { 0 };
+    unsigned int k;
+    long r = -1;
+    int n;
+
+    if (env && (n = atoi( env )) >= 1 && n <= 8) return n;
+    for (k = 0; k < sizeof(sizes) / sizeof(sizes[0]) && r == -1; k++)
+        r = raw_syscall5( 487 /* SYS_cpuset_getaffinity */, 3 /* CPU_LEVEL_WHICH */, 2 /* CPU_WHICH_PID */, -1,
+                          sizes[k], (long)mask );
+    if (r == -1) return 0;
+    n = __builtin_popcountll( mask[0] & 0xff );
+    return n;
+}
+
 static void callprobe_masks( const char *who )
 {
     uint64_t tid_mask[4] = { 0 }, pid_mask[4] = { 0 };

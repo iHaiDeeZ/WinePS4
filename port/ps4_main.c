@@ -1841,6 +1841,30 @@ static void start_guard( void )
  * have kept the priority of the desktop's thread that started it) */
 extern void ps4_program_cores( void );  /* (port/ps4_wine_port.c, v01.16) */
 
+/* (v01.20) Old OpenGL games copy the driver's extension string into a fixed buffer and crash on a
+ * long one (id Tech 2/3 games: Quake III, Return to Castle Wolfenstein, the Jedi Knight games, Call of
+ * Duty, Soldier of Fortune II, Medal of Honor, Elite Force, Alice): Mesa lists only the extensions up
+ * to 2001 for them (MESA_EXTENSION_MAX_YEAR, as playden-ps5 sets it). A value already set stays. */
+static void program_env( const char *image )
+{
+    static const char *const gl_2001[] = { "quake3.exe", "wolfsp.exe", "wolfmp.exe", "et.exe", "jk2sp.exe",
+        "jk2mp.exe", "jasp.exe", "jamp.exe", "sof2.exe", "sof2mp.exe", "codsp.exe", "codmp.exe", "coduosp.exe",
+        "coduomp.exe", "stvoy.exe", "stvoyhm.exe", "mohaa.exe", "moh_spearhead.exe", "moh_breakthrough.exe",
+        "alice.exe", "fakk2.exe", "quake2.exe", "sin.exe", "kingpin.exe", "hexen2.exe", "glquake.exe" };
+    const char *slash = image ? strrchr( image, 0x5c /* backslash */ ) : NULL, *name;
+    unsigned int i;
+
+    if (!image) return;
+    name = slash ? slash + 1 : ((slash = strrchr( image, '/' )) ? slash + 1 : image);
+    for (i = 0; i < sizeof(gl_2001) / sizeof(gl_2001[0]); i++)
+        if (!strcasecmp( name, gl_2001[i] ))
+        {
+            if (!getenv( "MESA_EXTENSION_MAX_YEAR" )) setenv( "MESA_EXTENSION_MAX_YEAR", "2001", 1 );
+            logf_( "wineps4: %s: OpenGL extensions up to 2001 (an old game's fixed buffer)\n", name );
+            break;
+        }
+}
+
 static void program_priority( const char *image )
 {
     const int priority = ps4_is_web_helper( image ) ? PS4_PRIO_WEB : PS4_PRIO_PROGRAM;
@@ -1909,6 +1933,7 @@ static int program_main( int argc, char **argv )
     ps4_start_hang_watch();
     gpu_environment();
     chromium_memory_margin( argv[1] );
+    program_env( argv[1] );
     program_priority( argv[1] );
     program_folder( argc, argv );
     __wine_main( argc, argv );
