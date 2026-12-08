@@ -1843,3 +1843,24 @@ them go through one module, winegstreamer, whose Unix side is GStreamer; it was 
 - Built from the main checkout (only this change uncommitted) on v01.23 (e6108ac); the PE DLLs are the shared install,
   which differs from v01.23's copy only by winegstreamer.dll x2. The shared Wine build tree's Makefile no longer lists
   dlls/winegstreamer in DISABLED_SUBDIRS.
+
+## v01.25: hot files kept open in the programs (Bully, 2026-12-08, untested on the console)
+
+Bully Scholarship Edition under v01.24 (Steam, kqueue server): Bully.exe starts, DXVK makes its d3d9 device and a
+1920x1080 swapchain at 16242 s, then presents nothing (`0.0 flips/s, longest frame 35139.9 ms`) until it is closed at
+16357 s. Its main thread takes 97% of the samples, 2% of them in 32-bit code, 72% in libkernel's system calls;
+wineserver gets ~17000 get_handle_fd a second from it (94-97% of the server's time, 10.7 us each) and almost nothing
+else. Same as v01.17 (4900/s then): on the PS4 no program kept a file in its fd cache (file parking: a file lent with
+get_handle_fd stays open only until that thread's next request), so every read of a file first asks wineserver for it
+and receives it over the socket. Bully reads one file a little at a time.
+- server/fd.c fd_pin (wine ac51760): a parkable regular file asked for 32 times, each within 1000 server requests of
+  the one before, is "hot": get_handle_fd answers it cacheable, it leaves park_lru and is never parked (pinned), as
+  upstream Wine treats every file. The PS4 counts files opened, not descriptors (prospero-win measured it on the PS5,
+  OrbisDesk on the PS4: dup, SCM_RIGHTS copies, pipes and sockets don't count), so the program's copy costs nothing;
+  the hot files count against PARK_HIGH (park when open + pinned > 128, down to 100 - pinned), so the files open in
+  wineserver stay as many as before. At most 32 hot files (WINEPS4_HOT_FILES=N, 64 at most; =0 none: Settings >
+  Diagnostics > Hot files kept open, off = every read asks, as before). A hot file stays until its last handle closes.
+- wine.log: "files: up to 32 hot files kept open in the programs" at the first ask, and the first 20 hot files by name
+  ("files: a hot file kept open in the programs (N now, M so far): <unix name>").
+- If Bully still shows nothing, its loop is not only slow: the File read log (Settings > Diagnostics) names the file,
+  the read sizes and the reads at the end of the file.
