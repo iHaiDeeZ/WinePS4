@@ -1931,3 +1931,24 @@ v01.25's test (Bully from Steam, logs/v01.25): Bully runs (v01.25's hot files), 
     i386: x3daudio1_0-7, xactengine2_0/4/7/9, xactengine3_0-7, xapofx1_1-5, xaudio2_0-9.
 - Not changed: create_mapping's cost itself (12-20 ms for a DLL section, all of wineserver meanwhile); next if a
   game's own DLL loads stutter.
+
+## v01.28: XACT streams read ahead (2026-12-08, untested on the console)
+
+v01.27's test (logs/v01.27): Steam's web helper was ended once (369 s), the restarted one waited ("waits while
+Bully.exe runs") and Steam left it alone to the end: no more reload loop. Bully's sound still "sucked": it ran
+dry 17 times in 4 minutes (was ~1 a second), and the driver's late lines said "the program wrote last 59 ms ago"
+28 times (69 ms 3 times): FAudio's mixing thread stood still for 50-70 ms at a time.
+- Why: FACT (XACT in FAudio) reads a streamed wave's next buffer (a second of PCM or ADPCM: Bully's music and
+  ambience, 36-55 KB from 549 MB and 174 MB wave banks) in FACT_INTERNAL_OnBufferEnd, a voice callback that the
+  mixing thread runs. Bully streams its world from the same disk (a 1.38 GB file), so a read took 50-70 ms and
+  the whole mixer, every voice, waited for it. 80 ms ahead (v01.27) covered most, not all; and it was a stall
+  in the sound itself, not only at the PS4's port.
+- Fix (libs/faudio, Wine b5d005c): each FACT engine has a "FACT stream reader" thread; when a streamed wave's
+  buffer is submitted, the next one is queued for it and read into a second buffer of the wave
+  (prefetchCache); FACT_INTERNAL_OnBufferEnd copies it from there when offset and length match, waits up to
+  250 ms for one being read, and reads itself otherwise (as before). A wave being destroyed is taken out of the
+  queue and waited for. WMA/xWMA waves are read whole once: not read ahead. Settings > Diagnostics > "Sound:
+  XACT streams read ahead" (WINEPS4_XACT_READ_AHEAD=0: off; also on a game's page).
+- FAudio_PlatformThreadPriority was a FIXME on Windows: FACT's API thread asks for HIGH "to match the audio
+  thread" (it holds the engine's and voices' locks every 10 ms); now time critical, as the mixer since v01.27.
+- To check: no "ran dry" lines for Bully, and the late lines (if any) far under 59 ms.
