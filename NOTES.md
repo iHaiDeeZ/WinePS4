@@ -1895,3 +1895,39 @@ sorted for crashes, hangs and memory), in wine 308eb1c; list and hashes in that 
 - PE DLLs rebuilt in build/wine-wow64 for x64 and i386 and put in the shared install (cp --remove-destination):
   ntdll, kernel32, kernelbase, msvcrt, crtdll, msvcr70-120, msvcrtd, ucrtbase, dsound, mf, winevulkan.
   Also has v01.25's hot files (Bully).
+
+## v01.27: Steam's window waits during games; sound 80 ms ahead (2026-12-08, untested on the console)
+
+v01.25's test (Bully from Steam, logs/v01.25): Bully runs (v01.25's hot files), but its sound broke up, Steam
+"kept opening and closing", and the frame rate dropped now and then.
+
+- Steam: it is already 2 processes (steam.exe + steamwebhelper.exe with --single-process, v00.49); what opened and
+  closed was the web helper. Bully left ~660 MiB of the app's direct memory free; the memory guard (under 512 MiB)
+  ended the web helper (1033 MiB of Wine's memory), Steam started it again at once, it loaded Steam's whole window
+  again (back to 600-1000 MiB in 30-40 s, or ended itself with 0xE0000008, Chromium's out-of-memory) and was ended
+  again 30 s later: 12 times in 5 minutes. A process's direct memory is its high-water mark (ps4_wine_vm.c keeps
+  freed pages for itself), so a restart never gave the game anything for long.
+- The frame drops: with nothing restarting, wineserver took 0-1% of a core; each web helper restart brought
+  create_mapping calls of 11-20 ms each (25-47% of a core), and every program's request waited behind them.
+- Fix: a launcher's web helper that starts while a game runs waits in its own process, after its launcher's
+  CreateProcess returned and before any DLL loads (Wine's ntdll/unix/server.c ps4_web_helper_wait, between
+  init_process_done and the first PE code), until no game runs; it checks once a second through
+  NtQuerySystemInformation(SystemProcessInformation). A game: port/ps4_spawn_desk.c ps4_is_game_image, any program
+  but Windows' own and its tools (background_programs), launchers and their web helpers (lite_programs), and
+  installers, updaters and crash reporters by their names. wine.log: "steamwebhelper.exe waits while Bully.exe runs"
+  and "goes on: no game runs (it waited N s)". Settings > Diagnostics > "Launchers' windows wait during games"
+  (WINEPS4_WEB_HELPER_WAIT=0: off). The memory guard no longer ends a web helper under 128 MiB of Wine's memory
+  (96 MiB flexible): a waiting one holds 30-50 MiB, ending it would only have Steam start it again.
+- To check: does Steam leave the waiting web helper alone, or end it after a while and start another (each a
+  "waits while" line)? Its window should come back when the game closes.
+- Sound: Bully's music and voices are XACT (xactengine3_1 on FAudio), and FAudio asks mmdevapi for a 30 ms buffer
+  (duration 3 x 10 ms) and fills it in 10 ms steps, so the desktop had 10-20 ms of the stream left whenever FAudio's
+  thread came: "ran dry 1 times in a second" for 3 minutes (128 in all), "the program wrote last 9 ms ago". DirectSound
+  keeps 80 ms since v00.84; XAudio2 and XACT games didn't.
+  - wineps4.drv: a shared stream's buffer is at least 80 ms (WINEPS4_AUDIO_BUFFER_MS: 0 = what the program asks,
+    or another number of ms up to 500); Settings > Diagnostics > "Sound: 80 ms ahead", also on a game's page.
+  - FAudio's mixing thread (libs/faudio FAudio_platform_win32.c) asks for THREAD_PRIORITY_TIME_CRITICAL: 660 on the
+    PS4, 40 above the game's other threads, still below the desktop and wineserver. PE DLLs rebuilt for x64 and
+    i386: x3daudio1_0-7, xactengine2_0/4/7/9, xactengine3_0-7, xapofx1_1-5, xaudio2_0-9.
+- Not changed: create_mapping's cost itself (12-20 ms for a DLL section, all of wineserver meanwhile); next if a
+  game's own DLL loads stutter.

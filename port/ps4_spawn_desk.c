@@ -776,6 +776,37 @@ int ps4_is_web_helper( const char *image )
     return 0;
 }
 
+/* (v01.27) Whether a program is a game, for a launcher's web helper that waits while one runs (Wine's
+ * dlls/ntdll/unix/server.c, ps4_web_helper_wait): any program but Windows' own and its tools, launchers and
+ * their web helpers, and installers, updaters and crash reporters (by their names: a game's DirectX setup
+ * isn't one). */
+int ps4_is_game_image( const char *image )
+{
+    static const char *const others[] =
+    {
+        "winedbg.exe", "start.exe", "notepad.exe", "winecfg.exe", "regedit.exe", "taskmgr.exe", "control.exe",
+        "iexplore.exe", "wordpad.exe", "winefile.exe", "winemine.exe", "steamsysinfo.exe", "gameoverlayui.exe",
+        "gameoverlayui64.exe", "epiconlineservicesuihelper.exe", "epiconlineserviceshost.exe", NULL
+    };
+    static const char *const words[] = { "setup", "install", "unins", "redist", "update", "crash", "report", NULL };
+    const char *name = image_name( image );
+    char lower[64];
+    size_t n;
+    int i;
+
+    if (!*name || background_program( image ) || ps4_is_web_helper( image )) return 0;
+    for (i = 0; lite_programs[i]; i++)
+        if (!strcasecmp( name, lite_programs[i] )) return 0;
+    for (i = 0; others[i]; i++)
+        if (!strcasecmp( name, others[i] )) return 0;
+    for (n = 0; name[n] && n < sizeof(lower) - 1; n++)
+        lower[n] = name[n] >= 'A' && name[n] <= 'Z' ? name[n] + 32 : name[n];
+    lower[n] = 0;
+    for (i = 0; words[i]; i++)
+        if (strstr( lower, words[i] )) return 0;
+    return 1;
+}
+
 static void guard_log( struct ps4_line *l )
 {
     l->text[l->len] = 0;
@@ -823,6 +854,10 @@ static void guard_holders( struct ps4_line *l )
  * helper with it, 75 s after Iron Snout closed). Under GUARD_DIRECT_LOW the web helper holding the most
  * (Wine's memory, by its last figures) ends, once in GUARD_PAUSE seconds: its launcher starts it again. */
 #define GUARD_DIRECT_LOW ((256ull + 256) << 20)
+/* (v01.27) a web helper holding less is not ended: one that waits while a game runs (Wine's ntdll/unix/server.c,
+ * ps4_web_helper_wait) holds 30-50 MiB, and ending it would only have its launcher start it again */
+#define GUARD_VICTIM_MIN_MEMORY   (128ull << 20)
+#define GUARD_VICTIM_MIN_FLEXIBLE (96ull << 20)
 extern unsigned long long ps4_vm_direct_total_free( void );
 
 static void direct_guard( time_t *last_end )
@@ -840,7 +875,8 @@ static void direct_guard( time_t *last_end )
     pthread_mutex_lock( &locals_lock );
     for (i = 0; i < local_count; i++)
     {
-        if (locals[i].local_id < 0 || !ps4_is_web_helper( locals[i].image ) || locals[i].stats.memory < most) continue;
+        if (locals[i].local_id < 0 || !ps4_is_web_helper( locals[i].image ) || locals[i].stats.memory < most ||
+            locals[i].stats.memory < GUARD_VICTIM_MIN_MEMORY) continue;
         most = locals[i].stats.memory;
         victim = locals[i].pid;
         snprintf( name, sizeof(name), "%s", image_name( locals[i].image ) );
@@ -916,7 +952,8 @@ static void *memory_guard( void *arg )
         {
             const uint64_t size = locals[i].stats.flexible + locals[i].stats.shared;
 
-            if (locals[i].local_id < 0 || !ps4_is_web_helper( locals[i].image ) || size < most) continue;
+            if (locals[i].local_id < 0 || !ps4_is_web_helper( locals[i].image ) || size < most ||
+                size < GUARD_VICTIM_MIN_FLEXIBLE) continue;
             most = size;
             victim = locals[i].pid;
             snprintf( name, sizeof(name), "%s", image_name( locals[i].image ) );
