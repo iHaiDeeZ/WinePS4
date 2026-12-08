@@ -1268,6 +1268,9 @@ const Toggle TOGGLES[] = {
     {"Starvation guard","A thread left without a core for a second is raised for a moment; applies when WinePS4 starts again", "WINEPS4_GUARD", "", "0"},
     {"Server waits with kqueue","Wine's server (wineserver) is woken with only the descriptors that are ready (the kernel's kqueue), not by checking every open one each time; off: poll() over all of them, as before v01.20; applies when WinePS4 starts again", "WINEPS4_SERVER_KQUEUE", "", "0"},
     {"Folder change watching","A program that waits for changes in a folder (launchers, Java's watch service, editors) is told of them: the PS4 has no inotify, so watched folders are listed again every 25 ms to 2 s and compared; off: such a wait never ends, as before v01.20; applies when WinePS4 starts again", "WINEPS4_DIR_POLL", "", "0"},
+    {"Heap: delay frees", "For a game that crashes using memory it has just freed: each freed heap block is held back for a while before it can be handed out again (Proton's WINE_HEAP_DELAY_FREE); costs some memory; best set for one game on its own settings page; applies to programs started after", "WINE_HEAP_DELAY_FREE", "1", ""},
+    {"Heap: zero new memory", "For a game that crashes or glitches reading memory it never set: every heap block it gets is zeroed, as Windows' fresh pages often are (Proton's WINE_HEAP_ZERO_MEMORY); a little slower; best set for one game; applies to programs started after", "WINE_HEAP_ZERO_MEMORY", "1", ""},
+    {"Heap: high addresses first", "For a game that crashes when its heap sits low in memory: the heap takes address space from the top down (Proton's WINE_HEAP_TOP_DOWN); best set for one game; applies to programs started after", "WINE_HEAP_TOP_DOWN", "1", ""},
     {"Hot files kept open","A file a program reads again and again (a game's archive read a little at a time) stays open in the program, up to 32 such files, so it no longer asks Wine's server for the file before every read; they count in the PS4's open-file budget like any other; off: every read asks, as before v01.25; applies when WinePS4 starts again", "WINEPS4_HOT_FILES", "", "0"},
     {"TLS log", "Each HTTPS connection a program makes through Windows' own TLS (WinHTTP, WinINet, Schannel) in wine.log: the program, the server, the protocol and cipher, or why it failed; applies to programs started after", "WINEPS4_TLS_LOG", "", "0"},
     {"Video playback", "Games' videos and cutscenes (Media Foundation, DirectShow, Windows Media: MP4, WMV, AVI, MPEG) decoded with FFmpeg; off: no picture or sound in them, as before v01.24; applies to programs started after", "WINEPS4_MEDIA", "", "0"},
@@ -3855,7 +3858,8 @@ const char *const PAGE_TOGGLES[] = {"WINEPS4_HANG_DUMP", "WINEDEBUG", "WINEPS4_V
                                     "WINEPS4_CRASH_TRACE", "WINEPS4_THREADS_RR", "WINEPS4_GPU_WAIT", "WINEPS4_FRAMES_SHM",
                                     "WINEPS4_FRAMES_DIRECT", "WINEPS4_FRAMES_ASYNC", "WINEPS4_FAST_SYNC_32", "WINEPS4_FAST_QPC",
                                     "WINEPS4_FAST_YIELD", "WINEPS4_VK_BATCH", "WINEPS4_VK_BATCH_LOG", "WINEPS4_CALL_PROBE",
-                                    "WINEPS4_MEDIA", "WINEPS4_MEDIA_LOG"};
+                                    "WINEPS4_MEDIA", "WINEPS4_MEDIA_LOG", "WINE_HEAP_DELAY_FREE", "WINE_HEAP_ZERO_MEMORY",
+                                    "WINE_HEAP_TOP_DOWN"};
 // (Wine debug messages off for one game: the desktop's own WINEDEBUG, port/ps4_main.c, not none at all)
 const char *const QUIET_WINEDEBUG = "fixme-manipulation,fixme-dwmapi,fixme-appbar,fixme-media,fixme-bcrypt";
 struct PageChoice {

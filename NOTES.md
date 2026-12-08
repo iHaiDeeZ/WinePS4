@@ -1864,3 +1864,34 @@ and receives it over the socket. Bully reads one file a little at a time.
   ("files: a hot file kept open in the programs (N now, M so far): <unix name>").
 - If Bully still shows nothing, its loop is not only slow: the File read log (Settings > Diagnostics) names the file,
   the read sizes and the reads at the end of the file.
+
+## v01.26: stability fixes from Proton (2026-12-08, untested on the console)
+
+26 commits from ValveSoftware/wine proton_11.0 (LGPL; Proton's own commits since "Release 11.0", 1679 of them,
+sorted for crashes, hangs and memory), in wine 308eb1c; list and hashes in that commit's message.
+- Crashes in calls games make: lstrcpyA (x64), OpenMutexW and SignalObjectAndWait with a misaligned stack,
+  msvcrt _isatty (x64), RtlRaiseException's Dr0-Dr3/Dr7 left uninitialised (x64), RtlVirtualUnwind2 with NULL
+  outputs, RtlWalkFrameChain past code with no unwind data, NtSetContextThread's MXCSR, mf's media session with a
+  null stream (games' videos, v01.24), dsound capture Lock past the buffer, win32u GL client rect.
+- Ending cleanly: a fault inside a system call after the process has started terminating aborts it (Proton
+  CW-Bug 22206: such a fault used to leave the process hanging, and on the PS4 a hung process keeps one of the 7);
+  winevulkan ends the program on an exception in the GPU driver's side instead of an assertion dialog (the
+  checked-in loader_thunks.c converted: 383 calls); msvcrt's failed assert and _CALL_REPORTFAULT end the program as
+  on Windows; UnhandledExceptionFilter asks for the debug port instead of PEB->BeingDebugged (games that set that
+  flag themselves now get the crash trace).
+- Hangs: WM_NCPAINT and FlashWindowEx's WM_NCACTIVATE are posted, not sent (a hung window of another process no
+  longer stops the caller; Steam flashes its window when a game starts), WM_ERASEBKGND waits 1 s at most.
+- Memory: LFH keeps as many block groups as a bin ever used (fewer frees and re-commits); a server memory leak in
+  d3dkmt_share_objects; NtRemoveIoCompletion(Ex) with a zero timeout checks the port's signal state first (Steam's
+  web helper polls ~1200 a second: each was a server request).
+- Proton's per-game memory workarounds, off by default, in Settings > Diagnostics and on a game's own settings page
+  (they act in the program's process: PAGE_TOGGLES): "Heap: delay frees" WINE_HEAP_DELAY_FREE=1 (use after free),
+  "Heap: zero new memory" WINE_HEAP_ZERO_MEMORY=1 (reads of memory never set), "Heap: high addresses first"
+  WINE_HEAP_TOP_DOWN=1. Each prints an "Enabling heap ... hack" err line in wine.log.
+- Left out: Proton's crash dialog and winedbg changes (WinePS4 already ends a crashed program with a trace in
+  wine.log, no debugger, v00.67 cff9836); the syscall stack guard (a 4 KiB guard page; the PS4's pages are 16 KiB,
+  it would protect live stack); NtSuspendThread waiting (a server protocol change through our own in-process sync);
+  the 32-bit-Wine reserved memory release (not built for WoW64); the kernel stack size option.
+- PE DLLs rebuilt in build/wine-wow64 for x64 and i386 and put in the shared install (cp --remove-destination):
+  ntdll, kernel32, kernelbase, msvcrt, crtdll, msvcr70-120, msvcrtd, ucrtbase, dsound, mf, winevulkan.
+  Also has v01.25's hot files (Bully).
