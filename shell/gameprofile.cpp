@@ -90,6 +90,41 @@ void GameProfile::set_dxvk(const std::string &key, const std::string &value) {
         dxvk.push_back(key + " = " + value);
 }
 
+std::string dll_override_name(std::string name) {
+    name = lower(trim(name));
+    if (name.size() > 4 && name.compare(name.size() - 4, 4, ".dll") == 0)
+        name.resize(name.size() - 4);
+    return name;
+}
+
+std::string GameProfile::dll_mode(const std::string &name) const {
+    for (const auto &[k, v] : dlls)
+        if (k == dll_override_name(name))
+            return v;
+    return {};
+}
+
+bool GameProfile::has_dll(const std::string &name) const {
+    for (const auto &[k, v] : dlls)
+        if (k == dll_override_name(name))
+            return true;
+    return false;
+}
+
+void GameProfile::set_dll(const std::string &name, const std::string &mode) {
+    const std::string key = dll_override_name(name);
+    for (auto it = dlls.begin(); it != dlls.end(); ++it)
+        if (it->first == key) {
+            if (mode.empty())
+                dlls.erase(it);
+            else
+                it->second = mode;
+            return;
+        }
+    if (!mode.empty())
+        dlls.emplace_back(key, mode);
+}
+
 std::string profile_name(const std::string &program) {
     const size_t slash = program.find_last_of("/\\");
     return lower(slash == std::string::npos ? program : program.substr(slash + 1));
@@ -106,22 +141,26 @@ GameProfile profile_load(const std::string &program) {
     if (!f)
         return p;
     char buffer[2048];
-    int section = 0;  // 1 [env], 2 [dxvk]
+    int section = 0;  // 1 [env], 2 [dxvk], 3 [dlls]
     while (std::fgets(buffer, sizeof buffer, f)) {
         const std::string line = trim(buffer);
         if (line.empty())
             continue;
         if (line[0] == '#' || line[0] == ';') {
-            if (p.env.empty() && p.dxvk.empty())
+            if (p.empty())
                 p.comments.push_back(line);
             continue;
         }
         if (line[0] == '[') {
             const std::string s = lower(line);
-            section = s.rfind("[env]", 0) == 0 ? 1 : s.rfind("[dxvk]", 0) == 0 ? 2 : 0;
+            section = s.rfind("[env]", 0) == 0 ? 1 : s.rfind("[dxvk]", 0) == 0 ? 2 : s.rfind("[dlls]", 0) == 0 ? 3 : 0;
             continue;
         }
-        if (section == 2) {
+        if (section == 3) {
+            const size_t eq = line.find('=');
+            if (eq != std::string::npos && eq > 0 && !dll_override_name(line.substr(0, eq)).empty())
+                p.set_dll(line.substr(0, eq), lower(trim(line.substr(eq + 1))));
+        } else if (section == 2) {
             p.dxvk.push_back(line);
         } else if (section == 1) {
             const size_t eq = line.find('=');
@@ -157,6 +196,11 @@ bool profile_save(const GameProfile &p) {
         std::fprintf(f, "[dxvk]\n");
         for (const std::string &line : p.dxvk)
             std::fprintf(f, "%s\n", line.c_str());
+    }
+    if (!p.dlls.empty()) {
+        std::fprintf(f, "[dlls]\n");
+        for (const auto &[k, v] : p.dlls)
+            std::fprintf(f, "%s=%s\n", k.c_str(), v.c_str());
     }
     const bool ok = std::fflush(f) == 0;
     std::fclose(f);

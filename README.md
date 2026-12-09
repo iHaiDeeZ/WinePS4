@@ -200,7 +200,9 @@ to the program, Steam's own library pictures, or else the program's icon. Nothin
 
 **Game settings** (Triangle > Game settings) are a game's own: the Windows version it sees, its processor cores,
 DXVK or Wine's Direct3D, DXVK's frame counter, a frame cap, vertical sync, anisotropic filtering, any `dxvk.conf` line,
-the Diagnostics switches that act in a program, and any environment variable. They apply the next time it starts.
+**DLL overrides** (the game's own copy of a DLL or Wine's: the DLLs next to the game that Wine also has are listed,
+others can be added by name), the Diagnostics switches that act in a program, and any environment variable. They
+apply the next time it starts. For every program at once, **Start > Wine config** opens Wine's own configuration.
 
 ### The quick menu
 
@@ -247,7 +249,7 @@ them.
 | Where | What's there |
 |---|---|
 | Taskbar | Start, Search (opens Start), Files, Terminal and Settings, then the editors and programs you have open. A program's button brings its window to the front, or minimizes it when it's in front; Square on it gives **Close window**, **Paste text** (types the desktop's copied text into it), **Create shortcut on the desktop**, **End task** and **Task Manager**. The corner shows the keyboard, mouse and controller, and the clock. |
-| Start | Pinned: Files, Terminal, Settings, Task Manager, C: drive, Steam and three test programs. Your recent programs below. **Power**: **Restart WinePS4** or **Exit to the PS4 menu**, both after ending every program. |
+| Start | Pinned: Files, Terminal, Settings, Task Manager, C: drive, Steam, the Library, **Wine config** (Wine's own winecfg: DLL overrides, Windows version, drives, audio), **Registry** (regedit) and **Tests** (the test programs). Your recent programs below. **Power**: **Restart WinePS4** or **Exit to the PS4 menu**, both after ending every program. |
 | The desktop | This PS4, Recycle Bin, C: drive and Terminal, then what's in `C:\users\ps4\Desktop`, shortcuts included. |
 | Files | The places on the left: This PS4, Quick access (Desktop, Downloads, Documents, Pictures, Music, Videos), the Recycle Bin, Local Disk (C:), the whole PS4 (`/`), USB drives 1 to 8, Data (`/data`) and the PS4's own folders. Drag and drop moves on the same drive and copies to another (Ctrl copies, Shift moves). Square on a file: Run or Open, Edit in Notepad, Open in Hex editor, Set as desktop background, Create shortcut on the desktop, Cut, Copy, Rename, Delete, Delete for good, Properties. |
 | Terminal | The output of every program (the last 4000 lines). It opens by itself for console programs and `.bat` files. It has no command line. |

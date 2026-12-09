@@ -2022,3 +2022,25 @@ hang.log: the desktop waited 6 s in ps4_local_spawn (IpmWEf0, the PS4 starting a
 - Settings > Diagnostics > "C: drive check" (WINEPS4_PREFIX_REPAIR=0: off). Tested on the PC with the functions
   built for Linux against a fake package (9 cases: two exes deleted, c: removed, drive_c gone with z:, empty DLL and
   win.ini, switch off, syswow64 gone, system32 a file, a second start quiet).
+
+## v01.33: Wine configuration, and DLL overrides for each game (2026-12-09, untested on the console)
+
+User: "if you could add more configurations like wine configuration to add dlls".
+- Start: "Wine config" (C:\windows\system32\winecfg.exe: Libraries = DLL overrides for every program or, on
+  its Applications tab, one; Windows version, drives, audio, graphics) and "Registry" (C:\windows\regedit.exe)
+  pinned. Both were already in the package (system32-from-lib.txt), only not reachable. The five test programs
+  went into one "Tests" pin, whose menu (open_menu "tests") starts each, so the pins stay two rows and the six
+  recent programs keep their room.
+- The Library's game settings page has "DLL overrides": a row for each DLL next to the game's program that Wine
+  has its own of (game_folder_dlls: *.dll in its folder found in /app0/wine/lib/wine/{i386,x86_64}-windows,
+  e.g. dinput8 for ASI loaders, d3d9, dsound, xinput1_3, version, winmm), and for each added by hand. Cross
+  cycles Default / The game's own, then Wine's (n,b) / The game's own only (n) / Wine's own (b) / Wine's, then
+  the game's (b,n) / Off (d); Square back to Default (takes it away). "Add a DLL override": the PS4's keyboard,
+  a name (n,b) or name=mode.
+- gameprofile: a [dlls] section, name=mode (lower case, no .dll). port/ps4_main.c program_profile keeps them and
+  add_dll_overrides puts them in WINEDLLOVERRIDES after gpu_environment and program_env (DXVK off adds
+  d3d8,d3d9,d3d10core,d3d11,dxgi=b): every entry already there loses the game's DLLs first, as Wine's loader
+  sorts the entries and finds either of two for one name. wine.log: "process N: <exe>: DLL overrides ...
+  (WINEDLLOVERRIDES=...)". Settings > Apps > Per-game settings off: none is read.
+- Tested on the PC: the merge (6 cases: the desktop's winemenubuilder.exe=d kept, d3d9 taken out of the DXVK-off
+  entry, D3D9.DLL vs d3d9, empty before) and the profile's [dlls] saved, read and deleted when empty.

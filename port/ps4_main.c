@@ -2126,13 +2126,78 @@ static void program_env( const char *image )
  *           the game page writes WINEPS4_WINVER (ntdll's Windows version), WINEPS4_CPU_COUNT, DXVK_HUD,
  *           WINEPS4_DXVK and Settings > Diagnostics' per-program switches here
  *   [dxvk]  dxvk.conf lines (d3d9.maxFrameRate = 30), given to DXVK as DXVK_CONFIG ("; " between them)
+ *   [dlls]  (v01.33) DLL overrides, name=mode (dinput8=n,b), put in WINEDLLOVERRIDES last (add_dll_overrides)
  * Lines starting with '#' or ';' are comments. Settings > Apps > Per-game settings off (WINEPS4_PROFILES=0):
  * none is read. */
+/* a DLL's name as overrides compare it: its length without a ".dll" ending (case is ignored by the callers) */
+static size_t dll_name_len( const char *name, size_t len )
+{
+    return len > 4 && !strncasecmp( name + len - 4, ".dll", 4 ) ? len - 4 : len;
+}
+
+/* whether list ("a=n,b;b=d", a game's overrides) names the DLL tok */
+static int dll_listed( const char *list, const char *tok )
+{
+    const size_t tok_len = dll_name_len( tok, strlen( tok ));
+
+    while (*list)
+    {
+        const size_t len = strcspn( list, "=;" ), name_len = dll_name_len( list, len );
+
+        if (name_len == tok_len && !strncasecmp( list, tok, tok_len )) return 1;
+        list += strcspn( list, ";" );
+        if (*list == ';') list++;
+    }
+    return 0;
+}
+
+/* (v01.33) A game's DLL overrides (its profile's [dlls]: the Library's game settings page) put in
+ * WINEDLLOVERRIDES. Every entry already there keeps its DLLs but the game's ones (the desktop's
+ * winemenubuilder.exe=d, Wine's own Direct3D with DXVK off): Wine's loader sorts the entries and finds either of
+ * two for one name. dlls: "name=mode;name=mode" (Wine's letters: n,b, n, b, b,n, d) */
+static void add_dll_overrides( const char *dlls, const char *program )
+{
+    const char *now = getenv( "WINEDLLOVERRIDES" ), *p = now ? now : "";
+    char value[4096] = "";
+    size_t used = 0;
+
+    while (*p)
+    {
+        char entry[1024], kept[1024] = "", *mode, *tok, *save = NULL;
+        size_t len = strcspn( p, ";" ), kept_len = 0;
+
+        if (len >= sizeof(entry)) len = sizeof(entry) - 1;
+        memcpy( entry, p, len );
+        entry[len] = 0;
+        p += strcspn( p, ";" );
+        if (*p == ';') p++;
+        if (!(mode = strchr( entry, '=' ))) continue;
+        *mode++ = 0;
+        for (tok = strtok_r( entry, ",", &save ); tok; tok = strtok_r( NULL, ",", &save ))
+        {
+            if (!*tok || dll_listed( dlls, tok )) continue;
+            kept_len += (size_t)snprintf( kept + kept_len, sizeof(kept) - kept_len, "%s%s", kept_len ? "," : "", tok );
+            if (kept_len >= sizeof(kept)) kept_len = sizeof(kept) - 1;
+        }
+        if (kept[0])
+        {
+            used += (size_t)snprintf( value + used, sizeof(value) - used, "%s%s=%s", used ? ";" : "", kept, mode );
+            if (used >= sizeof(value)) used = sizeof(value) - 1;
+        }
+    }
+    snprintf( value + used, sizeof(value) - used, "%s%s", used ? ";" : "", dlls );
+    setenv( "WINEDLLOVERRIDES", value, 1 );
+    logf_( "wineps4: process %d: %s: DLL overrides %s (WINEDLLOVERRIDES=%s)\n", (int)getpid(), program, dlls, value );
+}
+
+/* the game's [dlls], kept for after gpu_environment (whose Direct3D entries they go over) */
+static char profile_dlls[2048], profile_program[256];
+
 static void program_profile( const char *image )
 {
     const char *slash = image ? strrchr( image, 0x5c /* backslash */ ) : NULL, *name, *off = getenv( "WINEPS4_PROFILES" );
-    char path[512], line[1024], dxvk[2048] = "", *p;
-    int section = 0, count = 0;  /* (section 1 [env], 2 [dxvk]) */
+    char path[512], line[1024], dxvk[2048] = "", dlls[2048] = "", *p;
+    int section = 0, count = 0;  /* (section 1 [env], 2 [dxvk], 3 [dlls]) */
     size_t i, n;
     FILE *f;
 
@@ -2151,7 +2216,23 @@ static void program_profile( const char *image )
         if (!*p || *p == '#' || *p == ';') continue;
         if (*p == '[')
         {
-            section = !strncasecmp( p, "[env]", 5 ) ? 1 : !strncasecmp( p, "[dxvk]", 6 ) ? 2 : 0;
+            section = !strncasecmp( p, "[env]", 5 ) ? 1 : !strncasecmp( p, "[dxvk]", 6 ) ? 2 : !strncasecmp( p, "[dlls]", 6 ) ? 3 : 0;
+            continue;
+        }
+        if (section == 3)  /* name=mode, spaces left out */
+        {
+            char entry[256];
+            size_t n_out = 0;
+
+            for (; *p && n_out < sizeof(entry) - 1; p++)
+                if (*p != ' ' && *p != '\t') entry[n_out++] = *p;
+            entry[n_out] = 0;
+            if (strchr( entry, '=' ) > entry && strlen( dlls ) + n_out + 2 < sizeof(dlls))
+            {
+                if (dlls[0]) strcat( dlls, ";" );
+                strcat( dlls, entry );
+                count++;
+            }
             continue;
         }
         if (section == 2)
@@ -2179,6 +2260,11 @@ static void program_profile( const char *image )
 
         snprintf( value, sizeof(value), "%s%s%s", now && *now ? now : "", now && *now ? "; " : "", dxvk );
         setenv( "DXVK_CONFIG", value, 1 );
+    }
+    if (dlls[0])
+    {
+        snprintf( profile_dlls, sizeof(profile_dlls), "%s", dlls );
+        snprintf( profile_program, sizeof(profile_program), "%s", name );
     }
     logf_( "wineps4: process %d: %s: per-game settings from %s (%d)%s%s\n", (int)getpid(), name, path, count,
            dxvk[0] ? ", DXVK_CONFIG=" : "", dxvk );
@@ -2263,6 +2349,7 @@ static int program_main( int argc, char **argv )
     gpu_environment();
     chromium_memory_margin( argv[1] );
     program_env( argv[1] );
+    if (profile_dlls[0]) add_dll_overrides( profile_dlls, profile_program );  /* (v01.33: last, over the others) */
     program_priority( argv[1] );
     program_folder( argc, argv );
     __wine_main( argc, argv );

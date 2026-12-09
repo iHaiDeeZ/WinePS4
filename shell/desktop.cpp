@@ -177,12 +177,14 @@ struct GamePage {
     std::string program;                  // the program its profile goes by (a console path)
     std::vector<SteamProgram> programs;   // a Steam game's (steam_programs)
     GameProfile profile;
+    std::vector<std::string> folder_dlls; // (v01.33) DLLs next to its program that Wine has its own of
     int sel = 0;                          // the chosen row
     int top = 0;                          // pixels scrolled
 };
 GamePage gpage;
 std::string game_page_hit(float px, float py);
 void game_page_activate(int i);
+void start_action(int action);  // (the Start menu's; the Tests pin's menu starts them too)
 
 void apply_theme(bool light) {
     light_theme = light;
@@ -1492,7 +1494,7 @@ std::string text_clipboard;
 
 // What the keyboard's text is for (Wine: typed into the program window with the focus; Address and
 // Search: a Files window's bars; NoteText: typed into Notepad; HexGoto, HexBytes: the hex editor's)
-enum class TextFor { None, Rename, Color, Wine, Address, Search, NoteText, NoteFind, HexGoto, HexBytes, LibraryName, GameEnv, GameDxvk };
+enum class TextFor { None, Rename, Color, Wine, Address, Search, NoteText, NoteFind, HexGoto, HexBytes, LibraryName, GameEnv, GameDxvk, GameDll };
 struct TextRequest {
     TextFor what = TextFor::None;
     std::string path;  // the entry to rename
@@ -3156,6 +3158,12 @@ void open_menu(const std::string &target, float px, float py) {
         items.push_back({"Task Manager", "taskmgr"});
     } else if (target.rfind("lib", 0) == 0) {  // the Library's
         library_menu(target, items);
+    } else if (target == "tests") {  // (v01.33) Start's Tests pin
+        items.push_back({"Wine test (64-bit)", "test:4"});
+        items.push_back({"32-bit test", "test:6"});
+        items.push_back({"Window test", "test:7"});
+        items.push_back({"HTTPS test", "test:12"});
+        items.push_back({"Video test", "test:13"});
     } else if (target == "taskbar") {
         items.push_back({"Task Manager", "taskmgr"});
         items.push_back({"Settings", "settings"});
@@ -3294,7 +3302,8 @@ void menu_action(const std::string &action) {
         w = find_window(number_after(target, "win:"));
         part = target.substr(target.find(':', 4) + 1);
     }
-    if (action == "files") open_window(Kind::Files, "");
+    if (action.rfind("test:", 0) == 0) start_action(number_after(action, "test:"));
+    else if (action == "files") open_window(Kind::Files, "");
     else if (action == "terminal") open_window(Kind::Terminal);
     else if (action == "settings") open_window(Kind::Settings);
     else if (action == "refresh-all") refresh_all({});
@@ -3414,11 +3423,13 @@ struct Pin {
     Icon icon;
     int action;  // see start_action
 };
+// (v01.33) Wine's own configuration and registry editor pinned; the five test programs in one Tests pin (its
+// menu), so the pins stay two rows and the six recent programs keep their room
 const Pin PINS[] = {
     {"Files", Icon::Folder, 0}, {"Terminal", Icon::Terminal, 1}, {"Settings", Icon::Settings, 2},
     {"Task Manager", Icon::Gauge, 9}, {"C: drive", Icon::Drive, 3}, {"Steam", Icon::Package, 8},
-    {"Wine test", Icon::Program, 4}, {"32-bit test", Icon::Program, 6}, {"Window test", Icon::Program, 7},
-    {"Library", Icon::Pad, 11}, {"HTTPS test", Icon::Program, 12}, {"Video test", Icon::Program, 13},
+    {"Library", Icon::Pad, 11}, {"Wine config", Icon::Apps, 14}, {"Registry", Icon::Hex, 15},
+    {"Tests", Icon::Program, 16},
 };
 // the pins in rows of 6 (as Windows 11's), "Recent programs" below them
 constexpr int PINS_PER_ROW = 6, RECENT_TOP = 370;
@@ -3513,6 +3524,17 @@ void start_action(int action) {
     case 11: show_library(); break;
     case 12: run_program("/app0/wine/https-test.exe"); break;  // (and https-test32.exe from it)
     case 13: run_program("/app0/wine/mediatest.exe"); break;   // (games' videos, v01.24; mediatest32.exe from it)
+    // (v01.33) Wine's winecfg (Libraries: DLL overrides for every program or one; Windows version, drives,
+    // audio, graphics) and regedit, from the C: drive as Windows has them
+    case 14: run_program(std::string(C_DRIVE) + "/windows/system32/winecfg.exe"); break;
+    case 15: run_program(std::string(C_DRIVE) + "/windows/regedit.exe"); break;
+    case 16:  // the test programs' menu, where the Tests pin was
+        for (int i = 0; i < static_cast<int>(std::size(PINS)); i++)
+            if (PINS[i].action == 16) {
+                const Rect r = pin_rect(i);
+                open_menu("tests", static_cast<float>(r.x + r.w / 2), static_cast<float>(r.y + r.h / 2));
+            }
+        break;
     }
 }
 
@@ -3922,6 +3944,40 @@ const char *const PAGE_ANISO[] = {"", "2", "4", "8", "16"};
 const char *const PAGE_DXVK_KEYS[] = {"d3d9.maxFrameRate", "dxgi.maxFrameRate", "d3d9.presentInterval", "dxgi.syncInterval",
                                       "d3d9.samplerAnisotropy", "d3d11.samplerAnisotropy"};
 const char *const PAGE_ENV_KEYS[] = {"WINEPS4_WINVER", "WINEPS4_CPU_COUNT", "WINEPS4_DXVK", "DXVK_HUD"};
+// (v01.33) DLL overrides, as winecfg's Libraries tab has them for one program: Wine's load order letters and
+// the page's names for them. Default: no override (Wine's own copy for a DLL Wine has, the game's otherwise)
+const PageChoice PAGE_DLL_MODES[] = {{"Default", ""},
+                                     {"The game's own, then Wine's", "n,b"},
+                                     {"The game's own only", "n"},
+                                     {"Wine's own", "b"},
+                                     {"Wine's, then the game's", "b,n"},
+                                     {"Off (not loaded)", "d"}};
+const char *const WINE_DLL_DIRS[] = {"/app0/wine/lib/wine/i386-windows", "/app0/wine/lib/wine/x86_64-windows"};
+
+// The DLLs next to a program that Wine has its own of: those a mod or a fix puts there to replace Wine's
+// (dinput8 for ASI loaders, d3d9, dsound, xinput1_3, version, winmm...), shown on its page with no typing
+std::vector<std::string> game_folder_dlls(const std::string &program) {
+    std::vector<std::string> found;
+    const size_t slash = program.find_last_of('/');
+    if (slash == std::string::npos)
+        return found;
+    DIR *d = opendir(program.substr(0, slash).c_str());
+    if (!d)
+        return found;
+    while (const dirent *e = readdir(d)) {
+        const std::string name = lower(e->d_name);
+        if (!ends_with(name, ".dll"))
+            continue;
+        for (const char *dir : WINE_DLL_DIRS)
+            if (is_file(std::string(dir) + "/" + name)) {
+                found.push_back(dll_override_name(name));
+                break;
+            }
+    }
+    closedir(d);
+    std::sort(found.begin(), found.end());
+    return found;
+}
 constexpr int GP_TOP = 190, GP_ROW_H = 66, GP_HEAD_H = 58, GP_VALUE_W = 440;
 
 const Toggle *toggle_by_key(const std::string &key) {
@@ -4043,6 +4099,31 @@ std::vector<PageRow> game_page_rows() {
         if (!page_dxvk_line(p.dxvk[i]))
             action(RowKind::DxvkLine, "dxvk:" + std::to_string(i), p.dxvk[i], "A dxvk.conf line of yours (Square: take it away)");
     action(RowKind::Action, "add-dxvk", "Add a dxvk.conf line", "Any of DXVK's options, written as in dxvk.conf: d3d9.deferSurfaceCreation = True");
+    // (v01.33) which copy of a DLL it loads: the DLLs next to it that Wine has too, then those added by hand
+    heading("DLL overrides", "Its own copy of a DLL (native) or Wine's (builtin), as Wine config's Libraries tab; for every program: Start > Wine config");
+    std::vector<std::string> dll_names = gpage.folder_dlls;
+    for (const auto &[name, mode] : p.dlls)
+        if (std::find(dll_names.begin(), dll_names.end(), name) == dll_names.end())
+            dll_names.push_back(name);
+    std::vector<std::string> modes;
+    for (const PageChoice &m : PAGE_DLL_MODES)
+        modes.push_back(m.label);
+    for (const std::string &dll : dll_names) {
+        const std::string mode = p.dll_mode(dll);
+        std::vector<std::string> values = modes;
+        at = 0;
+        for (size_t i = 1; i < std::size(PAGE_DLL_MODES); i++)
+            if (mode == PAGE_DLL_MODES[i].value)
+                at = static_cast<int>(i);
+        if (!mode.empty() && at == 0) {  // (letters typed that aren't one of these: shown as they are)
+            values.push_back(mode);
+            at = static_cast<int>(values.size()) - 1;
+        }
+        const bool here = std::find(gpage.folder_dlls.begin(), gpage.folder_dlls.end(), dll) != gpage.folder_dlls.end();
+        choice("dll:" + dll, dll + (dll.find('.') == std::string::npos ? ".dll" : ""),
+               here ? "Next to the game, and Wine has its own: Default loads Wine's" : "Added by you (Default takes it away)", values, at);
+    }
+    action(RowKind::Action, "add-dll", "Add a DLL override", "Its name, e.g. dinput8 or xinput1_3 (the game's own, then Wine's), or name=mode, e.g. d3d9=b");
     heading("Switches", "Settings > Diagnostics' switches, for this game's process only");
     for (const char *key : PAGE_TOGGLES) {
         const Toggle *t = toggle_by_key(key);
@@ -4114,6 +4195,7 @@ void game_page_open(int i) {
         }
     }
     gpage.profile = profile_load(gpage.program);
+    gpage.folder_dlls = game_folder_dlls(gpage.program);
     menu.open = false;
     game_page_keep_in_view();
 }
@@ -4148,6 +4230,7 @@ void game_page_set(const PageRow &row, int v) {
         gpage.program = gpage.programs[v].exe;
         library_choose("exe", gpage.key, v == 0 ? "" : gpage.program);
         gpage.profile = profile_load(gpage.program);
+        gpage.folder_dlls = game_folder_dlls(gpage.program);
         toast = Toast{"Without Steam: " + base_name(gpage.program), now_seconds() + 3};
         return;
     }
@@ -4192,10 +4275,48 @@ void game_page_set(const PageRow &row, int v) {
             p.set_env(key, t->on_value);
         else
             p.set_env(key, key == "WINEDEBUG" && !*t->off_value ? QUIET_WINEDEBUG : t->off_value);
+    } else if (row.id.rfind("dll:", 0) == 0) {  // (v01.33) Default takes the override away
+        const std::string dll = row.id.substr(4);
+        const std::string mode = v < static_cast<int>(std::size(PAGE_DLL_MODES)) ? PAGE_DLL_MODES[v].value : row.values[v];
+        p.set_dll(dll, mode);
+        game_page_save();
+        game_page_keep_in_view();  // (one that isn't next to the game goes from the list)
+        return;
     } else {
         return;
     }
     game_page_save();
+}
+
+// (v01.33) "Add a DLL override": its name (dinput8, dinput8.dll), or name=mode with Wine's letters
+void game_page_add_dll(std::string text) {
+    std::string clean;
+    for (char ch : text)
+        if (ch != ' ' && ch != '\t')
+            clean += ch;
+    if (clean.empty() || !gpage.open)
+        return;
+    const size_t eq = clean.find('=');
+    const std::string name = dll_override_name(eq == std::string::npos ? clean : clean.substr(0, eq));
+    std::string mode = eq == std::string::npos ? "n,b" : lower(clean.substr(eq + 1));
+    if (mode.empty())
+        mode = "d";  // (Wine's "name=": not loaded)
+    const bool name_ok = !name.empty() && std::all_of(name.begin(), name.end(), [](char ch) {
+        return std::isalnum(static_cast<unsigned char>(ch)) || ch == '_' || ch == '-' || ch == '.';
+    });
+    const bool mode_ok = std::all_of(mode.begin(), mode.end(), [](char ch) { return ch == 'n' || ch == 'b' || ch == 'd' || ch == ','; });
+    if (!name_ok || !mode_ok) {
+        show_message("Add a DLL override", "Write the DLL's name, e.g. dinput8, or name=mode with Wine's letters: n,b (the game's own, "
+                                           "then Wine's), n, b, b,n or d (not loaded).");
+        return;
+    }
+    gpage.profile.set_dll(name, mode);
+    game_page_save();
+    std::string how = mode;
+    for (const PageChoice &m : PAGE_DLL_MODES)
+        if (mode == m.value)
+            how = m.label;
+    toast = Toast{name + (name.find('.') == std::string::npos ? ".dll" : "") + " for " + gpage.title + ": " + how, now_seconds() + 3};
 }
 
 void game_page_add(bool dxvk, std::string text) {
@@ -4242,6 +4363,10 @@ void game_page_activate(int i) {
                 library_launch(k, 2);
                 break;
             }
+    } else if (row.id == "add-dll") {
+        text_request = TextRequest{TextFor::GameDll, gpage.key, 0};
+        if (!keyboard_open("DLL for " + gpage.profile.name + " (dinput8, or name=mode: n,b / n / b / b,n / d)", ""))
+            text_request = TextRequest{};
     } else if (row.id == "add-env" || row.id == "add-dxvk") {
         const bool dxvk = row.id == "add-dxvk";
         text_request = TextRequest{dxvk ? TextFor::GameDxvk : TextFor::GameEnv, gpage.key, 0};
@@ -5878,6 +6003,7 @@ void finish_text(const std::string &text) {
     case TextFor::LibraryName: library_finish_rename(request.path, text); return;
     case TextFor::GameEnv: game_page_add(false, text); return;
     case TextFor::GameDxvk: game_page_add(true, text); return;
+    case TextFor::GameDll: game_page_add_dll(text); return;
     case TextFor::Address:
         if (w)
             go_to_address(*w, text);
