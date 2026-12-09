@@ -1973,3 +1973,10 @@ v01.28's test (logs/v01.28): Bully ran about 30 fps and its sound never ran dry 
   its file"); FAudio_PlatformLogLine writes through __wine_dbg_output (OutputDebugString lines need WINEDEBUG).
 - To check: those lines for Bully's banks at large offsets, and the file-read lines for Music.bin/Speech.bin
   at offsets spread over the files, not their first megabyte.
+
+## v01.30: the Library is the start screen by default (2026-12-09, untested on the console)
+
+WinePS4 opens in the Library (the cover grid of v01.19) unless Settings > System > Start screen says Desktop.
+desktop.ini now keeps `start_screen=library|desktop`; an old `start=desktop` is not read, because v01.19-v01.29
+wrote it whether or not it was chosen (an old `start=library` still counts). Circle in the Library goes to the
+desktop as before. Also has v01.29 (XACT streaming banks read where they start), not yet tested.

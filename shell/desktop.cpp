@@ -116,7 +116,7 @@ int display_area = 100;
 // the desktop's icons)
 struct LibraryView {
     bool shown = false;
-    bool start = false;               // Settings > System > Start screen: the Library
+    bool start = true;                // Settings > System > Start screen: the Library (the default since v01.30)
     std::vector<LibraryItem> items;
     int sel = 0;                      // the chosen tile
     int header = -1;                  // a button of the top row chosen instead (-1: a tile)
@@ -432,7 +432,7 @@ void save_desktop() {
         std::fprintf(f, "controller_declined=%s\n", join(pad_declined).c_str());
         std::fprintf(f, "controller_given=%s\n", join(pad_given).c_str());
         std::fprintf(f, "display_area=%s\n", display_area_auto ? "auto" : std::to_string(display_area).c_str());
-        std::fprintf(f, "start=%s\n", lib.start ? "library" : "desktop");
+        std::fprintf(f, "start_screen=%s\n", lib.start ? "library" : "desktop");
         std::fclose(f);
     }
 }
@@ -506,8 +506,11 @@ void load_desktop() {
                         names.insert(name);
                     at = bar == std::string::npos ? rest.size() : bar + 1;
                 }
-            } else if (l == "start=library") {
+            } else if (l == "start=library" || l == "start_screen=library") {
                 lib.start = true;
+            } else if (l == "start_screen=desktop") {
+                lib.start = false;  // (an old start=desktop is skipped: the default before v01.30, written
+                                    // whether it was chosen or not)
             } else if (l.rfind("display_area=", 0) == 0) {
                 display_area_auto = l == "display_area=auto";
                 if (!display_area_auto)
