@@ -481,13 +481,24 @@ static int wine_builtin_or_missing( const char *path )
     if (fd < 0) return 1;
     n = read( fd, head, sizeof(head) );
     close( fd );
-    return n >= 80 && !memcmp( head + 64, "Wine builtin DLL", 16 );
+    /* (an empty file is no one's DLL: what the console kept of a copy it never finished writing, v01.32) */
+    return n == 0 || (n >= 80 && !memcmp( head + 64, "Wine builtin DLL", 16 ));
 }
 
-static int copy_system32_from_lib( void )
+/* missing, or empty (v01.32) */
+static int missing_or_empty( const char *path )
+{
+    struct stat st;
+
+    return stat( path, &st ) || (S_ISREG( st.st_mode ) && st.st_size == 0);
+}
+
+/* repair (v01.32, the C: drive mended): a DLL already copied for this version is looked at again, and copied
+ * once more when it is missing or empty */
+static int copy_system32_from_lib( int repair )
 {
     char line[256], *done = read_whole( SYSTEM32_DONE );
-    int ok = 1;
+    int ok = 1, told = 0;
     unsigned int copied = 0, kept = 0;
     FILE *list = fopen( WINE_APP_DIR "/system32-from-lib.txt", "r" ), *out;
 
@@ -501,19 +512,23 @@ static int copy_system32_from_lib( void )
         line[strcspn( line, "\r\n" )] = 0;
         if (!line[0]) continue;
         snprintf( key, sizeof(key), "\n%s\n", line );
-        if (done && strstr( done, key )) { if (out) fprintf( out, "%s\n", line ); continue; }
         if (!strncmp( line, "syswow64/", 9 )) p = line + 9, lib = "i386-windows", folder = "syswow64";
         else if (!strncmp( line, "system32/", 9 )) p = line + 9;
         snprintf( name, sizeof(name), "%.*s", (int)strcspn( p, " " ), p );
         snprintf( src, sizeof(src), WINE_APP_DIR "/lib/wine/%s/%s", lib, name );
         snprintf( dst, sizeof(dst), PREFIX_DIR "/drive_c/windows/%s/%s", folder, name );
+        if (done && strstr( done, key ) && !(repair && missing_or_empty( dst )))
+        {
+            if (out) fprintf( out, "%s\n", line );
+            continue;
+        }
         if (!wine_builtin_or_missing( dst ))
         {
             kept++;
             if (out) fprintf( out, "%s\n", line );
             continue;
         }
-        if (!copied) ps4_shell_status( "updating Windows' DLLs from this version (once, up to a minute)" );
+        if (!told++) ps4_shell_status( "updating Windows' DLLs from this version (once, up to a minute)" );
         if (!copy_file( src, dst, 0644 ))
         {
             logf_( "wineps4: could not copy %s: %s\n", src, strerror( errno ));
@@ -555,6 +570,154 @@ static int prefix_current( void )
     return !strcmp( line, PREFIX_VERSION );
 }
 
+/* The C: drive mended at start (v01.32). A console whose prefix kept its mark but lost Windows' own files (deleted
+ * over FTP, or never written out when the console was switched off during a freeze) started a Windows where
+ * nothing ran: "wine: failed to open C:\windows\system32\wineboot.exe", exit code 0xc0000135, explorer.exe the
+ * same, and the mark kept the prefix from being copied again (a v00.96 user's console). The files every start
+ * needs are looked for as Wine finds them, through dosdevices/c:; when one is missing or empty, every file of the
+ * package's prefix and every Wine DLL that is missing or empty is put back (nothing that is there is replaced: the
+ * user's changes stay), and a missing or broken c: or z: link in dosdevices is made again (ntdll makes them only
+ * with a new dosdevices folder). Settings > Diagnostics > C: drive check (WINEPS4_PREFIX_REPAIR=0: off). */
+static const char *const prefix_key_files[] = {
+    "windows/system32/ntdll.dll", "windows/system32/kernel32.dll", "windows/system32/kernelbase.dll",
+    "windows/system32/user32.dll", "windows/system32/win32u.dll", "windows/system32/wow64.dll",
+    "windows/system32/start.exe", "windows/system32/wineboot.exe", "windows/system32/explorer.exe",
+    "windows/system32/services.exe", "windows/system32/rpcss.exe", "windows/system32/winedevice.exe",
+    "windows/syswow64/ntdll.dll", "windows/syswow64/kernel32.dll", "windows/syswow64/kernelbase.dll",
+};
+
+/* what of the C: drive is missing (written to what), or 0 when it is whole */
+static int prefix_broken( char *what, size_t size )
+{
+    const char *root = PREFIX_DIR "/dosdevices/c:";
+    char path[512];
+    struct stat st;
+    size_t i;
+
+    if (lstat( PREFIX_DIR "/dosdevices", &st ))
+        root = PREFIX_DIR "/drive_c";  /* (no folder yet: ntdll makes it with both links) */
+    else if (stat( root, &st ) || !S_ISDIR( st.st_mode ))
+    {
+        snprintf( what, size, "dosdevices/c:, the link to the C: drive" );
+        return 1;
+    }
+    for (i = 0; i < sizeof(prefix_key_files) / sizeof(prefix_key_files[0]); i++)
+    {
+        snprintf( path, sizeof(path), "%s/%s", root, prefix_key_files[i] );
+        if (missing_or_empty( path ))
+        {
+            snprintf( what, size, "C:/%s", prefix_key_files[i] );
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/* the package's files that the C: drive is missing (or has empty), copied; what is there stays */
+static int copy_tree_missing( const char *from, const char *to )
+{
+    DIR *dir;
+    struct dirent *entry;
+    int ok = 1;
+
+    mkdir( to, 0777 );
+    if (!(dir = opendir( from ))) return 0;
+    while ((entry = readdir( dir )))
+    {
+        char src[1024], dst[1024];
+        struct stat st, there;
+
+        if (!strcmp( entry->d_name, "." ) || !strcmp( entry->d_name, ".." )) continue;
+        snprintf( src, sizeof(src), "%s/%s", from, entry->d_name );
+        snprintf( dst, sizeof(dst), "%s/%s", to, entry->d_name );
+        if (stat( src, &st )) continue;
+        if (S_ISDIR( st.st_mode ))
+        {
+            /* (into a folder only: a link the user made in its place is left, not followed) */
+            if (!lstat( dst, &there ) && !S_ISDIR( there.st_mode )) continue;
+            ok &= copy_tree_missing( src, dst );
+        }
+        else if (lstat( dst, &there ) || (S_ISREG( there.st_mode ) && there.st_size == 0 && st.st_size))
+        {
+            if (!copy_file( src, dst, st.st_mode ))
+            {
+                logf_( "wineps4: could not copy %s: %s\n", src, strerror( errno ));
+                ok = 0;
+            }
+        }
+    }
+    closedir( dir );
+    return ok;
+}
+
+/* dosdevices' c: and z: made again when missing (c: also when it leads nowhere); a folder that exists is never
+ * gone into here, and unlink only ever removes the link itself */
+static int mend_drive_links( void )
+{
+    static const struct { const char *link, *target; } links[] = {
+        { PREFIX_DIR "/dosdevices/c:", "../drive_c" },
+        { PREFIX_DIR "/dosdevices/z:", "/" },
+    };
+    struct stat st;
+    size_t i;
+    int made = 0;
+
+    if (lstat( PREFIX_DIR "/dosdevices", &st ) || !S_ISDIR( st.st_mode )) return 0;
+    for (i = 0; i < sizeof(links) / sizeof(links[0]); i++)
+    {
+        const int there = !lstat( links[i].link, &st );
+
+        if (there && (i || S_ISDIR( st.st_mode ) || !stat( links[i].link, &st ))) continue;  /* (z: as the user left it) */
+        if (there && unlink( links[i].link ))
+        {
+            logf_( "wineps4: the C: drive: could not remove the broken link %s: %s\n", links[i].link, strerror( errno ));
+            continue;
+        }
+        if (symlink( links[i].target, links[i].link ))
+            logf_( "wineps4: the C: drive: could not make %s: %s\n", links[i].link, strerror( errno ));
+        else
+        {
+            logf_( "wineps4: the C: drive: made %s again (-> %s)\n", links[i].link, links[i].target );
+            made++;
+        }
+    }
+    return made;
+}
+
+static void mend_prefix( const char *what )
+{
+    const unsigned int files = copied_files;
+    const unsigned long long bytes = copied_bytes;
+    const time_t start = time( NULL );
+    char still[320], notice[400];
+    int ok, links;
+
+    logf_( "wineps4: the C: drive is missing %s: putting back what is missing from the package (Settings > "
+           "Diagnostics > C: drive check)\n", what );
+    ps4_shell_status( "mending the C: drive: Windows' files were missing (up to a minute)" );
+    ok = copy_tree_missing( WINE_APP_DIR "/prefix/drive_c", PREFIX_DIR "/drive_c" );
+    ok &= copy_system32_from_lib( 1 );
+    links = mend_drive_links();
+    logf_( "wineps4: the C: drive: %u files put back, %llu MiB, in %ld s%s\n", copied_files - files,
+           (copied_bytes - bytes) >> 20, (long)(time( NULL ) - start), ok ? "" : ", with errors (above)" );
+    if (prefix_broken( still, sizeof(still) ))
+    {
+        logf_( "wineps4: the C: drive is still missing %s: is /data full? Settings > System > Remove WinePS4's "
+               "files makes it again\n", still );
+        ps4_shell_notice( "The C: drive is missing Windows' files and could not be mended (is /data full?): "
+                          "Settings > System > Remove WinePS4's files makes it again" );
+    }
+    else
+    {
+        if (copied_files == files)
+            snprintf( notice, sizeof(notice), "The C: drive's link was missing: made again" );
+        else
+            snprintf( notice, sizeof(notice), "The C: drive was missing Windows' files: %u put back from WinePS4's "
+                      "package%s", copied_files - files, links ? ", and its link made again" : "" );
+        ps4_shell_notice( notice );
+    }
+}
+
 /* The prefix made by the PC's Wine build, without dosdevices/ (symbolic links cannot be packaged;
  * ntdll creates c: and z: when the folder is missing). system.reg is copied last, then the mark. */
 static void setup_prefix( void )
@@ -564,14 +727,18 @@ static void setup_prefix( void )
 
     if (prefix_current())
     {
-        copy_system32_from_lib();  /* (those of Wine's DLLs this version changed) */
+        const char *check = getenv( "WINEPS4_PREFIX_REPAIR" );
+        char what[320];
+
+        if ((!check || strcmp( check, "0" )) && prefix_broken( what, sizeof(what) )) mend_prefix( what );
+        else copy_system32_from_lib( 0 );  /* (those of Wine's DLLs this version changed) */
         return;
     }
     logf_( "wineps4: copying the prefix (" PREFIX_VERSION ") from " WINE_APP_DIR "/prefix\n" );
     ps4_shell_status( "copying its files (first start of a version that has new ones, about a minute)" );
     start = time( NULL );
     mkdir( PREFIX_DIR, 0777 );
-    if (!copy_tree( WINE_APP_DIR "/prefix/drive_c", PREFIX_DIR "/drive_c" ) || !copy_system32_from_lib() ||
+    if (!copy_tree( WINE_APP_DIR "/prefix/drive_c", PREFIX_DIR "/drive_c" ) || !copy_system32_from_lib( 0 ) ||
         !copy_file( WINE_APP_DIR "/prefix/user.reg", PREFIX_DIR "/user.reg", 0644 ) ||
         !copy_file( WINE_APP_DIR "/prefix/userdef.reg", PREFIX_DIR "/userdef.reg", 0644 ) ||
         !copy_file( WINE_APP_DIR "/prefix/.update-timestamp", PREFIX_DIR "/.update-timestamp", 0644 ) ||

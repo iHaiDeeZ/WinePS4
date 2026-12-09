@@ -1996,3 +1996,29 @@ go). D-pad or left stick moves, Cross picks; the touch pad or a mouse points and
 - Settings > System > Quick menu: Change (hold the new buttons together 2 s; one button alone cancels; combos
   that clash with L1+L2+R1+R2 or OPTIONS+touch pad, as part or superset, are refused), Default, Off.
   desktop.ini quick_menu=0x<bits>|off. Also has v01.29 and v01.30, not yet tested.
+
+## v01.32: the C: drive mended at start (2026-12-09, untested on the console)
+
+A user's log (v00.96, a console named PS4-470): `wine: failed to open "C:\windows\system32\wineboot.exe"`, exit
+code 0xc0000135 (STATUS_DLL_NOT_FOUND), explorer.exe the same 0.2 s later, then "Windows is ready" on a desktop where
+nothing could run. ntdll's load_main_exe returns that when the path can't be found through dosdevices\c: and no
+builtin is found either: the prefix had lost Windows' own files (or its c: link), while its version mark
+(.wineps4-prefix) still said it was whole, so it was never copied again. Likely deleted over FTP, or never
+written out when the console was switched off during a freeze (as v00.86's empty system.reg). The same log's
+hang.log: the desktop waited 6 s in ps4_local_spawn (IpmWEf0, the PS4 starting a program he had clicked).
+- port/ps4_main.c prefix_broken: at every start with a current mark, 15 files every start needs (system32's
+  ntdll, kernel32, kernelbase, user32, win32u, wow64, start, wineboot, explorer, services, rpcss, winedevice;
+  syswow64's ntdll, kernel32, kernelbase) are looked for through dosdevices/c: as Wine finds them (drive_c
+  when there is no dosdevices yet: ntdll makes it with both links); missing or empty = broken.
+- mend_prefix: every file of the package's prefix that is missing or empty is copied (copy_tree_missing: what is
+  there stays, the user's changes too; a link where the package has a folder is left, not followed), every Wine
+  DLL of system32-from-lib.txt that is missing or empty is copied even when .wineps4-system32 lists it
+  (copy_system32_from_lib(repair)), and dosdevices' c: (missing or leading nowhere) and z: (missing) are made
+  again (unlink only on the link itself). Then checked again: a toast says how many files were put back, or that
+  it could not be mended (is /data full? Settings > System > Remove WinePS4's files). wine.log: "the C: drive is
+  missing ...", "the C: drive: N files put back".
+- wine_builtin_or_missing: an empty file counts as missing (it was "the user's own" and kept).
+- The "updating Windows' DLLs" status is set once, not again after each failed copy.
+- Settings > Diagnostics > "C: drive check" (WINEPS4_PREFIX_REPAIR=0: off). Tested on the PC with the functions
+  built for Linux against a fake package (9 cases: two exes deleted, c: removed, drive_c gone with z:, empty DLL and
+  win.ini, switch off, syswow64 gone, system32 a file, a second start quiet).
