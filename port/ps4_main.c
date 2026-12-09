@@ -2117,18 +2117,29 @@ static void program_env( const char *image )
             logf_( "wineps4: %s: OpenGL extensions up to 2001 (an old game's fixed buffer)\n", name );
             break;
         }
+    /* (v01.34) GTA IV's video memory read 512 MB. Its check (GTAIV.exe 1.2: 0xDAF4F0/0xDAF7B0, after AMD's ADL,
+     * missing here) asks DXGI: over 200 MB dedicated video memory, it takes the adapter's DedicatedSystemMemory,
+     * which Wine's dxgi always gives as 0 (dlls/dxgi/adapter.c, "FIXME"), and anything under 200 MB becomes
+     * 512 MB. Told 128 MB (wined3d's VideoMemorySize, as DXVK's own GTA IV rule dxgi.maxDeviceMemory = 128), it
+     * takes SharedSystemMemory: half the memory Wine gives (wined3d's OpenGL adapter), about 2.6 GB. Only what
+     * Wine's DXGI says in its process: its Direct3D 9 stays DXVK's. A game's -availablevidmem (commandline.txt)
+     * goes over both. Settings > Diagnostics > GTA IV video memory off (WINEPS4_GTA4_VRAM=0): as before. */
+    if ((!strcasecmp( name, "GTAIV.exe" ) || !strcasecmp( name, "EFLC.exe" )) &&
+        !(getenv( "WINEPS4_GTA4_VRAM" ) && !strcmp( getenv( "WINEPS4_GTA4_VRAM" ), "0" )))
+    {
+        const char *now = getenv( "WINE_D3D_CONFIG" );
+        char value[512];
+
+        if (!now || !strstr( now, "VideoMemorySize=" ))
+        {
+            snprintf( value, sizeof(value), "%s%sVideoMemorySize=128", now && *now ? now : "", now && *now ? "," : "" );
+            setenv( "WINE_D3D_CONFIG", value, 1 );
+            logf_( "wineps4: %s: DXGI's video memory 128 MB, so the game reads the shared memory (WINE_D3D_CONFIG=%s)\n",
+                   name, value );
+        }
+    }
 }
 
-/* (v01.23) A program's own settings, from the Library's game settings page: /data/WinePS4/profiles/
- * <its file name, lower case>.ini, e.g. gtaiv.exe.ini. Applied as its process starts, before Wine and
- * the hang watch read their switches; the programs it starts inherit them (their environment):
- *   [env]   KEY=VALUE lines put in the environment over the desktop's (KEY= with nothing: removed);
- *           the game page writes WINEPS4_WINVER (ntdll's Windows version), WINEPS4_CPU_COUNT, DXVK_HUD,
- *           WINEPS4_DXVK and Settings > Diagnostics' per-program switches here
- *   [dxvk]  dxvk.conf lines (d3d9.maxFrameRate = 30), given to DXVK as DXVK_CONFIG ("; " between them)
- *   [dlls]  (v01.33) DLL overrides, name=mode (dinput8=n,b), put in WINEDLLOVERRIDES last (add_dll_overrides)
- * Lines starting with '#' or ';' are comments. Settings > Apps > Per-game settings off (WINEPS4_PROFILES=0):
- * none is read. */
 /* a DLL's name as overrides compare it: its length without a ".dll" ending (case is ignored by the callers) */
 static size_t dll_name_len( const char *name, size_t len )
 {
@@ -2190,6 +2201,16 @@ static void add_dll_overrides( const char *dlls, const char *program )
     logf_( "wineps4: process %d: %s: DLL overrides %s (WINEDLLOVERRIDES=%s)\n", (int)getpid(), program, dlls, value );
 }
 
+/* (v01.23) A program's own settings, from the Library's game settings page: /data/WinePS4/profiles/
+ * <its file name, lower case>.ini, e.g. gtaiv.exe.ini. Applied as its process starts, before Wine and
+ * the hang watch read their switches; the programs it starts inherit them (their environment):
+ *   [env]   KEY=VALUE lines put in the environment over the desktop's (KEY= with nothing: removed);
+ *           the game page writes WINEPS4_WINVER (ntdll's Windows version), WINEPS4_CPU_COUNT, DXVK_HUD,
+ *           WINEPS4_DXVK and Settings > Diagnostics' per-program switches here
+ *   [dxvk]  dxvk.conf lines (d3d9.maxFrameRate = 30), given to DXVK as DXVK_CONFIG ("; " between them)
+ *   [dlls]  (v01.33) DLL overrides, name=mode (dinput8=n,b), put in WINEDLLOVERRIDES last (add_dll_overrides)
+ * Lines starting with '#' or ';' are comments. Settings > Apps > Per-game settings off (WINEPS4_PROFILES=0):
+ * none is read. */
 /* the game's [dlls], kept for after gpu_environment (whose Direct3D entries they go over) */
 static char profile_dlls[2048], profile_program[256];
 

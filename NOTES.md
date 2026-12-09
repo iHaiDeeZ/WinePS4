@@ -2044,3 +2044,22 @@ User: "if you could add more configurations like wine configuration to add dlls"
   (WINEDLLOVERRIDES=...)". Settings > Apps > Per-game settings off: none is read.
 - Tested on the PC: the merge (6 cases: the desktop's winemenubuilder.exe=d kept, d3d9 taken out of the DXVK-off
   entry, D3D9.DLL vs d3d9, empty before) and the profile's [dlls] saved, read and deleted when empty.
+
+## v01.34: GTA IV's video memory (2026-12-09, untested on the console)
+
+User: "why VRAM is only 512MB in GTA IV ?", then "still I see 512MB" (v01.33; no commandline.txt next to GTAIV.exe).
+GTAIV.exe 1.2 (image base 0xD90000), read from the console's copy:
+- 0xDB0540 returns the video memory: a -availablevidmem argument (MB, shifted left 20) wins; otherwise
+  0xDAF4F0's answer, and anything under 200 MB (0xC800000, 64-bit signed compare) becomes 512 MB (0x20000000).
+- 0xDAF4F0: AMD's ADL first (0xDB05D0; no atiadlxx.dll in Wine), then DXGI (0xDAF7B0): the adapter whose output
+  matches the Direct3D 9 monitor, GetDesc. All three fields are zero-extended to 64 bits. Dedicated video memory
+  over 200 MB: the game takes DedicatedSystemMemory, which Wine's dxgi always gives as 0 (dlls/dxgi/adapter.c:186,
+  "FIXME") -> 512 MB. 200 MB or less: SharedSystemMemory.
+- Fix: WINE_D3D_CONFIG=VideoMemorySize=128 in GTAIV.exe's and EFLC.exe's processes (program_env; appended to a
+  WINE_D3D_CONFIG the game page set, left alone when that names VideoMemorySize). Wine's dxgi runs on wined3d's
+  OpenGL adapter, whose shared memory is half of GlobalMemoryStatusEx's total (directx.c:900, capped at 4 GiB - 1
+  for 32-bit, directx.c:1810): about 2.6 GB. As DXVK's own GTA IV rule (dxgi.maxDeviceMemory = 128), which never
+  applied here (GTAIV.exe uses Wine's dxgi for 1911.dll's Direct3D 12). Drawing stays DXVK's d3d9.
+- Settings > Diagnostics > GTA IV video memory (WINEPS4_GTA4_VRAM=0: off). wine.log: "GTAIV.exe: DXGI's video
+  memory 128 MB...". Risk: a 32-bit game; much higher view/detail distance may run out of address space.
+- Today without a build: commandline.txt next to GTAIV.exe with -availablevidmem 2048.
