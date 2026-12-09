@@ -1952,3 +1952,24 @@ dry 17 times in 4 minutes (was ~1 a second), and the driver's late lines said "t
 - FAudio_PlatformThreadPriority was a FIXME on Windows: FACT's API thread asks for HIGH "to match the audio
   thread" (it holds the engine's and voices' locks every 10 ms); now time critical, as the mixer since v01.27.
 - To check: no "ran dry" lines for Bully, and the late lines (if any) far under 59 ms.
+
+## v01.29: XACT streaming banks read where they start (2026-12-09, untested on the console)
+
+v01.28's test (logs/v01.28): Bully ran about 30 fps and its sound never ran dry at the PS4's port (0 lines in
+110 s, was 17 in 4 minutes), yet the sound still "sucked". So the samples themselves were wrong.
+- Why: Bully's PLAYLIST/*.bin files (Music 549 MB, Speech 1.38 GB, Ambs 174 MB, Cuts 166 MB) are a "Hash"
+  table (count, then hash/offset/size per entry: 263 in Music.bin, 40400 in Speech.bin) followed by one XACT
+  streaming wave bank per track or line, 2048-aligned (Music.bin's first: WBND v44 "1-06_HoboNIS", 1 entry,
+  ADPCM stereo 22049 Hz, wave data at +2048). The game calls CreateStreamingWaveBank with the file and the
+  bank's offset. FACT_INTERNAL_ParseWaveBank read the header at offset + x, but its entries' PlayRegion offsets
+  count from the bank's start and the wave reads (OnBufferEnd, and v01.28's reader) used them as file offsets:
+  every track read from the file's first megabyte (the log's reads: Music.bin at 73728-737280, Speech.bin at
+  0-36864, Ambs.bin at 18432-350208). Other tracks' data and the hash table played as ADPCM: noise. This is
+  Wine bug 49696 ("Bully: Scholarship Edition has broken sound", open since 5.14; winetricks xact cures it).
+- Fix (libs/faudio, Wine tree): FACTWaveBank keeps ioOffset (the streaming bank's offset in its file; 0 for
+  in-memory banks, whose memory stream starts at the bank); both reads of a streamed wave add it. Settings >
+  Diagnostics > "Sound: XACT banks read where they start" (WINEPS4_XACT_BANK_OFFSET=0: as before; also on a
+  game's page). With the Audio log on, the first 6 such banks are logged ("streaming wave bank ... starts at N in
+  its file"); FAudio_PlatformLogLine writes through __wine_dbg_output (OutputDebugString lines need WINEDEBUG).
+- To check: those lines for Bully's banks at large offsets, and the file-read lines for Music.bin/Speech.bin
+  at offsets spread over the files, not their first megabyte.

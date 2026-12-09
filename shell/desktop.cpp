@@ -1278,6 +1278,7 @@ const Toggle TOGGLES[] = {
     {"Launchers' windows wait during games","A launcher's web window (Steam's, Epic's) that starts again while a game runs waits until the game ends, before it loads anything: it no longer reloads Steam's whole window every 30 s under a game (the memory guard ended it, Steam started it again; the game stuttered each time); Steam's window comes back when the game ends; off: it starts at once, as before v01.27", "WINEPS4_WEB_HELPER_WAIT", "", "0"},
     {"Sound: 80 ms ahead","Every program's sound stream holds at least 80 ms, so a sound thread late by a few milliseconds isn't heard (XAudio2 and XACT games asked for 30 ms: Bully's sound broke up about once a second); off: the buffer each program asks for, as before v01.27; applies to programs started after", "WINEPS4_AUDIO_BUFFER_MS", "", "0"},
     {"Sound: XACT streams read ahead","An XACT game's streamed music and voices (Bully's) have their next second read from the disk ahead by a thread of its own; before, the sound mixer read it itself when it was due and all of the game's sound stopped while the disk was slow (50-70 ms each time); off: as before v01.28; applies to programs started after", "WINEPS4_XACT_READ_AHEAD", "", "0"},
+    {"Sound: XACT banks read where they start","An XACT game's streamed sound banks that sit inside a bigger file (Bully keeps its music, speech and ambience that way) have their sound read from where each bank starts; before, it was read from the file's start and other data played as noise (a bug in Wine's XACT); off: as before v01.29; applies to programs started after", "WINEPS4_XACT_BANK_OFFSET", "", "0"},
 };
 
 // Settings > Diagnostics > Keyboard log: where the USB keyboard's presses went, a line a second
@@ -3861,7 +3862,8 @@ const char *const PAGE_TOGGLES[] = {"WINEPS4_HANG_DUMP", "WINEDEBUG", "WINEPS4_V
                                     "WINEPS4_CRASH_TRACE", "WINEPS4_THREADS_RR", "WINEPS4_GPU_WAIT", "WINEPS4_FRAMES_SHM",
                                     "WINEPS4_FRAMES_DIRECT", "WINEPS4_FRAMES_ASYNC", "WINEPS4_FAST_SYNC_32", "WINEPS4_FAST_QPC",
                                     "WINEPS4_FAST_YIELD", "WINEPS4_VK_BATCH", "WINEPS4_VK_BATCH_LOG", "WINEPS4_CALL_PROBE",
-                                    "WINEPS4_MEDIA", "WINEPS4_MEDIA_LOG", "WINEPS4_AUDIO_BUFFER_MS", "WINEPS4_XACT_READ_AHEAD","WINE_HEAP_DELAY_FREE", "WINE_HEAP_ZERO_MEMORY",
+                                    "WINEPS4_MEDIA", "WINEPS4_MEDIA_LOG", "WINEPS4_AUDIO_BUFFER_MS", "WINEPS4_XACT_READ_AHEAD", "WINEPS4_XACT_BANK_OFFSET",
+                                    "WINE_HEAP_DELAY_FREE", "WINE_HEAP_ZERO_MEMORY",
                                     "WINE_HEAP_TOP_DOWN"};
 // (Wine debug messages off for one game: the desktop's own WINEDEBUG, port/ps4_main.c, not none at all)
 const char *const QUIET_WINEDEBUG = "fixme-manipulation,fixme-dwmapi,fixme-appbar,fixme-media,fixme-bcrypt";
