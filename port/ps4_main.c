@@ -2121,9 +2121,13 @@ static void program_env( const char *image )
      * missing here) asks DXGI: over 200 MB dedicated video memory, it takes the adapter's DedicatedSystemMemory,
      * which Wine's dxgi always gives as 0 (dlls/dxgi/adapter.c, "FIXME"), and anything under 200 MB becomes
      * 512 MB. Told 128 MB (wined3d's VideoMemorySize, as DXVK's own GTA IV rule dxgi.maxDeviceMemory = 128), it
-     * takes SharedSystemMemory: half the memory Wine gives (wined3d's OpenGL adapter), about 2.6 GB. Only what
-     * Wine's DXGI says in its process: its Direct3D 9 stays DXVK's. A game's -availablevidmem (commandline.txt)
-     * goes over both. Settings > Diagnostics > GTA IV video memory off (WINEPS4_GTA4_VRAM=0): as before. */
+     * takes SharedSystemMemory: half the memory Windows' programs are told the machine has (wined3d's OpenGL
+     * adapter). That was sysconf's 636 MiB (v01.34 showed 318 MB): GTA IV's process is told 4096 MiB
+     * (WINEPS4_PHYS_MB, ntdll's virtual_get_system_info; v01.35), so 2048 MB, the PS4 GPU's own heap (RADV's
+     * device-local 2048 MiB), not more for a 32-bit game. Only what Wine's DXGI and GlobalMemoryStatusEx say in
+     * its process: its Direct3D 9 stays DXVK's. A game's -availablevidmem (commandline.txt) goes over both; the
+     * game page's environment can set either. Settings > Diagnostics > GTA IV video memory off
+     * (WINEPS4_GTA4_VRAM=0): as before, 512 MB. */
     if ((!strcasecmp( name, "GTAIV.exe" ) || !strcasecmp( name, "EFLC.exe" )) &&
         !(getenv( "WINEPS4_GTA4_VRAM" ) && !strcmp( getenv( "WINEPS4_GTA4_VRAM" ), "0" )))
     {
@@ -2134,9 +2138,11 @@ static void program_env( const char *image )
         {
             snprintf( value, sizeof(value), "%s%sVideoMemorySize=128", now && *now ? now : "", now && *now ? "," : "" );
             setenv( "WINE_D3D_CONFIG", value, 1 );
-            logf_( "wineps4: %s: DXGI's video memory 128 MB, so the game reads the shared memory (WINE_D3D_CONFIG=%s)\n",
-                   name, value );
         }
+        if (!getenv( "WINEPS4_PHYS_MB" )) setenv( "WINEPS4_PHYS_MB", "4096", 1 );
+        logf_( "wineps4: %s: DXGI's video memory 128 MB, so the game reads the shared memory, half of the %s MiB it "
+               "is told the machine has (WINE_D3D_CONFIG=%s)\n", name, getenv( "WINEPS4_PHYS_MB" ),
+               getenv( "WINE_D3D_CONFIG" ) );
     }
 }
 

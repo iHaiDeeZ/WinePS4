@@ -2063,3 +2063,19 @@ GTAIV.exe 1.2 (image base 0xD90000), read from the console's copy:
 - Settings > Diagnostics > GTA IV video memory (WINEPS4_GTA4_VRAM=0: off). wine.log: "GTAIV.exe: DXGI's video
   memory 128 MB...". Risk: a 32-bit game; much higher view/detail distance may run out of address space.
 - Today without a build: commandline.txt next to GTAIV.exe with -availablevidmem 2048.
+
+## v01.35: GTA IV's video memory, 2048 MB (2026-12-09, untested on the console)
+
+User on v01.34: "Now MAX is 318". The 128 MB route worked (wine.log: "GTAIV.exe: DXGI's video memory 128 MB"),
+but the shared memory GTA IV then reads is half of GlobalMemoryStatusEx's ullTotalPhys, and that is 636 MiB on
+the PS4: ntdll's virtual_get_system_info takes sysconf(_SC_PHYS_PAGES) (no sysinfo in the PS4 config), which the
+PS4's libc answers with 636 MiB. The Wine test has printed "memory: 636 MiB total" all along (logs/), while
+ullAvailPhys is the app's direct memory (get_performance_info's PS4 branch, up to ~3 GiB): every Windows
+program sees less RAM than free.
+- Wine (ntdll/unix/virtual.c, PS4 only): WINEPS4_PHYS_MB, when set (1-65536), is the total a process is told.
+- The launcher sets WINEPS4_PHYS_MB=4096 for GTAIV.exe/EFLC.exe (with the GTA IV video memory switch on, unless
+  the game page set it): video memory 2048 MB = RADV's device-local heap; less address space risk for a 32-bit
+  game than the app's whole direct memory would give. wine.log: "... half of the 4096 MiB it is told the
+  machine has".
+- Left for all other programs: 636 MiB (Steam's web helper sizes its caches and V8 heap by it; changing it for
+  everyone needs its own test).

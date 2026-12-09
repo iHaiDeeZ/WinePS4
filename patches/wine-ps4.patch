@@ -1,7 +1,7 @@
 From b317c792bf7d22f3c20fada9876a07c027672815 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sat, 31 Oct 2026 17:24:27 +0300
-Subject: [PATCH 01/81] WinePS4: first PS4 edits (signal context, GS, 16 KiB
+Subject: [PATCH 01/82] WinePS4: first PS4 edits (signal context, GS, 16 KiB
  pages, paths, in-process wineserver)
 
 ---
@@ -242,7 +242,7 @@ index 432a591..122208b 100644
 From 6ba7e01f45ee9ec4e8997385c566144ab1550e53 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sat, 31 Oct 2026 17:35:43 +0300
-Subject: [PATCH 02/81] WinePS4: wineserver main fixes
+Subject: [PATCH 02/82] WinePS4: wineserver main fixes
 
 ---
  server/main.c | 7 +++----
@@ -286,7 +286,7 @@ index 33b127b..4b4c083 100644
 From 9f77cbb583f218c0e08a86119fe26e074386bcd0 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sat, 31 Oct 2026 20:29:13 +0300
-Subject: [PATCH 03/81] ntdll: set up the prefix (dosdevices) before starting
+Subject: [PATCH 03/82] ntdll: set up the prefix (dosdevices) before starting
  the in-process server
 
 ---
@@ -314,7 +314,7 @@ index 3507172..e9660ef 100644
 From dab06a9774f2a58d35ca99ab826feaeaa02c0141 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sat, 31 Oct 2026 21:00:06 +0300
-Subject: [PATCH 04/81] server: send the first thread its request pipe in the
+Subject: [PATCH 04/82] server: send the first thread its request pipe in the
  in-process start
 
 ---
@@ -355,7 +355,7 @@ index 4b4c083..da7531c 100644
 From d72d17ca4a8575b39569846b4aec9335a6bbb195 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sat, 31 Oct 2026 21:33:31 +0300
-Subject: [PATCH 05/81] ntdll: take the host address space limit from the PS4
+Subject: [PATCH 05/82] ntdll: take the host address space limit from the PS4
  memory layer
 
 ---
@@ -383,7 +383,7 @@ index 296db73..c5621ae 100644
 From cee3501f63b42ab1574817e9cd1bf7f0975b38fd Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sat, 31 Oct 2026 22:06:18 +0300
-Subject: [PATCH 06/81] ntdll, server: keep the syscall dispatcher pointer at
+Subject: [PATCH 06/82] ntdll, server: keep the syscall dispatcher pointer at
  7ffe1000 with 16 KiB host pages (one host page for the USD)
 
 ---
@@ -466,7 +466,7 @@ index 905d528..0f787a1 100644
 From 6b25b0966fbee097654e862ad4b51998b6313e52 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sat, 31 Oct 2026 23:43:18 +0300
-Subject: [PATCH 07/81] WinePS4: 32-bit programs (WoW64): cs 0x33, fs 0x13 with
+Subject: [PATCH 07/82] WinePS4: 32-bit programs (WoW64): cs 0x33, fs 0x13 with
  its base switched by sysarch at the Unix side boundaries; wow64cpu skips
  reloading an unchanged fs
 
@@ -677,7 +677,7 @@ index 4a49989..f4fb64c 100644
 From 92ac010d735ddb5e01e2f400909ffcbc95c8feee Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sun, 1 Nov 2026 01:05:56 +0300
-Subject: [PATCH 08/81] WinePS4: signal handlers installed with the kernel
+Subject: [PATCH 08/82] WinePS4: signal handlers installed with the kernel
  sigaction (libthr wrapper needs the C library FS, which 32-bit code does not
  have)
 
@@ -721,7 +721,7 @@ index dd223f7..d9600d2 100644
 From 937f9d44650ce53f4a239bbefe13be64e8b111bd Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sun, 1 Nov 2026 01:19:07 +0300
-Subject: [PATCH 09/81] WinePS4: signals of threads that are not Wine's go to
+Subject: [PATCH 09/82] WinePS4: signals of threads that are not Wine's go to
  the handler before Wine's
 
 ---
@@ -859,7 +859,7 @@ index d9600d2..515989c 100644
 From 389a695ad345828b757c71dcc95e87743c4a6220 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sun, 1 Nov 2026 01:29:00 +0300
-Subject: [PATCH 10/81] WinePS4: wineserver does not kill the app when a
+Subject: [PATCH 10/82] WinePS4: wineserver does not kill the app when a
  program ends
 
 ---
@@ -893,7 +893,7 @@ index a06aa83..81e8555 100644
 From ce49d9cec3f007b70014ba6aace28d86b7b759d6 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sun, 1 Nov 2026 02:21:33 +0300
-Subject: [PATCH 11/81] WinePS4: a process per program: wineserver listens
+Subject: [PATCH 11/82] WinePS4: a process per program: wineserver listens
  (absolute socket path), ntdll connects, new processes exec /app0/wineps4.bin,
  thr_kill2 across processes
 
@@ -1048,7 +1048,7 @@ index 122208b..44fcfa7 100644
 From cc36d27af8fac614b7694b55514cd924bbb9c85f Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sun, 1 Nov 2026 02:51:49 +0300
-Subject: [PATCH 12/81] WinePS4: the app wineserver never closes its socket
+Subject: [PATCH 12/82] WinePS4: the app wineserver never closes its socket
  (callers logged); no wineboot at program start
 
 ---
@@ -1094,7 +1094,7 @@ index 44fcfa7..e66524f 100644
 From ab6595366b6b5e769f1ddfc384a7099aeed7a920 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sun, 1 Nov 2026 03:11:50 +0300
-Subject: [PATCH 13/81] programs fill the shared data page themselves (wineboot
+Subject: [PATCH 13/82] programs fill the shared data page themselves (wineboot
  is skipped)
 
 ---
@@ -1124,7 +1124,7 @@ index f40d41f..41f5884 100644
 From fa99cccba1eac300502baaacc0295c83f602ccf0 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sun, 1 Nov 2026 04:24:13 +0300
-Subject: [PATCH 14/81] wineps4.drv display driver + the desktop input pipe in
+Subject: [PATCH 14/82] wineps4.drv display driver + the desktop input pipe in
  the server
 
 ---
@@ -2056,7 +2056,7 @@ index 3e8ab2e..3048ccf 100644
 From 8a04f9b29defb184009c35ad8941d9f8e7ee14ee Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sun, 1 Nov 2026 04:34:30 +0300
-Subject: [PATCH 15/81] wineps4.drv: work area above the 60 px taskbar
+Subject: [PATCH 15/82] wineps4.drv: work area above the 60 px taskbar
 
 ---
  dlls/wineps4.drv/display.c | 2 +-
@@ -2082,7 +2082,7 @@ index 93fdcfb..e947d31 100755
 From f1d5ebcde39de6774feed1710a20754b84fdc562 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sun, 1 Nov 2026 05:12:22 +0300
-Subject: [PATCH 16/81] programs start programs with one fork (an orphan cannot
+Subject: [PATCH 16/82] programs start programs with one fork (an orphan cannot
  exec on the PS4); exec failures logged
 
 ---
@@ -2152,7 +2152,7 @@ index 4c2e7eb..67836bb 100644
 From 9014dcfefa6509929924077986efad9fb583458b Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sun, 1 Nov 2026 05:37:29 +0300
-Subject: [PATCH 17/81] spawn steps and failed children logged
+Subject: [PATCH 17/82] spawn steps and failed children logged
 
 ---
  dlls/ntdll/unix/process.c | 26 ++++++++++++++++++++++++++
@@ -2230,7 +2230,7 @@ index 67836bb..3007370 100644
 From 6b68d13f628d4b6efd271406d1fa2fbab53e52f8 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sun, 1 Nov 2026 05:45:16 +0300
-Subject: [PATCH 18/81] programs start processes from an app thread with an
+Subject: [PATCH 18/82] programs start processes from an app thread with an
  ordinary stack (ps4_spawn)
 
 ---
@@ -2326,7 +2326,7 @@ index 3007370..1bd8aee 100644
 From 07a6606c236f70c60e08c5e88a0c00c853127ad8 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sun, 1 Nov 2026 06:06:53 +0300
-Subject: [PATCH 19/81] the new process environment strings in malloc memory
+Subject: [PATCH 19/82] the new process environment strings in malloc memory
 
 ---
  dlls/ntdll/unix/process.c | 11 +++++++----
@@ -2368,7 +2368,7 @@ index 1bd8aee..88d28c6 100644
 From 1ff86d38f1ac140eaac9ef992e3c6040213e99ad Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sun, 1 Nov 2026 09:28:47 +0300
-Subject: [PATCH 20/81] WinePS4: wineboot runs once per app start (the desktop
+Subject: [PATCH 20/82] WinePS4: wineboot runs once per app start (the desktop
  starts it with WINEPS4_BOOT); programs wait for its event
 
 ---
@@ -2415,7 +2415,7 @@ index 88d28c6..9b07ec0 100644
 From ce9ceeac23d4c8ef1a7440ff143a483a1ebff7ce Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sun, 1 Nov 2026 17:13:44 +0300
-Subject: [PATCH 21/81] PS4: programs never run wineboot (the desktop does,
+Subject: [PATCH 21/82] PS4: programs never run wineboot (the desktop does,
  once); spawned processes logged
 
 ---
@@ -2449,7 +2449,7 @@ index e0d4c6d..9a22128 100644
 From 323b79da2521f00bec1bb55b395523be82ca2e94 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sun, 1 Nov 2026 17:14:01 +0300
-Subject: [PATCH 22/81] PS4: processes started from programs are logged
+Subject: [PATCH 22/82] PS4: processes started from programs are logged
 
 ---
  dlls/ntdll/unix/process.c | 1 +
@@ -2474,7 +2474,7 @@ index 9b07ec0..8460cd3 100644
 From 7daab136827c8b3b81233ccb54107823067a9022 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sun, 1 Nov 2026 17:36:46 +0300
-Subject: [PATCH 23/81] PS4: the desktop can have the server kill every program
+Subject: [PATCH 23/82] PS4: the desktop can have the server kill every program
  process; unwinding skips addresses outside the app
 
 ---
@@ -2600,7 +2600,7 @@ index 9408763..ccca2bd 100755
 From e54107c7b9df502296baf83f9b652100e42b553a Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sun, 1 Nov 2026 19:45:19 +0300
-Subject: [PATCH 24/81] PS4: a new process keeps the shared syscall dispatcher
+Subject: [PATCH 24/82] PS4: a new process keeps the shared syscall dispatcher
  pointer instead of writing back its own 0
 
 ---
@@ -2655,7 +2655,7 @@ index 6d01de4..ccb9716 100644
 From 95b878f71cd58e978a91ebfebdfdbc440bfb1bae Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sun, 1 Nov 2026 20:00:09 +0300
-Subject: [PATCH 25/81] PS4: CreateProcess has the desktop start the process
+Subject: [PATCH 25/82] PS4: CreateProcess has the desktop start the process
  (it collects every one)
 
 ---
@@ -2692,7 +2692,7 @@ index 8460cd3..84b5a3a 100644
 From 28a2ae3dbe8205470914208439502d3413d23e0f Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Wed, 4 Nov 2026 00:22:33 +0300
-Subject: [PATCH 26/81] PS4: the desktop stays when its last program ends
+Subject: [PATCH 26/82] PS4: the desktop stays when its last program ends
  (explorer.exe runs with the app)
 
 ---
@@ -2732,7 +2732,7 @@ index a36253e..6fb58db 100644
 From b3168b49d38eda2a1a4911547b6a186e01d3bc57 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Wed, 4 Nov 2026 01:20:23 +0300
-Subject: [PATCH 27/81] PS4: crypt32 reads its root certificates from WinePS4
+Subject: [PATCH 27/82] PS4: crypt32 reads its root certificates from WinePS4
  (the package, or the data folder)
 
 ---
@@ -2763,7 +2763,7 @@ index 345051c..22113be 100644
 From aaa0ee20abdc78275574e4123d98b04530b32620 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Wed, 4 Nov 2026 02:29:46 +0300
-Subject: [PATCH 28/81] PS4: windows report their title bar, client area and
+Subject: [PATCH 28/82] PS4: windows report their title bar, client area and
  state; the desktop sends window commands (title bar buttons, taskbar)
 
 ---
@@ -2975,7 +2975,7 @@ index ccca2bd..cf8302b 100755
 From e76881f70a89e406bfdef8febacb0ab83ef78910 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Wed, 4 Nov 2026 02:32:19 +0300
-Subject: [PATCH 29/81] PS4: a process the desktop starts is named by its image
+Subject: [PATCH 29/82] PS4: a process the desktop starts is named by its image
  path, not the command line's first word
 
 ---
@@ -3027,7 +3027,7 @@ index 84b5a3a..fa78872 100644
 From 590f556d788260f79704215cf2291a4a89874fac Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Wed, 4 Nov 2026 03:15:35 +0300
-Subject: [PATCH 30/81] PS4: a window gets a taskbar button by Windows' rule
+Subject: [PATCH 30/82] PS4: a window gets a taskbar button by Windows' rule
  (not owned, not a tool window, or WS_EX_APPWINDOW)
 
 ---
@@ -3057,7 +3057,7 @@ index 5413f34..6da5fbe 100755
 From 855412cc907b08086c5365ffffd91bc4952c6e87 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Wed, 4 Nov 2026 04:45:01 +0300
-Subject: [PATCH 31/81] PS4: a Chromium browser's first process gets the
+Subject: [PATCH 31/82] PS4: a Chromium browser's first process gets the
  switches that keep it in one process (the PS4 runs 7 for the app)
 
 ---
@@ -3157,7 +3157,7 @@ index fa78872..6827f0e 100644
 From e1509f4b3a2bede108cfba834263ed92954c84a7 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Wed, 4 Nov 2026 05:46:17 +0300
-Subject: [PATCH 32/81] PS4: wineserver parks idle files for the app's budget
+Subject: [PATCH 32/82] PS4: wineserver parks idle files for the app's budget
  of open files (about 250 for all its processes): closed, opened again by name
  at the same file pointer when next used; files lent to programs are not kept
  in their fd cache
@@ -3665,7 +3665,7 @@ index 77ea355..87e214b 100644
 From e95ee8fdc31b13718c87b88f2beabb1489baa6aa Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Wed, 4 Nov 2026 05:46:17 +0300
-Subject: [PATCH 33/81] PS4: helper programs that would only take one of the 7
+Subject: [PATCH 33/82] PS4: helper programs that would only take one of the 7
  processes are refused (Steam's start-up probes, install scripts and overlay)
 
 ---
@@ -3728,7 +3728,7 @@ index 6827f0e..ad54f06 100644
 From c7768075de6c3c764ce4e8f1634cb08834c8ef92 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Wed, 4 Nov 2026 22:24:50 +0300
-Subject: [PATCH 34/81] PS4: nsiproxy's interfaces from the PS4's kernel: the
+Subject: [PATCH 34/82] PS4: nsiproxy's interfaces from the PS4's kernel: the
  hardware address from SIOCGIFCONF's link level entries, FreeBSD's ioctl
  numbers for the flags and the MTU (port/ps4_ifaddrs.c)
 
@@ -3811,7 +3811,7 @@ index c7d1f73..4b8e608 100644
 From 1edc1ca77aeac630b96da61f54f6234ddc7235c3 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Wed, 4 Nov 2026 22:51:13 +0300
-Subject: [PATCH 35/81] PS4: dnsapi's Unix half (the DNS servers from the PS4's
+Subject: [PATCH 35/82] PS4: dnsapi's Unix half (the DNS servers from the PS4's
  network settings, addresses through its resolver) and nsiproxy's IPv4 route
  table (FreeBSD's routing sysctl, else the interfaces' networks), so
  GetAdaptersAddresses succeeds
@@ -4154,7 +4154,7 @@ index 002d2b4..8623de1 100644
 From ebe2cf17af77d73d239a50dae14a5d02e9bdd105 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Thu, 5 Nov 2026 00:02:53 +0300
-Subject: [PATCH 36/81] PS4: bcrypt's Unix half on OpenSSL's libcrypto (RSA and
+Subject: [PATCH 36/82] PS4: bcrypt's Unix half on OpenSSL's libcrypto (RSA and
  ECC public keys, signature checks, AES CBC/ECB/CFB8/GCM): crypt32 verifies
  ECDSA certificate chains through it
 
@@ -5097,7 +5097,7 @@ index 0000000..7792869
 From 82c9748202d155ee25c376dccafd6410ccd86cc6 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Thu, 5 Nov 2026 02:18:26 +0300
-Subject: [PATCH 37/81] PS4: the PS4's keyboard for a text field clicked: msctf
+Subject: [PATCH 37/82] PS4: the PS4's keyboard for a text field clicked: msctf
  tells the display driver which field Chromium's text services focus (a text
  store, a password context); the driver sends that and the carets win32u shows
  to the desktop
@@ -5330,7 +5330,7 @@ index 6da5fbe..43df3fd 100755
 From 5e19234c7c0413ac010d6a65da88d31675b44e64 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Thu, 5 Nov 2026 02:25:56 +0300
-Subject: [PATCH 38/81] PS4: GlobalMemoryStatusEx's RAM and free memory from
+Subject: [PATCH 38/82] PS4: GlobalMemoryStatusEx's RAM and free memory from
  the app's direct and flexible memory (port/ps4_wine_vm.c): neither the Linux
  nor the BSD branch is built, so programs saw none free
 
@@ -5364,7 +5364,7 @@ index 350bcea..8c4300c 100644
 From 73d20d6b1253e6df68d64cc53ce797c4d7ee49b6 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Thu, 5 Nov 2026 03:17:55 +0300
-Subject: [PATCH 39/81] PS4: sections in anonymous shared memory (not files of
+Subject: [PATCH 39/82] PS4: sections in anonymous shared memory (not files of
  the app's budget), IPv4 options on IPv6 sockets as FreeBSD takes them (IP_TOS
  as IPV6_TCLASS), a log of refused socket options, Chromium's GPU shader
  caches off the disk
@@ -5496,7 +5496,7 @@ index 85ea73a..44a8965 100644
 From 259bfe1b00809848d5c38d5ed8993831ef588d5c Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Thu, 5 Nov 2026 03:37:49 +0300
-Subject: [PATCH 40/81] PS4: Vulkan in wineps4.drv: headless surfaces from
+Subject: [PATCH 40/82] PS4: Vulkan in wineps4.drv: headless surfaces from
  ps4-kit's window system, each presented frame sent to the desktop as the
  window's pixels (R8G8B8A8 flagged); D3DKMT gets no Vulkan instance (it would
  open the GPU in every process that asks)
@@ -5823,7 +5823,7 @@ index 0000000..cb6ef6f
 From b32d012f9a3483f002c726c322abe8978b9fe13f Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Thu, 5 Nov 2026 23:20:58 +0300
-Subject: [PATCH 41/81] PS4: Steam's error reporter and hardware updater left
+Subject: [PATCH 41/82] PS4: Steam's error reporter and hardware updater left
  out, Chromium as on a low-end device; the desktop's input to the server never
  blocks (a server that stopped reading froze the whole app): dropped and
  reported
@@ -5940,7 +5940,7 @@ index cf8302b..bb5b2aa 100755
 From 0bd1cf839087553102ef5e98c93eb07108a8895c Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Fri, 6 Nov 2026 00:24:23 +0300
-Subject: [PATCH 42/81] PS4: shared sections of an image copied into shared
+Subject: [PATCH 42/82] PS4: shared sections of an image copied into shared
  memory through a mapping (the kernel takes no pwrite on it, Iron Snout failed
  as for another platform), a private copy where one shares a 16 KiB page;
  wineps4.drv is also the audio driver (mmdevapi streams to the desktop mixer);
@@ -7968,7 +7968,7 @@ index 44a8965..a0f678f 100644
 From d539055d513e79fe11845f1ecb97ccc45cabf762 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Fri, 6 Nov 2026 02:31:17 +0300
-Subject: [PATCH 43/81] PS4: a 32-bit process's placed memory map reserves its
+Subject: [PATCH 43/82] PS4: a 32-bit process's placed memory map reserves its
  address range instead of committing it (committed pages are backed with
  direct memory at once, which the driver's mapping then covers)
 
@@ -8004,7 +8004,7 @@ index 3c9bc02..c1da066 100644
 From 9cd4d84a78bcaeeb8179bd6e4efe96b289dc9d93 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Fri, 6 Nov 2026 04:06:56 +0300
-Subject: [PATCH 44/81] PS4: 32-bit programs large address aware by default, as
+Subject: [PATCH 44/82] PS4: 32-bit programs large address aware by default, as
  Proton has them (WINEPS4_LARGE_ADDRESS_AWARE=0: the 2 GiB their header asks
  for); wineserver says where its thread is (waiting for its programs, a
  request and the process that made it, a file's event, its timers) for the
@@ -8137,7 +8137,7 @@ index 8f0f622..e82a9f2 100644
 From fd32ffde2f8bd9db7a0d00e735a48c5eacd05e17 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Fri, 6 Nov 2026 08:04:14 +0300
-Subject: [PATCH 45/81] PS4: a crash's trace in wine.log (the module and offset
+Subject: [PATCH 45/82] PS4: a crash's trace in wine.log (the module and offset
  of the fault, the registers, the calls by unwind data on x64 and frame
  pointers on x86) and the program ends at once, instead of Wine's debugger,
  whose winedbg.exe and console took two of the PS4's 7 processes and much of
@@ -8315,7 +8315,7 @@ index d3f2243..b2c75c4 100644
 From 2a9da6603f3ec081a5755db4646f2d992efb730c Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Fri, 6 Nov 2026 10:50:14 +0300
-Subject: [PATCH 46/81] PS4: an unnamed section of a program among the 7 in the
+Subject: [PATCH 46/82] PS4: an unnamed section of a program among the 7 in the
  desktop's direct memory, out of the flexible memory the app's processes
  share: wineserver allocates and zeroes it and gives it back 2 s after its fd
  ends, get_mapping_info says where (protocol 931), ntdll maps a view from
@@ -8680,7 +8680,7 @@ index ec36688..50660f2 100644
 From 0b2891c1c4058aca3fad20469d23272be467d2b3 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Mon, 30 Nov 2026 22:49:44 +0300
-Subject: [PATCH 47/81] PS4: the PS4's controllers as Xbox 360 controllers for
+Subject: [PATCH 47/82] PS4: the PS4's controllers as Xbox 360 controllers for
  programs: winebus's PS4 bus (bus_ps4.c, in SDL's place in the unix call
  table) gets each controller's state from the WinePS4 desktop over
  /data/WinePS4/.pad and makes it an XInput-compatible HID gamepad (045e:028e,
@@ -9215,7 +9215,7 @@ index bd4351f..785bf89 100644
 From 71ef3f187d1b65810bb85f267faee01c0a579f72 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Mon, 30 Nov 2026 22:49:44 +0300
-Subject: [PATCH 48/81] PS4: programs' cursors and the mouse in games:
+Subject: [PATCH 48/82] PS4: programs' cursors and the mouse in games:
  wineps4.drv sends the cursor a program sets (hidden, one of Windows' own by
  its OCR_ number, or its picture once per cursor: wineandroid's helpers); the
  wineserver keeps the cursor's position, ClipCursor's rect and its
@@ -9776,7 +9776,7 @@ index 3048ccf..ee974fe 100644
 From e89a37bf63cb8311b6bc46b7c377d9fc9c8229ba Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Mon, 30 Nov 2026 22:49:44 +0300
-Subject: [PATCH 49/81] PS4: a process that opens a game controller (\??\HID#
+Subject: [PATCH 49/82] PS4: a process that opens a game controller (\??\HID#
  or \??\WINEXINPUT#) says so to the WinePS4 desktop (ps4_controller_opened),
  which gives it the PS4's controllers while its window is in front
 
@@ -9831,7 +9831,7 @@ index 42c8253..8f1aad0 100644
 From fdb5d0008d624c3f3c723541da6ea57d3f190a2f Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Tue, 1 Dec 2026 02:44:25 +0300
-Subject: [PATCH 50/81] PS4: OpenGL in wineps4.drv on win32u's EGL driver:
+Subject: [PATCH 50/82] PS4: OpenGL in wineps4.drv on win32u's EGL driver:
  Mesa's surfaceless platform (Zink on RADV, linked into WinePS4's image), a
  window's surface an EGL pbuffer of its client area (made again when it
  changes size), each SwapBuffers reads the frame back and sends it to the
@@ -10244,7 +10244,7 @@ index daaf41c..c1da48c 100644
 From 4cea2cb8accd6781b279a23856a0afa6fbaf4a12 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Tue, 1 Dec 2026 04:48:19 +0300
-Subject: [PATCH 51/81] PS4: Steam's install-script runner (SteamService.exe
+Subject: [PATCH 51/82] PS4: Steam's install-script runner (SteamService.exe
  /installscript) is no longer left out: with Steam's service running, a game's
  launch stood at Running install script for good; it runs outside the PS4's 7
  as a background program
@@ -10294,7 +10294,7 @@ index 14448b9..4a1319b 100644
 From 179fa8f704f98a4b529081d593f98b16dd7fbe12 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Wed, 2 Dec 2026 18:03:52 +0300
-Subject: [PATCH 52/81] PS4: wmvcore without winegstreamer: the readers return
+Subject: [PATCH 52/82] PS4: wmvcore without winegstreamer: the readers return
  an error, as Windows without the codec, not a delay import that ended the
  program (GTA San Andreas, its videos)
 
@@ -10399,7 +10399,7 @@ index a5225d7..2e08a32 100644
 From 0d5d8937d0a463b0404e6b5a275400c068565062 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Wed, 2 Dec 2026 22:19:04 +0300
-Subject: [PATCH 53/81] PS4: a thread's Windows priority on the PS4
+Subject: [PATCH 53/82] PS4: a thread's Windows priority on the PS4
  (scePthreadSetprio from the process's program priority, 10 a step, 40 for
  time critical, never above 650): SetThreadPriority changed nothing,
  DirectSound's and mmdevapi's time critical threads ran with the game's busy
@@ -10501,7 +10501,7 @@ index 24cd058..058e13d 100644
 From a7cfcc865842b490678341739ecc42b8c95a4394 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Wed, 2 Dec 2026 22:52:48 +0300
-Subject: [PATCH 54/81] PS4: an audio stream reports 30 ms of latency at least
+Subject: [PATCH 54/82] PS4: an audio stream reports 30 ms of latency at least
  and keeps 100 ms in the desktop's ring: DirectSound keeps 3 times its
  stream's latency written ahead, 32 ms with the period's, and GTA San Andreas'
  sound ran dry
@@ -10551,7 +10551,7 @@ index 0fac7b6..78972d4
 From eb6ec39a9054323035cea96eb0fc5c4e2f13d24f Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Wed, 2 Dec 2026 23:39:26 +0300
-Subject: [PATCH 55/81] PS4: frames go to the desktop from a thread of their
+Subject: [PATCH 55/82] PS4: frames go to the desktop from a thread of their
  own (a 1080p frame written in the present held the program until the desktop
  read it); Audio log reports how late the program wrote when a stream runs low
 
@@ -10818,7 +10818,7 @@ index c1da48c..cf9fe17 100644
 From 933dd0771623691d7e67f4a9a496e033496f0949 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Thu, 3 Dec 2026 01:02:40 +0300
-Subject: [PATCH 56/81] PS4: wineserver syncs a registry file before renaming
+Subject: [PATCH 56/82] PS4: wineserver syncs a registry file before renaming
  it over the old one (the PS4 restarted by hand kept the rename and not the
  data: system.reg had 0 bytes and no program started)
 
@@ -10849,7 +10849,7 @@ index bb7897e..d0f6ecc 100644
 From a158181664e6586f2903d6e82d4a529e8ad4c85e Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sat, 5 Dec 2026 01:22:30 +0300
-Subject: [PATCH 57/81] PS4: dsound resamples linearly unless
+Subject: [PATCH 57/82] PS4: dsound resamples linearly unless
  WINEPS4_SOUND_FIR=1 (the FIR took a whole PS4 core in GTA San Andreas mixing
  and still ran late; the game waited on the mixer lock)
 
@@ -10945,7 +10945,7 @@ index dbc84cb..2638356 100644
 From bcc965262cda84771ea7408426d4f858683cc4a9 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sat, 5 Dec 2026 02:04:12 +0300
-Subject: [PATCH 58/81] PS4: windows.ui UISettings2 TextScaleFactor 1.0 and its
+Subject: [PATCH 58/82] PS4: windows.ui UISettings2 TextScaleFactor 1.0 and its
  changed event accepted (E_NOTIMPL sent Steam Chromium into a recursion until
  its stack overflowed)
 
@@ -10999,7 +10999,7 @@ index a58becf..86f1fb6 100644
 From 269f3699582aad72c9280cb612c7dee34636b94a Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sat, 5 Dec 2026 06:16:22 +0300
-Subject: [PATCH 59/81] PS4: dwrite lists Wine's own data fonts as system fonts
+Subject: [PATCH 59/82] PS4: dwrite lists Wine's own data fonts as system fonts
  (HKLM Fonts had lost them: Steam's Chromium found no Tahoma and recursed
  until its stack overflowed)
 
@@ -11073,7 +11073,7 @@ index b343d65..647d920 100644
 From f844df97dd3483c1d71f0c92f2751c3edbf15812 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sat, 5 Dec 2026 07:28:47 +0300
-Subject: [PATCH 60/81] ntdll: PS4: clear a pending x87 exception raised inside
+Subject: [PATCH 60/82] ntdll: PS4: clear a pending x87 exception raised inside
  the Unix side
 
 ---
@@ -11108,7 +11108,7 @@ index ebacf69..8695e8e 100644
 From 2661be318296585d93fb1de2767faa693d1b1b41 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sat, 5 Dec 2026 07:28:47 +0300
-Subject: [PATCH 61/81] dcomp, dxgi: PS4: a minimal DirectComposition;
+Subject: [PATCH 61/82] dcomp, dxgi: PS4: a minimal DirectComposition;
  composition swapchains present to the program window
 
 ---
@@ -11587,7 +11587,7 @@ index ebdb42a..26815d9 100644
 From a81bbbb8ad8419e4fdec1b3e97bbc730871e7f06 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sat, 5 Dec 2026 08:45:12 +0300
-Subject: [PATCH 62/81] winevulkan: PS4: batch a 32-bit program's plain vkCmd*
+Subject: [PATCH 62/82] winevulkan: PS4: batch a 32-bit program's plain vkCmd*
  calls and template updates into one Unix call
 
 ---
@@ -13834,7 +13834,7 @@ index dc22cf5..518a627 100644
 From 84d9f0ca700d5e1c1f33d0861e6a421f3dbf6159 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sat, 5 Dec 2026 09:05:58 +0300
-Subject: [PATCH 63/81] winevulkan: PS4: batch
+Subject: [PATCH 63/82] winevulkan: PS4: batch
  vkCmdSetDescriptorBufferOffsets2EXT, vkCmdPushConstants2 and
  vkCmdSetDepthBias2EXT
 
@@ -13902,7 +13902,7 @@ index 49911f0..2c6b0f8 100644
 From dccb902d4a112b14688f56915fa1545b20d1bf0a Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sat, 5 Dec 2026 09:06:10 +0300
-Subject: [PATCH 64/81] winevulkan: PS4: the batch log lists each call once
+Subject: [PATCH 64/82] winevulkan: PS4: the batch log lists each call once
 
 ---
  dlls/winevulkan/loader.c | 2 +-
@@ -13928,7 +13928,7 @@ index 2c6b0f8..5ec6464 100644
 From 82966836315d5b34b1a1e3ad6d6566b121ed0a07 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sat, 5 Dec 2026 09:32:05 +0300
-Subject: [PATCH 65/81] WinePS4: wineserver request profile
+Subject: [PATCH 65/82] WinePS4: wineserver request profile
  (WINEPS4_SERVER_PROFILE)
 
 ---
@@ -14081,7 +14081,7 @@ index fdac66a..8df1c8d 100644
 From 32fefa3d1acd4b26ac751003eff4f8bb3449a72e Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sat, 5 Dec 2026 10:33:13 +0300
-Subject: [PATCH 66/81] WinePS4: in-process sync on the PS4
+Subject: [PATCH 66/82] WinePS4: in-process sync on the PS4
  (port/ps4_ntsync.c), fast waits
 
 ---
@@ -14398,7 +14398,7 @@ index 3aed496..2ec9bdd 100644
 From 405932016e0c115ba6809144f10597f72bd24874 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sat, 5 Dec 2026 11:28:37 +0300
-Subject: [PATCH 67/81] WinePS4: wineps4.drv: frames in shared memory
+Subject: [PATCH 67/82] WinePS4: wineps4.drv: frames in shared memory
 
 ---
  dlls/wineps4.drv/ps4_display.h |  22 +++++-
@@ -14609,7 +14609,7 @@ index cf9fe17..ce4b3d5 100644
 From 52415809c98a7a4bc1a3dc9abb4caf795296491a Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sat, 5 Dec 2026 13:25:21 +0300
-Subject: [PATCH 68/81] WinePS4: fast waits defer signals, polls without the
+Subject: [PATCH 68/82] WinePS4: fast waits defer signals, polls without the
  clock
 
 ---
@@ -14698,7 +14698,7 @@ index 1ca0993..1244972 100644
 From e6faceae523bce3abd29007602513c60ff631a0a Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sat, 5 Dec 2026 13:53:27 +0300
-Subject: [PATCH 69/81] WinePS4: 32-bit fast waits in wow64.dll, shared table
+Subject: [PATCH 69/82] WinePS4: 32-bit fast waits in wow64.dll, shared table
  header
 
 ---
@@ -15415,7 +15415,7 @@ index 0000000..23ace0b
 From cc1587e178f85a95b7265ab728b8a78872228f17 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sat, 5 Dec 2026 14:08:33 +0300
-Subject: [PATCH 70/81] WinePS4: reload %ss after raw syscalls in Windows code
+Subject: [PATCH 70/82] WinePS4: reload %ss after raw syscalls in Windows code
  (AMD SYSRET)
 
 ---
@@ -15456,7 +15456,7 @@ index 23ace0b..cd455c1 100644
 From e8cdfcc116c563917f13a4f9d468285db1e47820 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sat, 5 Dec 2026 15:57:44 +0300
-Subject: [PATCH 71/81] WinePS4: 32-bit timer reads and yields in wow64.dll
+Subject: [PATCH 71/82] WinePS4: 32-bit timer reads and yields in wow64.dll
 
 ---
  dlls/ntdll/unix/sync.c      | 19 +++++++++++++++++
@@ -15629,7 +15629,7 @@ index cd455c1..df67b61 100644
 From 31592257a184e44a4755832507cf65eda636b7a0 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sat, 5 Dec 2026 17:18:30 +0300
-Subject: [PATCH 72/81] WinePS4: file read log (fd asks and reads per handle)
+Subject: [PATCH 72/82] WinePS4: file read log (fd asks and reads per handle)
 
 ---
  dlls/ntdll/unix/file.c   | 182 +++++++++++++++++++++++++++++++++++++++
@@ -15882,7 +15882,7 @@ index e1b64ad..65b42aa 100644
 From f5b2d4f74a36b88df8b0de7dfbedfea780fe1cc3 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Tue, 8 Dec 2026 00:22:55 +0300
-Subject: [PATCH 73/81] WinePS4: v01.20 fixes for more games.
+Subject: [PATCH 73/82] WinePS4: v01.20 fixes for more games.
 
 wineserver waits with kqueue (WINEPS4_SERVER_KQUEUE=0 for poll), the app's
 cores and a Jaguar layout for GetLogicalProcessorInformation, NtYieldExecution
@@ -18267,7 +18267,7 @@ index 7785d3c..da2583c 100644
 From 8ef18db3d0049b496534449f78ef942058d83f11 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Tue, 8 Dec 2026 00:52:25 +0300
-Subject: [PATCH 74/81] WinePS4: secur32 Schannel on OpenSSL (schannel_ps4.c).
+Subject: [PATCH 74/82] WinePS4: secur32 Schannel on OpenSSL (schannel_ps4.c).
 
 The PS4 has no GnuTLS, so secur32 had no Unix half and no TLS at all: WinHTTP, WinINet and programs using Schannel failed every HTTPS connection. schannel_ps4.c does the same calls as schannel_gnutls.c on OpenSSL 3.5 (libssl), each session on a BIO over the caller's SecBuffers; random numbers from the kernel; a TLS log in wine.log (WINEPS4_TLS_LOG=0: off).
 ---
@@ -20019,7 +20019,7 @@ index 0000000..7672440
 From 3b314e37478a34ca9b53a0090aa2cd240779aafe Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Tue, 8 Dec 2026 01:09:04 +0300
-Subject: [PATCH 75/81] WinePS4: steam_api from WINEPS4_STEAM_API_DIR (Start
+Subject: [PATCH 75/82] WinePS4: steam_api from WINEPS4_STEAM_API_DIR (Start
  without Steam), WINEPS4_WINVER.
 
 The Library starts a Steam game without the Steam client with WINEPS4_STEAM_API_DIR set: loads of steam_api.dll and steam_api64.dll come from that folder (gbe_fork), so the game folder is never changed. WINEPS4_WINVER (a game profile) sets the Windows version by Wine's own names.
@@ -20125,7 +20125,7 @@ index 5a11a6f..13cdca0 100644
 From 2c70cb28922253533b153b315e8ed82a298deb15 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Tue, 8 Dec 2026 01:49:58 +0300
-Subject: [PATCH 76/81] WinePS4: winegstreamer's Unix side on FFmpeg (games'
+Subject: [PATCH 76/82] WinePS4: winegstreamer's Unix side on FFmpeg (games'
  videos, v01.24).
 
 unix_ffmpeg.c implements wg_parser and wg_transform (Media Foundation sources and decoders, DirectShow's parser, the WM reader) with libavformat, libavcodec, swscale and swresample in place of GStreamer; the muxer calls are not implemented. WINEPS4_MEDIA=0 turns it off, WINEPS4_MEDIA_LOG=1 logs each video.
@@ -23672,7 +23672,7 @@ index 0000000..274bf89
 From ac51760fd481ece182abbb73c1d7efbaa559a231 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Tue, 8 Dec 2026 07:47:40 +0300
-Subject: [PATCH 77/81] WinePS4: hot files kept in the programs' fd cache
+Subject: [PATCH 77/82] WinePS4: hot files kept in the programs' fd cache
  (v01.25).
 
 ---
@@ -23811,7 +23811,7 @@ index 1d94175..4785b20 100644
 From 308eb1c4b6bb6d11f42fca050ed941ae06d6f7a0 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Tue, 8 Dec 2026 08:39:17 +0300
-Subject: [PATCH 78/81] WinePS4: stability fixes from Proton (v01.26).
+Subject: [PATCH 78/82] WinePS4: stability fixes from Proton (v01.26).
 
 From ValveSoftware/wine proton_11.0 (LGPL-2.1+), tests left out:
 16427241 kernel32: Align stack pointer for lstrcpyA() on x64.
@@ -29821,7 +29821,7 @@ index 6c8c971..bc061a6 100644
 From 27fa0d2a6029d5724d4cd1158138dd6122c8a1d2 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Tue, 8 Dec 2026 08:56:54 +0300
-Subject: [PATCH 79/81] WinePS4: web helpers wait during games; sound 80 ms
+Subject: [PATCH 79/82] WinePS4: web helpers wait during games; sound 80 ms
  ahead (v01.27).
 
 - ntdll/unix/server.c: a launcher's web helper (Steam's, Epic's) that starts
@@ -30013,7 +30013,7 @@ index d4df804..13c29cc 100644
 From b5d005cc89c5c1828393de7d343a2382d19c49cd Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Tue, 8 Dec 2026 09:35:05 +0300
-Subject: [PATCH 80/81] WinePS4: XACT streams read ahead off FAudio's mixer
+Subject: [PATCH 80/82] WinePS4: XACT streams read ahead off FAudio's mixer
  (v01.28).
 
 FACT read a streamed wave's next buffer (a second of PCM or ADPCM) in
@@ -30517,7 +30517,7 @@ index 13c29cc..2c14ba1 100644
 From 9be0a236bdbfd970c4c1fbd273e7b301c72e0d50 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Wed, 9 Dec 2026 16:24:12 +0300
-Subject: [PATCH 81/81] WinePS4: XACT streaming wave banks read where they
+Subject: [PATCH 81/82] WinePS4: XACT streaming wave banks read where they
  start (v01.29).
 
 A streaming wave bank can start anywhere in its file (Bully keeps its music,
@@ -30633,6 +30633,44 @@ index 2c14ba1..2254d57 100644
  uint64_t FAudio_PlatformGetThreadID(void)
  {
  	return GetCurrentThreadId();
+-- 
+2.53.0
+
+
+From a014e8c661317d16df78152fed4a8070d473c14b Mon Sep 17 00:00:00 2001
+From: iHaiDeeZ <ihaideezi@gmail.com>
+Date: Wed, 9 Dec 2026 22:25:29 +0300
+Subject: [PATCH 82/82] WinePS4: a process can be told its total memory,
+ WINEPS4_PHYS_MB (sysconf gives 636 MiB; GTA IV reads half of it as video
+ memory) (v01.35).
+
+---
+ dlls/ntdll/unix/virtual.c | 12 ++++++++++++
+ 1 file changed, 12 insertions(+)
+
+diff --git a/dlls/ntdll/unix/virtual.c b/dlls/ntdll/unix/virtual.c
+index 28236d9..775019d 100644
+--- a/dlls/ntdll/unix/virtual.c
++++ b/dlls/ntdll/unix/virtual.c
+@@ -3893,6 +3893,18 @@ void virtual_get_system_info( SYSTEM_BASIC_INFORMATION *info, BOOL wow64 )
+ #else
+     info->MmHighestPhysicalPage = 0x7fffffff / page_size;
+ #endif
++#ifdef __PS4__
++    {
++        /* WinePS4: sysconf gives 636 MiB here, not the app's memory (which GlobalMemoryStatusEx's free
++         * figure comes from, get_performance_info). A game's process can be told its own total,
++         * WINEPS4_PHYS_MB: the launcher sets it for GTA IV, whose video memory is half of it (wined3d's
++         * shared memory, as Wine's DXGI reports it). */
++        const char *mb = getenv( "WINEPS4_PHYS_MB" );
++        const long long n = mb ? atoll( mb ) : 0;
++
++        if (n > 0 && n <= 65536) info->MmHighestPhysicalPage = max( 1, (ULONG64)n * 1024 * 1024 / page_size );
++    }
++#endif
+ 
+     info->unknown                 = 0;
+     info->KeMaximumIncrement      = 0;  /* FIXME */
 -- 
 2.53.0
 
