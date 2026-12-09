@@ -2079,3 +2079,28 @@ program sees less RAM than free.
   machine has".
 - Left for all other programs: 636 MiB (Steam's web helper sizes its caches and V8 heap by it; changing it for
   everyone needs its own test).
+
+## v01.36: the PS4's memory for all programs; profilers off in one press; syscall profile (2026-12-09, untested)
+
+v01.35 tested: GTA IV's video memory reads 2048 MB (user: "it worked"). User: "yes do it" (all programs see the
+real memory), "I want to improve the performance of all games including gta iv".
+- Memory: ntdll's virtual_get_system_info (PS4) tells every program the app's direct memory (ps4_vm_memory_total,
+  port/ps4_wine_vm.c: sceKernelGetDirectMemorySize, the total ps4_vm_memory_status already gave for the free figure),
+  not sysconf's 636 MiB. WINEPS4_PHYS_MB still wins (GTA IV 4096). Chromium programs (chromium_memory_margin's list:
+  Steam's web helper, browsers) get WINEPS4_REAL_RAM=0: 636 MiB as tested (Chromium sizes V8 heaps and caches by it).
+  Settings > Diagnostics > Programs see the PS4's memory (WINEPS4_REAL_RAM=0 off), also on each game's page.
+- GTA IV's profile (v01.35 log, 120 s, many diagnostics on): the app's cores 81-92% busy; DXVK's CS thread 88% of a
+  core (half 32-bit d3d9.dll, 10% the syscall dispatcher page, winevulkan thunks 5%, RADV draw/state ~8%); main
+  thread 78% (12% dispatcher page, rest game code); a job thread 77% + 35% ready with no core (game + d3d9.dll).
+  wineserver ~2200 req/s, 4-5% of a core: winedevice.exe ~1300/s (HID reports: ntoskrnl's KEVENT waits make and
+  close a server event each: create_event/get_inproc_sync_fd/close_handle ~320/s), GTA ~900/s. Builds are already
+  -O3 (Mesa release, NDEBUG; wineps4 CMake Release); DXVK is the upstream 3.1.1 release.
+- The console had 9 diagnostics on from earlier profiling: Code profile (ITIMER_PROF every 1 ms of CPU: ~4000
+  SIGPROFs/s in GTA IV, each a signal frame and sigreturn, interrupting waits), Thread/Server profiles, Vulkan batch
+  log, file read log, the shared code and 32-bit call tests, WINEDEBUG +seh,+loaddll,+process, and v01.16's stale
+  WINEPS4_PROGRAM_CORES. Settings > Diagnostics > "Profilers and logs off" (diagnostics_off: DIAG_KEYS back to their
+  off values, the stale core mask removed); the default-on light logs stay.
+- Settings > Diagnostics > Syscall profile (WINEPS4_SYSCALL_PROFILE=1, also per game): ntdll sets every thread's
+  syscall_trace, trace_syscall counts by id (ntdll and win32u tables), every 10 s "syscall profile of <exe>: N
+  crossings (N/s): NtXxx n/s ..." (top 14). What wow64.dll's fast paths meet isn't counted. Next: the main thread's
+  remaining crossings, from that line.

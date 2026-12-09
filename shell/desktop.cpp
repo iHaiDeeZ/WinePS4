@@ -1286,6 +1286,7 @@ const Toggle TOGGLES[] = {
     {"Audio log", "Programs' sound streams in wine.log: their formats, and when one ran dry (the program wrote it late)", "WINEPS4_AUDIO_LOG", "", "0"},
     {"Thread profile", "Every 10 s in wine.log: each program's busiest threads, their CPU time and how often they ran, waited for a core, or slept and on what (the kernel's view, no signals); applies when WinePS4 starts again", "WINEPS4_THREAD_PROFILE", "1", ""},
     {"Code profile", "Every 10 s in wine.log: where each program's busiest threads run (the code they spend their time in: the program's, a DLL's, Wine's), from the kernel's profiling timer; applies to programs started after", "WINEPS4_CODE_PROFILE", "1", ""},
+    {"Syscall profile", "Every 10 s in wine.log: the Windows calls each program crossed into Wine's Unix side for most, and how often (each crossing costs a 32-bit program two system calls on the PS4; what the 32-bit fast paths meet themselves isn't counted): what to make faster next; applies to programs started after", "WINEPS4_SYSCALL_PROFILE", "1", ""},
     {"Full-quality sound resampling", "Wine's own filter when DirectSound changes a sound's rate (GTA San Andreas' engines): smoother highs, but it took a whole PS4 core; off: straight interpolation; applies to programs started after", "WINEPS4_SOUND_FIR", "1", ""},
     {"Performance log", "Every 10 s in wine.log: each process's share of the CPU, the desktop's drawing time, free memory and who holds it", "WINEPS4_PERF_LOG", "", "0"},
     {"Freeze report", "When the desktop stands still for 6 s: where each thread of the app is (the kernel's view too), in hang.log", "WINEPS4_FREEZE_REPORT", "", "0"},
@@ -1311,6 +1312,7 @@ const Toggle TOGGLES[] = {
     {"Starvation guard","A thread left without a core for a second is raised for a moment; applies when WinePS4 starts again", "WINEPS4_GUARD", "", "0"},
     {"C: drive check","At every start, the C: drive is checked for the Windows files every start needs; when some are missing (deleted over FTP, or lost when the console was switched off), the missing ones are put back from WinePS4's package and nothing you changed is replaced; off: as before v01.32; applies when WinePS4 starts again", "WINEPS4_PREFIX_REPAIR", "", "0"},
     {"GTA IV video memory","GTA IV gets 2048 MB of video memory, not 512 MB: in its process Wine's Windows graphics say 128 MB of video memory, so the game reads the shared memory (as DXVK's own GTA IV rule), and the machine is said to have 4096 MB, half of which that is; off: 512 MB, as before v01.34; applies when GTA IV starts again", "WINEPS4_GTA4_VRAM", "", "0"},
+    {"Programs see the PS4's memory","Windows programs are told the machine has the app's memory (about 5 GB), not the 636 MB the PS4's system gives (less than they were told is free: games checking for 1-2 GB of RAM took it); Chromium programs (Steam's web helper) keep 636 MB; off: 636 MB for all, as before v01.36; applies to programs started after", "WINEPS4_REAL_RAM", "", "0"},
     {"Server waits with kqueue","Wine's server (wineserver) is woken with only the descriptors that are ready (the kernel's kqueue), not by checking every open one each time; off: poll() over all of them, as before v01.20; applies when WinePS4 starts again", "WINEPS4_SERVER_KQUEUE", "", "0"},
     {"Folder change watching","A program that waits for changes in a folder (launchers, Java's watch service, editors) is told of them: the PS4 has no inotify, so watched folders are listed again every 25 ms to 2 s and compared; off: such a wait never ends, as before v01.20; applies when WinePS4 starts again", "WINEPS4_DIR_POLL", "", "0"},
     {"Heap: delay frees", "For a game that crashes using memory it has just freed: each freed heap block is held back for a while before it can be handed out again (Proton's WINE_HEAP_DELAY_FREE); costs some memory; best set for one game on its own settings page; applies to programs started after", "WINE_HEAP_DELAY_FREE", "1", ""},
@@ -3922,7 +3924,7 @@ struct PageRow {
 
 // Settings > Diagnostics' switches that act in a program's own process (the rest are the desktop's, or
 // apply when WinePS4 starts again)
-const char *const PAGE_TOGGLES[] = {"WINEPS4_HANG_DUMP", "WINEDEBUG", "WINEPS4_VM_LOG", "WINEPS4_FILE_READ_LOG", "WINEPS4_SOCKET_LOG",
+const char *const PAGE_TOGGLES[] = {"WINEPS4_REAL_RAM", "WINEPS4_SYSCALL_PROFILE", "WINEPS4_HANG_DUMP", "WINEDEBUG", "WINEPS4_VM_LOG", "WINEPS4_FILE_READ_LOG", "WINEPS4_SOCKET_LOG",
                                     "WINEPS4_VULKAN_LOG", "WINEPS4_AUDIO_LOG", "WINEPS4_CODE_PROFILE", "WINEPS4_SOUND_FIR",
                                     "WINEPS4_CRASH_TRACE", "WINEPS4_THREADS_RR", "WINEPS4_GPU_WAIT", "WINEPS4_FRAMES_SHM",
                                     "WINEPS4_FRAMES_DIRECT", "WINEPS4_FRAMES_ASYNC", "WINEPS4_FAST_SYNC_32", "WINEPS4_FAST_QPC",
@@ -3986,6 +3988,30 @@ const Toggle *toggle_by_key(const std::string &key) {
         if (key == t.key)
             return &t;
     return nullptr;
+}
+
+// (v01.36) Settings > Diagnostics' "Profilers and logs off": the switches that record while programs run (each
+// costs a little of the CPU games need), back to off. The light logs that are on by default (budget, keyboard,
+// sockets, Vulkan, audio, performance, TLS) and the reports made only when something goes wrong stay as they are.
+const char *const DIAG_KEYS[] = {"WINEDEBUG", "WINEPS4_VM_LOG", "WINEPS4_FILE_READ_LOG", "WINEPS4_MOUSE_LOG",
+                                 "WINEPS4_THREAD_PROFILE", "WINEPS4_CODE_PROFILE", "WINEPS4_SYSCALL_PROFILE",
+                                 "WINEPS4_SERVER_PROFILE", "WINEPS4_VK_BATCH_LOG", "WINEPS4_CODESHARE_PROBE",
+                                 "WINEPS4_CALL_PROBE"};
+
+void diagnostics_off() {
+    int n = 0;
+    for (const char *key : DIAG_KEYS)
+        if (const Toggle *t = toggle_by_key(key))
+            if (env_get(key) != t->off_value) {
+                env_set(key, t->off_value);
+                n++;
+            }
+    if (!env_get("WINEPS4_PROGRAM_CORES").empty())  // (v01.16's core mask: no setting since v01.17, still saved)
+        env_set("WINEPS4_PROGRAM_CORES", "");
+    toast = Toast{n ? std::to_string(n) + (n == 1 ? " profiler or log turned off" : " profilers and logs turned off") +
+                          ": from the next program started"
+                    : std::string("No profiler or log was on"),
+                  now_seconds() + 4};
 }
 
 bool page_env_key(const std::string &key) {
@@ -4949,6 +4975,7 @@ Rect swatch_rect(const Window &w, int i) {
     const Rect a = settings_area(w);
     return Rect{a.x + (i % 8) * (SWATCH + 16), a.y + 244 + (i / 8) * (SWATCH + 16), SWATCH, SWATCH};
 }
+Rect diag_off_rect(const Window &w) { const Rect a = settings_area(w); return Rect{a.x + a.w - 260, a.y + 6, 260, 40}; }
 Rect custom_color_rect(const Window &w) { const Rect a = settings_area(w); return Rect{a.x, a.y + 244 + 2 * (SWATCH + 16) + 10, 240, 40}; }
 // Diagnostics' switches (v01.05): two columns, each row as tall as its longer description, 14 px between rows
 // (v01.04's three columns of 92 px cards: descriptions of 5-6 lines ran into the card below). The page scrolls
@@ -6732,6 +6759,8 @@ std::string settings_hit(const Window &w, float px, float py) {
                 return "customcolor";
         }
     } else if (w.page == PAGE_DIAGNOSTICS) {
+        if (diag_off_rect(w).contains(px, py))
+            return "diagoff";
         for (int i = 0; i < static_cast<int>(std::size(TOGGLES)); i++)
             if (toggle_shown(w, i) && toggle_rect(w, i).contains(px, py))
                 return "toggle" + std::to_string(i);
@@ -6924,6 +6953,8 @@ void settings_click(Window &w, const std::string &part) {
         text_request = TextRequest{TextFor::Color, std::string(), w.id};
         if (!keyboard_open("Background color (RRGGBB)", background.kind == BgKind::Color ? hex : ""))
             text_request = TextRequest{};
+    } else if (part == "diagoff") {
+        diagnostics_off();
     } else if (part.rfind("toggle", 0) == 0) {
         toggle_flip(TOGGLES[number_after(part, "toggle")]);
         toast = Toast{"Applies the next time a program starts", now_seconds() + 3};
@@ -7913,6 +7944,11 @@ void draw_settings(Canvas &c, Window &w) {
         const int top = a.y + 64, bottom = a.y + a.h;
         const char *const note = "The switches go to /data/WinePS4/env.txt and apply the next time a program starts. "
                                  "Logs: /data/WinePS4/wine.log, crash.log, hang.log.";
+        {  // (v01.36) every profiler and log that runs while programs do, off with one press
+            const Rect br = diag_off_rect(w);
+            panel(c, br.x, br.y, br.w, br.h, 5, hover == id + "diagoff" ? BUTTON_HOT : BUTTON, BUTTON_BORDER);
+            c.text_centered(br.x + br.w / 2, br.y + 26, "Profilers and logs off", 15, TEXT);
+        }
         // each row's height: its longer description's lines
         int row_h[TOGGLE_ROWS];
         for (int r = 0; r < TOGGLE_ROWS; r++) {

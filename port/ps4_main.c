@@ -2063,6 +2063,9 @@ static void chromium_memory_margin( const char *image )
         if (!strcasecmp( name, browsers[i] ))
         {
             ps4_vm_set_memory_margin( 1ull << 30 );
+            /* (v01.36) and told the machine has 636 MiB, as before: Chromium sizes its JavaScript heaps and caches
+             * by it (a quarter of it each), and Steam's web helper was held to the memory guard already (v01.25) */
+            setenv( "WINEPS4_REAL_RAM", "0", 1 );
             return;
         }
 }

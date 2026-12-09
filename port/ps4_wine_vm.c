@@ -607,6 +607,18 @@ void ps4_vm_memory_status( unsigned long long *total, unsigned long long *avail 
     if (*avail > *total) *avail = *total;
 }
 
+/* (v01.36) The machine's memory as Windows programs are told it (ntdll's virtual_get_system_info: GetSystemInfo,
+ * GlobalMemoryStatusEx's ullTotalPhys): the app's direct memory, the same total ps4_vm_memory_status gives. The
+ * PS4's sysconf(_SC_PHYS_PAGES) said 636 MiB: less than programs were told is free, and games checking for 1-2 GB
+ * of RAM (and GTA IV's video memory, half of it) took that. */
+unsigned long long ps4_vm_memory_total( void )
+{
+    static unsigned long long total;
+
+    if (!total) total = sceKernelGetDirectMemorySize();
+    return total;
+}
+
 /* A Chromium program (Steam's web helper) sees the app's free memory less this much: it takes what it is
  * told it may have, and the app's other processes (a game) share it. Told all of it, the web helper grew
  * until the app's direct memory was gone (v00.56, v00.58: it died, then the app froze); told none, it
