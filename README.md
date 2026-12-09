@@ -30,8 +30,9 @@ machine. Windows programs run on the PS4's own CPU, their windows are drawn by W
 Direct3D goes through [DXVK](https://github.com/doitsujin/dxvk) to Vulkan on Mesa's RADV driver, ported to the PS4's
 GPU.
 
-It installs as an app on the home screen and opens on a desktop of its own: windows, a taskbar, a Start menu and
-your files. Steam signs in and downloads games there, and DRM-free PC games run from your files.
+It installs as an app on the home screen and opens in a **Library** of your games, beside a desktop of its own:
+windows, a taskbar, a Start menu and your files. Steam signs in and downloads games there, and DRM-free PC games run
+from your files. GTA IV and Bully: Scholarship Edition play.
 
 WinePS4 is early work. Steam and some games run, many programs don't yet, and the PS4's limits show: an app gets
 seven processes and about 1 GiB of memory for all of them (see [Good to know](#good-to-know)).
@@ -47,10 +48,16 @@ DLLs stand in for Windows'.
 - Windows' services and helpers start outside the PS4's seven processes for the app, which stay for programs and
   games.
 - Sound from every program, mixed into the PS4's audio out, and the network, with Mozilla's root certificates.
+- HTTPS for Windows programs (Schannel on OpenSSL), .NET programs and XNA games (Wine Mono), and web pages inside
+  programs (wine-gecko).
 
 **Games**
-- Direct3D 8, 9, 10 and 11 through DXVK 3.1.1, on Vulkan through Mesa's RADV on the PS4's GPU. Iron Snout runs at
-  60 fps.
+- Direct3D 8, 9, 10 and 11 through DXVK 3.1.1, on Vulkan through Mesa's RADV on the PS4's GPU. GTA IV plays at
+  37-60 fps, Bully: Scholarship Edition at its own 30 fps, Iron Snout at 60 fps.
+- **Fast 32-bit games**: Windows' events and locks live in shared memory and programs handle them themselves (as
+  Proton's ntsync), DXVK's calls are sent in batches, and a full-screen game's frame is copied straight to the screen.
+- **Videos and cutscenes** through Media Foundation and DirectShow, decoded by FFmpeg, and sound for XAudio2 and XACT
+  games (FAudio), with their streamed music read ahead from the disk.
 - A full-screen game covers the taskbar. The display is 1920 x 1080 at 60 Hz, made smaller for TVs that cut its
   edges.
 - **The DualShock 4 in games**: up to four controllers reach games as Xbox controllers (XInput, DirectInput), by
@@ -59,11 +66,20 @@ DLLs stand in for Windows'.
   turns past the screen's edge. Programs' own cursors are shown.
 - A frame counter for Direct3D games (Settings > Apps).
 
+**The Library and the quick menu**
+- **The Library**: your Steam games and programs as a grid of covers (Steam's own pictures, or yours), the screen
+  WinePS4 opens on. Cross starts a game. Triangle opens its menu and **its own settings**: Windows version,
+  processor cores, DXVK or Wine's Direct3D, a frame cap, vertical sync and more.
+- **Start without Steam**: a Steam game you own and installed on the console can start without the Steam client
+  (gbe_fork's Steam API), which leaves the PS4's processes and memory to the game.
+- **The quick menu**: **touch pad + L1 + R1**, in any game. Quit the game, give it the controller or take it back,
+  type into it, go to the Library, restart WinePS4 or exit.
+
 **Steam**
 - Start > Steam installs it from its own installer, then starts it. It signs in, and its store and library open in
   its own windows, where games download and install.
 - Its web views run in one process, at a lower priority than games, and its helpers that only take processes are
-  left out.
+  left out. While a game runs, Steam's web window waits instead of taking memory, and comes back when the game ends.
 
 **A desktop made for the PS4**
 - Windows 11's look, drawn by WinePS4 (no Microsoft artwork): a taskbar, the Start menu, desktop icons and shortcuts,
@@ -95,10 +111,12 @@ Tab or arrow keys.
    copy it to the PS4 (for example to `/data/pkg` over FTP), install it with GoldHEN's **Package Installer** and
    start **WinePS4** from the home screen.
 2. The first start copies Windows' files into `/data/WinePS4/prefix`, which takes about a minute (the Terminal says
-   so). A program you start meanwhile starts once Windows is ready.
+   so). A program you start meanwhile starts once Windows is ready. WinePS4 opens in the **Library**; Circle goes to
+   the desktop.
 3. Copy your programs or their installers to the PS4 over FTP, anywhere under `/data` or onto a USB drive. In
    **Files**, find them and open them: Cross twice, or Square and **Run**. Installers install to the C: drive as on
-   a PC, and Settings > Apps lists what's installed.
+   a PC, and Settings > Apps lists what's installed. Square on a program: **Add to Library**. Steam games join the
+   Library by themselves once installed.
 4. **Steam:** download `SteamSetup.exe` from [store.steampowered.com](https://store.steampowered.com) on a PC, copy it
    to **`/data/WinePS4/SteamSetup.exe`**, then open **Start > Steam**. Once Steam is installed, the same pin starts
    it. Click a field to sign in with the PS4's keyboard, or use a USB keyboard.
@@ -109,7 +127,8 @@ Tab or arrow keys.
 **Updating WinePS4:** install the newer package on top of the old one. Your C: drive, programs and settings stay
 in `/data/WinePS4`.
 
-**Closing WinePS4:** **Start > Power > Exit to the PS4 menu**. It ends every program first.
+**Closing WinePS4:** **Start > Power > Exit to the PS4 menu**, or **Exit to the PS4 menu** in the quick menu. It ends
+every program first.
 
 ## Controls
 
@@ -126,6 +145,8 @@ in `/data/WinePS4`.
 | Circle | Back: closes a dialog, a menu or Start; in Files, up a folder | Nothing |
 | D-pad | Steps through a menu's items or a dialog's buttons; the arrow keys in Files, Notepad and the hex editor; scrolls elsewhere | Nothing |
 | OPTIONS | The Start menu | The Start menu |
+| Touch pad + L1 + R1 | **The quick menu** | **The quick menu**, in games too |
+| OPTIONS + touch pad, held a second | Nothing | Close the program in front (again within 10 s: end it) |
 | PS button | The PS4's home screen | The PS4's home screen |
 
 Programs' windows are switched with their taskbar buttons (or Alt+Tab on a keyboard). The touch pad moves the
@@ -158,6 +179,43 @@ pad Tab, L3 Shift, R3 V, the D-pad 1 to 4.
 Each signed-in PS4 user's controller is another Xbox controller (up to four). Games' rumble reaches the DualShock 4.
 Settings > Bluetooth & devices > **Controller** sets who gets it: **Automatic**, always the **Pointer**, or whichever
 **Programs** is in front.
+
+### The Library
+
+The screen WinePS4 opens on (Settings > System > **Start screen** can make it the desktop instead). It lists the
+Steam games installed on the console, the programs you ran, and those you added (Square on a program in Files or on
+the desktop: **Add to Library**), the last played first.
+
+| Button | |
+|---|---|
+| D-pad, left stick | Choose a game |
+| Cross | Start it (a Steam game through Steam, or without Steam when its settings say so) |
+| Triangle, Square, OPTIONS | Its menu: Play, Start with or without Steam, **Game settings**, Open file location, Rename, Cover picture, Remove from Library; and Add a program, Show removed items, Read the list again, Desktop |
+| L1 / R1 | The previous / next page |
+| Circle | The desktop (Start > Library or the desktop's Library icon brings it back) |
+
+A game's window hides the Library, and when the game ends the Library comes back. Covers come from
+`/data/WinePS4/covers/` (named after the game's Steam app id, title or program, `.jpg` or `.png`), a `cover.jpg` next
+to the program, Steam's own library pictures, or else the program's icon. Nothing is downloaded.
+
+**Game settings** (Triangle > Game settings) are a game's own: the Windows version it sees, its processor cores,
+DXVK or Wine's Direct3D, DXVK's frame counter, a frame cap, vertical sync, anisotropic filtering, any `dxvk.conf` line,
+the Diagnostics switches that act in a program, and any environment variable. They apply the next time it starts.
+
+### The quick menu
+
+Press **touch pad + L1 + R1** together, in a game or anywhere else. The same buttons, Circle or OPTIONS close it. The
+game keeps running behind it, but gets no buttons while it is open.
+
+- **Resume**
+- **Quit (the game)**: Cross twice. The game is asked to close, as with Alt+F4, and ended if it still runs 6 seconds
+  later.
+- **Controller**: give it to the game, or back to the pointer (as L1+L2+R1+R2, and remembered).
+- **Type into (the game)**: the PS4's keyboard.
+- **Library**, **Restart WinePS4** and **Exit to the PS4 menu** (Cross twice).
+
+Settings > System > **Quick menu** changes its buttons (**Change**, then hold the new ones together for 2 seconds),
+puts back the default, or turns it off.
 
 ### Keyboard and mouse
 
@@ -204,10 +262,10 @@ or media player.
 
 | Page | What's in it |
 |---|---|
-| System | The console, the memory for Windows programs, the storage left on `/data`, the **screen area** (the PS4's own Display Area setting at first, or 100% to 85%, for TVs that cut the picture's edges), **Remove WinePS4's files**, and the credits |
+| System | The console, the memory for Windows programs, the storage left on `/data`, the **screen area** (the PS4's own Display Area setting at first, or 100% to 85%, for TVs that cut the picture's edges), the **Start screen** (Library or Desktop), **Remove WinePS4's files**, the **Quick menu**'s buttons, and the credits |
 | Bluetooth & devices | **Mouse speed** and **Left stick and touch pad speed** (1 to 20, 10 at first), **Pointer size**, **Open the PS4's keyboard for a text field clicked** (on), and **Controller**: Automatic, Pointer or Programs, with the programs you gave the controller or the pointer |
 | Personalization | **Theme** (Dark or Light) and **Background**: a picture (WinePS4's own, or your photo) or a solid colour |
-| Apps | Five switches for programs, then **Installed apps**, each with its Uninstall button |
+| Apps | Seven switches for programs, then **Installed apps**, each with its Uninstall button |
 | Diagnostics | Logs and reports, each with its own switch |
 
 **Apps** (all on at first):
@@ -222,6 +280,8 @@ or media player.
   without the GPU.
 - **Frame counter in games** (off at first): frames per second in the corner of Direct3D 8 to 11 games, from the
   next game started.
+- **Steam games without Steam**: the Library's **Start without Steam** for Steam games (gbe_fork).
+- **Per-game settings**: each game's own settings from the Library; off, all of them are left unread.
 
 **Diagnostics:**
 
@@ -240,6 +300,10 @@ or media player.
 | Threads take turns | On | Programs' threads get Windows-like time slices (round robin), so a game's busy threads don't keep a core from the others |
 | Starvation guard | On | A thread of the app left without a core for a second runs at a higher priority for a moment |
 
+Below them, each of WinePS4's speed-ups and fixes has its own off switch, in case a program misbehaves with it: fast
+waits, frames in shared memory, full-screen games shown directly, DXVK's call batching, the sound buffer and XACT's
+streaming, launchers' windows waiting during games, and more. Each row says what it does and since which version.
+
 The switches are saved in `/data/WinePS4/env.txt` and apply to programs started afterwards; the Starvation guard and
 Direct shared memory after **Start > Power > Restart WinePS4**.
 
@@ -253,7 +317,10 @@ Everything lives in **`/data/WinePS4/`**:
 - `run.txt`: a program to start every time WinePS4 starts, one argument per line (lines starting with `#` are
   skipped).
 - `env.txt`: the Settings switches, and any environment variable as `NAME=value`.
-- `desktop.ini`, `recent.txt`: the theme, background and pointer speed, and your recent programs.
+- `desktop.ini`, `recent.txt`: the theme, background, pointer speed, start screen and quick menu buttons, and your
+  recent programs.
+- `library.txt`, `covers/`, `profiles/`: the Library's list (programs added, removed, renamed), your cover pictures,
+  and each game's own settings.
 - `Recycle Bin/`: what you deleted from `/data`.
 - `shadercache/`: Vulkan's shaders, made again when missing.
 - `ca-certificates.crt` (optional): your own list of root certificates, used instead of the package's.
@@ -266,9 +333,13 @@ deletes elsewhere or never finishes.
 ## FAQ
 
 **Which programs work?**
-Steam (signing in, its store and library, downloading games) and Iron Snout (32-bit, Direct3D 11, 60 fps) have run
-on the console. Many programs don't run yet: see [Good to know](#good-to-know) for what's missing. Reports of what
-runs and what doesn't are welcome.
+Steam (signing in, its store and library, downloading games), GTA IV (Direct3D 9, 37-60 fps), Bully: Scholarship
+Edition (30 fps) and Iron Snout (Direct3D 11, 60 fps) have run on the console; GTA San Andreas starts. Many programs
+don't run yet: see [Good to know](#good-to-know) for what's missing. Reports of what runs and what doesn't are
+welcome.
+
+**How do I quit a game with the controller?**
+Press **touch pad + L1 + R1** for the quick menu, then **Quit**, Cross twice (see [The quick menu](#the-quick-menu)).
 
 **Can I play games with the controller?**
 Yes, since v00.72: games that read controllers get the DualShock 4 as an Xbox controller, and others get it as keys
@@ -307,9 +378,12 @@ set up for the base PS4's GPU, so games' 3D may not draw right there. Reports ar
 - **Graphics:** one display mode, 1920 x 1080 at 60 Hz, and one program at a time on the GPU.
 - **Memory:** Windows' background programs, explorer and launchers (Steam and its web helper) run a smaller copy
   of the app without the GPU's driver, so they take about half as much of that memory.
-- **Not there yet:** video playback, OpenGL, Direct3D 12, .NET programs (no Wine Mono), web pages inside programs
-  (no Wine Gecko), the Steam overlay, a clipboard shared with programs (**Paste text** types the desktop's text
-  instead), the touch pad and motion sensors in games, and microphones.
+- **New and untested on the console yet:** videos and cutscenes (Media Foundation, DirectShow), .NET programs and XNA
+  games (Wine Mono), web pages inside programs (wine-gecko), HTTPS for programs, starting Steam games without Steam,
+  per-game settings, and v01.29's fix for XACT games' music and speech (Bully). Reports are welcome.
+- **Not there yet:** Direct3D 12, the Steam overlay, a clipboard shared with programs (**Paste text** types the
+  desktop's text instead), the touch pad and motion sensors in games, and microphones. OpenGL goes through Mesa's
+  Zink on Vulkan, and has had little testing.
 - How the port works, and what changed in each version: **[NOTES.md](NOTES.md)**. Building it:
   **[docs/BUILDING.md](docs/BUILDING.md)** (it needs [ps4-kit](https://github.com/iHaiDeeZ/ps4-kit), the PS4 base of these ports).
 
@@ -318,7 +392,12 @@ set up for the base PS4's GPU, so games' 3D may not draw right there. Reports ar
 - **[Wine](https://www.winehq.org)** and its developers: everything that runs the programs
 - **[DXVK](https://github.com/doitsujin/dxvk)**: Direct3D on Vulkan
 - **[Mesa](https://mesa3d.org)**: the RADV Vulkan driver that draws the games
-- **[Proton](https://github.com/ValveSoftware/Proton)**: the defaults WinePS4 follows in places
+- **[Proton](https://github.com/ValveSoftware/Proton)**: the defaults WinePS4 follows in places, and stability fixes
+  from its Wine
+- **[prospero-win](https://github.com/leolobato/playden-ps5)** and **[OrbisDesk](https://github.com/jl-casella/OrbisDesk)**:
+  the other Wine ports for PlayStation, whose fixes and ideas WinePS4 took up
+- **[Wine Mono](https://gitlab.winehq.org/mono/wine-mono)**, **wine-gecko** and
+  **[gbe_fork](https://github.com/Detanup01/gbe_fork)**: .NET, web pages, and Steam games without Steam
 - **[FreeType](https://freetype.org)**, **[FFmpeg](https://ffmpeg.org)** and **[stb](https://github.com/nothings/stb)**:
   fonts and pictures
 - **[OpenOrbis](https://github.com/OpenOrbis)** and **[PacBrew](https://github.com/PacBrew)**: the PS4 toolchains
