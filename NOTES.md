@@ -1980,3 +1980,19 @@ WinePS4 opens in the Library (the cover grid of v01.19) unless Settings > System
 desktop.ini now keeps `start_screen=library|desktop`; an old `start=desktop` is not read, because v01.19-v01.29
 wrote it whether or not it was chosen (an old `start=library` still counts). Circle in the Library goes to the
 desktop as before. Also has v01.29 (XACT streaming banks read where they start), not yet tested.
+
+## v01.31: the quick menu (2026-12-09, untested on the console)
+
+The controller's touch pad + L1 + R1 (pressed together, once per press, in games too) opens a menu over
+whatever is in front; the same buttons, Circle or OPTIONS close it. Items: Resume; Quit <game> (Cross twice:
+SC_CLOSE as Alt+F4, and if its process still runs 6 s later it is ended as Task Manager's End task);
+Controller: give it to <game> / back to the pointer (the L1+L2+R1+R2 choice, remembered); Type into <game>
+(the PS4's keyboard, text to it); Library; Restart WinePS4 and Exit to the PS4 menu (Cross twice). The header
+shows the clock and Windows' free direct memory. The game keeps running; it gets no buttons while the menu is
+open, nor after until every button that closed it is let go (qmenu.hold_pads; keys-mode games' keys are let
+go). D-pad or left stick moves, Cross picks; the touch pad or a mouse points and clicks (outside: resume).
+- input.cpp: input_set_quick_combo (ORBIS bits, 0 off) sets Input.pad_quick; two of its buttons held keep the
+  desktop's buttons still (the touch pad + L1 doesn't page the Library); Input.pad_raw = every pad's buttons.
+- Settings > System > Quick menu: Change (hold the new buttons together 2 s; one button alone cancels; combos
+  that clash with L1+L2+R1+R2 or OPTIONS+touch pad, as part or superset, are refused), Default, Off.
+  desktop.ini quick_menu=0x<bits>|off. Also has v01.29 and v01.30, not yet tested.

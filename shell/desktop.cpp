@@ -97,6 +97,35 @@ int stick_speed = 10;
 int pointer_size = 1;
 enum class PadMode { Automatic, Pointer, Programs };
 PadMode pad_mode = PadMode::Automatic;
+// (v01.31) The quick menu: the controller's buttons for it (the PS4's bits; 0: none; Settings > System >
+// Quick menu, desktop.ini quick_menu=) open it over whatever is in front, a game too. It takes the
+// controller while it is open: the game gets no buttons, and none until all that closed it are let go.
+uint32_t quick_buttons = input_quick_combo_default();
+struct QuickMenu {
+    bool open = false;
+    int sel = 0;              // the chosen item
+    bool pointer = false;     // the pointer (touch pad, mouse) chose last, not the D-pad
+    int pid = 0;              // the program in front when it opened (0: none)
+    uint64_t hwnd = 0;        // its window
+    std::string title, name;  // its title, its file name (lower case: game mode's choice is kept by it)
+    bool game_on = false;     // the controller was its (game mode)
+    std::string confirm;      // the item that asks to be picked again ("quit", "restart", "exit")
+    bool hold_pads = false;   // after it closed: the programs get no buttons until all are let go
+} qmenu;
+// a program the quick menu asked to quit: ended if it still runs when `at` comes
+struct QuitWait {
+    int pid = 0;
+    double at = 0;
+    std::string title;
+} quit_wait;
+// Settings > System > Quick menu > Change: the buttons held together 2 seconds become the quick menu's
+struct QuickCapture {
+    bool active = false;
+    bool wait_release = false;  // (the Cross that pressed Change: let go first)
+    uint32_t buttons = 0;       // held now
+    double since = 0, started = 0;
+    std::string note;           // why the last ones were refused
+} quick_set;
 // programs (file names, lower case) the player gave back to the pointer with L1+L2+R1+R2, and those
 // given the controllers although they opened none (they get them as keys and the mouse)
 std::set<std::string> pad_declined, pad_given;
@@ -433,6 +462,10 @@ void save_desktop() {
         std::fprintf(f, "controller_given=%s\n", join(pad_given).c_str());
         std::fprintf(f, "display_area=%s\n", display_area_auto ? "auto" : std::to_string(display_area).c_str());
         std::fprintf(f, "start_screen=%s\n", lib.start ? "library" : "desktop");
+        if (quick_buttons)
+            std::fprintf(f, "quick_menu=0x%x\n", quick_buttons);
+        else
+            std::fprintf(f, "quick_menu=off\n");
         std::fclose(f);
     }
 }
@@ -506,6 +539,11 @@ void load_desktop() {
                         names.insert(name);
                     at = bar == std::string::npos ? rest.size() : bar + 1;
                 }
+            } else if (l.rfind("quick_menu=", 0) == 0) {
+                std::string why;
+                const uint32_t b = l == "quick_menu=off" ? 0u : static_cast<uint32_t>(std::strtoul(l.c_str() + 11, nullptr, 0));
+                quick_buttons = b == 0 || !input_combo_taken(b, why) ? b : input_quick_combo_default();
+                input_set_quick_combo(quick_buttons);
             } else if (l == "start=library" || l == "start_screen=library") {
                 lib.start = true;
             } else if (l == "start_screen=desktop") {
@@ -4825,6 +4863,9 @@ Rect pad_program_forget(const Window &w, int i) { const Rect r = pad_program_row
 Rect display_card(const Window &w) { return card_at(w, 376, 84); }
 Rect start_card(const Window &w) { return card_at(w, 470, 84); }  // (v01.19) the Start screen: Desktop or Library
 Rect remove_card(const Window &w) { return card_at(w, 564, 84); }
+// (v01.31) the quick menu's buttons: Change, Default, Off
+Rect quick_card(const Window &w) { return card_at(w, 658, 84); }
+Rect quick_button(const Window &w, int i) { const Rect r = quick_card(w); return Rect{r.x + r.w - 20 - (3 - i) * 128, r.y + 24, 122, 36}; }
 Rect remove_button(const Window &w) { const Rect r = remove_card(w); return Rect{r.x + r.w - 200, r.y + 24, 180, 36}; }
 // Apps: a row for each program installed, with its Uninstall button
 // (under the cards for Chromium programs in one process, for helpers left out and for processes
@@ -6522,6 +6563,9 @@ std::string settings_hit(const Window &w, float px, float py) {
                 return "startscreen" + std::to_string(i);
         if (remove_button(w).contains(px, py))
             return "removeall";
+        for (int i = 0; i < 3; i++)
+            if (quick_button(w, i).contains(px, py))
+                return "quickbtn" + std::to_string(i);
     } else if (w.page == PAGE_APPS) {
         if (fps_card(w).contains(px, py))
             return "fps";
@@ -6777,6 +6821,20 @@ void settings_click(Window &w, const std::string &part) {
             pad_given.erase(programs[i].first);
             pad_declined.erase(programs[i].first);
             save_desktop();
+        }
+    } else if (part.rfind("quickbtn", 0) == 0) {
+        const int i = number_after(part, "quickbtn");
+        if (i == 0) {  // Change: the buttons held together 2 seconds (quick_input)
+            quick_set = QuickCapture{};
+            quick_set.active = quick_set.wait_release = true;
+            quick_set.started = now_seconds();
+        } else {
+            quick_set = QuickCapture{};
+            quick_buttons = i == 1 ? input_quick_combo_default() : 0u;
+            input_set_quick_combo(quick_buttons);
+            save_desktop();
+            toast = Toast{quick_buttons ? "Quick menu: " + input_buttons_name(quick_buttons) : std::string("No buttons open the quick menu"),
+                          now_seconds() + 3};
         }
     } else if (part.rfind("startscreen", 0) == 0) {
         lib.start = number_after(part, "startscreen") == 1;
@@ -7850,7 +7908,27 @@ void draw_system_page(Canvas &c, const Window &w) {
     const Rect rb = remove_button(w);
     panel(c, rb.x, rb.y, rb.w, rb.h, 5, hover == id + "removeall" ? rgb(0xe0453a) : CLOSE_RED, rgb(0xa32317));
     c.text_centered(rb.x + rb.w / 2, rb.y + 24, "Remove...", 15, rgb(0xffffff));
-    int y = a.y + 678;
+    // (v01.31) the quick menu's buttons
+    r = quick_card(w);
+    panel(c, r.x, r.y, r.w, r.h, 6, quick_set.active ? CARD_HOT : CARD, quick_set.active ? ACCENT : CARD_BORDER);
+    c.text(r.x + 22, r.y + 32, quick_set.active ? "Quick menu: hold the buttons you want together for 2 seconds" : "Quick menu", 16, TEXT,
+           Weight::Regular, r.w - 440);
+    std::string about;
+    if (quick_set.active)
+        about = quick_set.wait_release ? (quick_set.note.empty() ? "Let go of every button first" : quick_set.note)
+              : quick_set.buttons    ? input_buttons_name(quick_set.buttons) + "..."
+                                     : "Two buttons or more (not L1+L2+R1+R2 nor OPTIONS+touch pad); one alone cancels";
+    else
+        about = quick_buttons ? input_buttons_name(quick_buttons) + " opens it, in games too: quit the game, the controller, the keyboard"
+                              : "Off: no buttons open it";
+    c.text(r.x + 22, r.y + 56, about, 14, TEXT3, Weight::Regular, r.w - 440);
+    const char *const quick_labels[] = {"Change", "Default", "Off"};
+    for (int i = 0; i < 3; i++) {
+        const Rect b = quick_button(w, i);
+        panel(c, b.x, b.y, b.w, b.h, 5, hover == id + "quickbtn" + std::to_string(i) ? BUTTON_HOT : BUTTON, BUTTON_BORDER);
+        c.text_centered(b.x + b.w / 2, b.y + 24, quick_labels[i], 15, TEXT);
+    }
+    int y = a.y + 772;
     const char *const lines[] = {
         "WinePS4 " WINEPS4_VERSION ": Windows programs on the PS4. Wine 11.0 (64-bit and 32-bit), wineserver in the app,",
         "each program a process of its own, Windows' memory in the PS4's direct memory.",
@@ -8406,12 +8484,14 @@ void draw_toast(Canvas &c) {
     c.text(x + 24, y + 34, toast.text, 15, TEXT);
 }
 
+void draw_quick_menu(Canvas &c);  // (v01.31, with game mode below)
+
 // Whether nothing of the desktop's lies over the programs' windows this frame, so that their changed
 // pixels may go straight into the scene (winwin_patch): no menu, Start, dialog, toast, copy, dragged
 // files, or desktop window over them
 bool quick_frame_allowed() {
-    if (lib.shown)
-        return false;  // (the Library covers the programs' windows)
+    if (lib.shown || qmenu.open)
+        return false;  // (the Library covers the programs' windows; the quick menu lies over them)
     if (popup != Popup::None || dragged.active || menu.open || dialog.open || !toast.text.empty() || job_status().running)
         return false;
     if (desktop_on_top)
@@ -8460,6 +8540,8 @@ void draw_scene(Canvas &c) {
         draw_menu(c);
     if (dialog.open)
         draw_dialog(c);
+    if (qmenu.open)
+        draw_quick_menu(c);  // (over everything)
 }
 
 // The resize pointers: a double arrow along (dx, dy), white with a dark outline, centred
@@ -8803,11 +8885,14 @@ bool update_game_mode(const Input &in, double t) {
     if (shown)
         toast = Toast{told, t + 4};
     game.on = on, game.keys = keys, game.pid = pid, game.name = name;
-    input_set_game_mode(on);
+    // (v01.31) the quick menu open: its buttons are the desktop's (the program's choice stays as it was);
+    // after it closed, the program gets none until all that closed it are let go
+    input_set_game_mode(on && !qmenu.open);
+    const bool held = qmenu.open || qmenu.hold_pads;
     // the programs' controllers: as they are while one has them (not as keys), else nothing pressed
     for (int i = 0; i < PAD_COUNT; i++) {
         PadState s = in.pads[i];
-        if (!on || keys) {
+        if (!on || keys || held) {
             const bool connected = s.connected;
             s = PadState{};
             s.connected = connected;
@@ -8840,7 +8925,7 @@ void game_keys(const Input &in, float dt) {
     static uint8_t sticks = 0;  // STICK_KEYS held
     static float rem_x = 0, rem_y = 0, wheel_wait = 0;
     static uint32_t buttons = 0;  // the mouse's buttons held (1 left, 2 right)
-    const PadState s = game.on && game.keys ? in.pads[0] : PadState{};
+    const PadState s = game.on && game.keys && !qmenu.open && !qmenu.hold_pads ? in.pads[0] : PadState{};
     for (const KeyMap &k : KEY_MAP)
         if ((s.buttons & k.pad) != (last.buttons & k.pad))
             winwin_key(k.vk, (s.buttons & k.pad) != 0, k.scan);
@@ -8885,6 +8970,278 @@ void game_keys(const Input &in, float dt) {
     if (flags)
         winwin_mouse_by(dx, dy, flags, wheel);
     last = s;
+}
+
+// --- the quick menu (v01.31) -------------------------------------------------------------------------
+// The controller's buttons for it (Settings > System > Quick menu; the touch pad + L1 + R1) open it over
+// whatever is in front, a game too, and close it again. Quit the game in front (asked to close, ended if
+// it still runs 6 s later), give the controller to it or back to the pointer, type into it with the PS4's
+// keyboard, the Library, restart WinePS4 or exit to the PS4's menu. The game keeps running under it.
+struct QuickItem {
+    std::string label, hint, action;
+    bool enabled = true;
+};
+
+std::vector<QuickItem> quick_items() {
+    std::vector<QuickItem> items;
+    const std::string who = qmenu.title.empty() ? std::string("the program") : qmenu.title;
+    items.push_back({"Resume", qmenu.pid ? "Back to " + who + " (Circle)" : "Close this menu (Circle)", "resume"});
+    if (qmenu.pid)
+        items.push_back({qmenu.confirm == "quit" ? "Quit " + who + "? Cross again" : "Quit " + who,
+                         "Asked to close as Alt+F4 does; ended if it still runs 6 seconds later", "quit"});
+    else
+        items.push_back({"Quit game", "No program is in front", "quit", false});
+    if (!qmenu.name.empty())
+        items.push_back({qmenu.game_on ? "Controller: back to the pointer" : "Controller: give it to " + who,
+                         "Remembered for " + qmenu.name + " (L1+L2+R1+R2 does the same)", "pad"});
+    else
+        items.push_back({"Controller", "No program in front to give it to", "pad", false});
+    items.push_back({"Type into " + who, "The PS4's keyboard; what you type goes to it", "keyboard", qmenu.pid != 0});
+    items.push_back({"Library", qmenu.pid ? "Your games; " + who + " keeps running behind it" : "Your games",
+                     "library", !lib.shown});
+    items.push_back({qmenu.confirm == "restart" ? "Restart WinePS4? Cross again" : "Restart WinePS4",
+                     "Ends every program, then starts WinePS4 again", "restart"});
+    items.push_back({qmenu.confirm == "exit" ? "Exit to the PS4 menu? Cross again" : "Exit to the PS4 menu",
+                     "Ends every program and WinePS4", "exit"});
+    return items;
+}
+
+constexpr int QUICK_W = 640, QUICK_HEAD = 104, QUICK_ITEM = 62, QUICK_FOOT = 52;
+Rect quick_rect() {
+    const int h = QUICK_HEAD + static_cast<int>(quick_items().size()) * QUICK_ITEM + QUICK_FOOT;
+    return Rect{(W - QUICK_W) / 2, (H - h) / 2, QUICK_W, h};
+}
+Rect quick_item_rect(int i) {
+    const Rect r = quick_rect();
+    return Rect{r.x + 12, r.y + QUICK_HEAD + i * QUICK_ITEM, r.w - 24, QUICK_ITEM - 4};
+}
+
+void open_quick() {
+    qmenu = QuickMenu{};
+    qmenu.open = true;
+    const uint64_t front = desktop_on_top || lib.shown ? 0 : winwin_active();
+    qmenu.pid = front ? winwin_pid(front) : 0;
+    qmenu.hwnd = front;
+    const ProcessView *p = qmenu.pid ? process_view(qmenu.pid) : nullptr;
+    qmenu.title = qmenu.pid ? winwin_title(qmenu.pid) : std::string();
+    if (qmenu.title.empty() && p)
+        qmenu.title = p->name;
+    qmenu.name = p ? lower(p->name) : std::string();
+    qmenu.game_on = game.on && game.pid == qmenu.pid;
+    menu.open = false;  // (the desktop's own menus close under it)
+    popup = Popup::None;
+    input_set_game_mode(false);  // (its buttons from the next reading of the controller)
+}
+
+void close_quick() {
+    qmenu.open = false;
+    qmenu.confirm.clear();
+    qmenu.hold_pads = true;    // (the program: until the buttons are let go)
+    input_held_back = true;    // (the desktop: the same)
+}
+
+void quick_pick(const QuickItem &it, double t) {
+    if (!it.enabled)
+        return;
+    const std::string &a = it.action;
+    if ((a == "quit" || a == "restart" || a == "exit") && qmenu.confirm != a) {
+        qmenu.confirm = a;  // (the label asks for Cross again)
+        return;
+    }
+    const std::string who = qmenu.title.empty() ? std::string("the program") : qmenu.title;
+    if (a == "resume") {
+        close_quick();
+    } else if (a == "quit") {
+        winwin_command(qmenu.hwnd, 0xf060);  // SC_CLOSE
+        quit_wait = QuitWait{qmenu.pid, t + 6, who};
+        toast = Toast{"Quitting " + who, t + 4};
+        close_quick();
+    } else if (a == "pad") {
+        if (qmenu.game_on)
+            pad_declined.insert(qmenu.name), pad_given.erase(qmenu.name);
+        else
+            pad_given.insert(qmenu.name), pad_declined.erase(qmenu.name);
+        save_desktop();
+        close_quick();  // (game mode tells the new owner in a toast)
+    } else if (a == "keyboard") {
+        close_quick();
+        if (keyboard_open("Type into " + who, "")) {
+            text_request = TextRequest{};
+            text_request.what = TextFor::Wine;
+        }
+    } else if (a == "library") {
+        close_quick();
+        show_library(true);
+    } else if (a == "restart") {
+        ps4_end_programs();
+        const int r = sceSystemServiceLoadExec("/app0/eboot.bin", nullptr);
+        char text[120];
+        std::snprintf(text, sizeof text, "WinePS4 could not restart itself (%08x).", static_cast<unsigned>(r));
+        close_quick();
+        show_message("Restart WinePS4", text);
+    } else if (a == "exit") {
+        ps4_boot_trace("shell: exit to the PS4 menu (the quick menu)");
+        ps4_end_programs();
+        usbmouse_stop();
+        exit(0);
+    }
+}
+
+// Once a frame, before the desktop's own handling of the input: true when something changed. While the
+// quick menu is open (or Settings takes new buttons for it), this frame's buttons are taken from `in`.
+bool quick_input(Input &in, double t) {
+    bool changed = false;
+    // a program asked to quit that still runs 6 s later is ended (Task Manager's End task)
+    if (quit_wait.pid) {
+        if (!process_view(quit_wait.pid)) {
+            quit_wait = QuitWait{};
+        } else if (t >= quit_wait.at) {
+            ps4_local_kill(quit_wait.pid);
+            toast = Toast{"Ended " + quit_wait.title + " (it did not close within 6 seconds)", t + 4};
+            quit_wait = QuitWait{};
+            changed = true;
+        }
+    }
+    if (qmenu.hold_pads && !in.pad_raw)
+        qmenu.hold_pads = false;
+    const auto take_buttons = [&] {
+        in.pressed = in.released = in.repeat = in.held = 0;
+        in.scroll = 0;
+        in.pad_chord = in.pad_close = in.pad_quick = false;
+    };
+    // Settings > System > Quick menu > Change: the buttons held together 2 seconds
+    if (quick_set.active) {
+        const uint32_t b = in.pad_raw;
+        if (quick_set.wait_release) {
+            if (!b)
+                quick_set.wait_release = false;
+        } else if (b != quick_set.buttons) {
+            quick_set.buttons = b;
+            quick_set.since = t;
+            changed = true;
+        } else if (b && t - quick_set.since >= 2.0) {
+            std::string why;
+            if (__builtin_popcount(b) == 1) {  // (one button alone: not now after all)
+                quick_set = QuickCapture{};
+                toast = Toast{"Quick menu: still " + (quick_buttons ? input_buttons_name(quick_buttons) : std::string("off")), t + 3};
+                input_held_back = true;
+            } else if (input_combo_taken(b, why)) {
+                quick_set.note = why + ": hold others";
+                quick_set.wait_release = true;
+            } else {
+                quick_buttons = b;
+                input_set_quick_combo(b);
+                save_desktop();
+                quick_set = QuickCapture{};
+                toast = Toast{"Quick menu: " + input_buttons_name(b), t + 4};
+                input_held_back = true;
+            }
+            changed = true;
+        }
+        if (quick_set.active && !b && t - quick_set.started > 20) {
+            quick_set = QuickCapture{};  // (nothing held for a while: the buttons stay as they were)
+            changed = true;
+        }
+        take_buttons();
+        return changed;
+    }
+    if (in.pad_quick) {
+        if (qmenu.open)
+            close_quick();
+        else
+            open_quick();
+        take_buttons();
+        return true;
+    }
+    if (!qmenu.open)
+        return changed;
+    const auto items = quick_items();
+    const int n = static_cast<int>(items.size());
+    // the pointer (touch pad, mouse) over an item chooses it
+    if (in.pointer_dx != 0 || in.pointer_dy != 0) {
+        for (int i = 0; i < n; i++)
+            if (items[i].enabled && quick_item_rect(i).contains(in.x, in.y) && (qmenu.sel != i || !qmenu.pointer)) {
+                qmenu.sel = i, qmenu.pointer = true;
+                changed = true;
+            }
+    }
+    if (in.repeat & (BTN_UP | BTN_DOWN)) {
+        const int step = (in.repeat & BTN_UP) ? -1 : 1;
+        int i = qmenu.sel;
+        for (int k = 0; k < n; k++) {
+            i = (i + step + n) % n;
+            if (items[i].enabled)
+                break;
+        }
+        if (i != qmenu.sel)
+            qmenu.confirm.clear();
+        qmenu.sel = i, qmenu.pointer = false;
+        changed = true;
+    }
+    if (in.pressed & BTN_CLICK) {
+        int i = qmenu.sel;
+        if (qmenu.pointer) {  // (the pointer chose last: the item under it; a click outside the menu resumes)
+            i = -1;
+            for (int k = 0; k < n; k++)
+                if (quick_item_rect(k).contains(in.x, in.y))
+                    i = k;
+            if (i < 0 && !quick_rect().contains(in.x, in.y))
+                i = 0;
+        }
+        if (i >= 0 && i < n) {
+            qmenu.sel = i;
+            quick_pick(items[i], t);
+        }
+        changed = true;
+    } else if (in.pressed & (BTN_BACK | BTN_START)) {
+        if (!qmenu.confirm.empty())
+            qmenu.confirm.clear();  // (Circle: not this one after all)
+        else
+            close_quick();
+        changed = true;
+    }
+    take_buttons();
+    return changed;
+}
+
+void draw_quick_menu(Canvas &c) {
+    const auto items = quick_items();
+    const Rect r = quick_rect();
+    c.fill_rect(0, 0, W, H, rgb(0x000000, 0x70));
+    c.blit(shadow_for(r.w, r.h, true), r.x - SHADOW, r.y - SHADOW);
+    panel(c, r.x, r.y, r.w, r.h, RADIUS + 4, DIALOG_BG, POPUP_BORDER);
+    c.text(r.x + 30, r.y + 48, "Quick menu", 22, TEXT, Weight::Bold);
+    std::time_t now = std::time(nullptr);
+    std::tm local{};
+    localtime_r(&now, &local);
+    char clock[16];
+    std::strftime(clock, sizeof clock, "%H:%M", &local);
+    const double free_gib = ps4_vm_direct_total_free() / double(1ull << 30);
+    char right[64];
+    std::snprintf(right, sizeof right, "%s   %.1f GB free", clock, free_gib);
+    c.text(r.x + r.w - 30 - c.text_width(right, 15), r.y + 46, right, 15, TEXT2);
+    const std::string sub = qmenu.pid ? (qmenu.title.empty() ? std::string("A program") : qmenu.title) + " is in front; it keeps running"
+                                      : std::string("No program in front");
+    c.text(r.x + 30, r.y + 78, sub, 15, TEXT3, Weight::Regular, r.w - 60);
+    for (int i = 0; i < static_cast<int>(items.size()); i++) {
+        const QuickItem &it = items[i];
+        const Rect ir = quick_item_rect(i);
+        const bool asks = !qmenu.confirm.empty() && it.action == qmenu.confirm;
+        if (i == qmenu.sel && it.enabled)
+            c.fill_round_rect(ir.x, ir.y, ir.w, ir.h, 6, asks ? CLOSE_RED : SELECTED);
+        if (i == qmenu.sel && it.enabled && !asks)
+            c.fill_round_rect(ir.x, ir.y + 12, 4, ir.h - 24, 2, ACCENT);
+        const Color label = !it.enabled ? DISABLED : asks ? rgb(0xffffff) : TEXT;
+        const Color hint = !it.enabled ? DISABLED : asks ? rgb(0xffe0dc) : TEXT3;
+        c.text(ir.x + 22, ir.y + 26, it.label, 17, label, i == qmenu.sel ? Weight::Bold : Weight::Regular, ir.w - 44);
+        c.text(ir.x + 22, ir.y + 48, it.hint, 13, hint, Weight::Regular, ir.w - 44);
+    }
+    const int fy = r.y + r.h - QUICK_FOOT + 32;
+    c.cross_button(r.x + 42, fy - 5, 10);
+    int x = r.x + 58 + c.text(r.x + 58, fy, "Choose", 14, TEXT2);
+    c.circle_button(x + 26, fy - 5, 10);
+    x += 42 + c.text(x + 42, fy, "Back", 14, TEXT2);
+    c.text(x + 26, fy, input_buttons_name(quick_buttons) + ": open or close it", 14, TEXT3, Weight::Regular, r.x + r.w - x - 56);
 }
 
 void block_wine_signals() {
@@ -9007,7 +9364,7 @@ extern "C" void ps4_shell_run(const char *) {
         last = t;
         // (each phase marked: the freeze report tells where the loop stands, with no signal needed)
         ps4_desktop_phase("reading the controller");
-        input_set_stick_dpad(lib.shown);  // (the Library's grid: the left stick steps)
+        input_set_stick_dpad(lib.shown || qmenu.open);  // (the Library's grid, the quick menu: the left stick steps)
         Input in = input_poll(dt);
         last_input = in;
 
@@ -9032,6 +9389,9 @@ extern "C" void ps4_shell_run(const char *) {
         if (input_held_back && !in.held)
             input_held_back = false;
         const bool live = !input_held_back;
+        // (v01.31) the quick menu, and Settings taking new buttons for it: they take this frame's buttons
+        if (quick_input(in, t))
+            dirty = true;
 
         ps4_desktop_phase("taking the programs' output");
         if (program_changed.exchange(false)) {

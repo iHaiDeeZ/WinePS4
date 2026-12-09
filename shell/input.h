@@ -7,6 +7,7 @@
 #pragma once
 
 #include <cstdint>
+#include <string>
 
 #include "gamepad.h"
 
@@ -53,6 +54,11 @@ struct Input {
     bool pad_chord = false;
     // OPTIONS and the touch pad's button held together for a second (once per hold): close the program in front
     bool pad_close = false;
+    // (v01.31) the quick menu's buttons (input_set_quick_combo) all held on a controller (once per press)
+    bool pad_quick = false;
+    // (v01.31) every controller's buttons held now, the PS4's bits (ORBIS_PAD_BUTTON_*) OR'ed: Settings
+    // takes new quick menu buttons from them
+    uint32_t pad_raw = 0;
 };
 
 void input_open();
@@ -69,5 +75,16 @@ void input_warp(float x, float y);
 // (v01.19) The Library: the left stick steps like the D-pad (its repeat too) instead of moving the
 // pointer (the touch pad and a mouse still move it)
 void input_set_stick_dpad(bool on);
+// (v01.31) The quick menu's buttons, the PS4's bits (0: no quick menu); pressed together, in game mode
+// too, they set pad_quick. Two of them held keep the desktop's buttons and the pointer still (on the
+// way to all of them).
+void input_set_quick_combo(uint32_t buttons);
+// Its default: the touch pad's button + L1 + R1
+uint32_t input_quick_combo_default();
+// The buttons' names, as "Touch pad + L1 + R1"
+std::string input_buttons_name(uint32_t buttons);
+// Whether the buttons are a combo the desktop keeps for itself (L1+L2+R1+R2, OPTIONS+touch pad) or
+// part of one; why in reason
+bool input_combo_taken(uint32_t buttons, std::string &reason);
 
 } // namespace shell

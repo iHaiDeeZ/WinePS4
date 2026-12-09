@@ -63,7 +63,14 @@ struct Pad {
     bool chord_fired = false;      // (once per hold)
     float close_held = 0;          // OPTIONS + the touch pad's button held this long (v00.83)
     bool close_fired = false;
+    bool quick_fired = false;      // (v01.31) the quick menu's buttons: once per press
 };
+
+// the desktop's own combos (input_poll)
+constexpr uint32_t CHORD = ORBIS_PAD_BUTTON_L1 | ORBIS_PAD_BUTTON_L2 | ORBIS_PAD_BUTTON_R1 | ORBIS_PAD_BUTTON_R2;
+constexpr uint32_t CLOSE = ORBIS_PAD_BUTTON_OPTIONS | ORBIS_PAD_BUTTON_TOUCH_PAD;
+constexpr uint32_t QUICK_DEFAULT = ORBIS_PAD_BUTTON_TOUCH_PAD | ORBIS_PAD_BUTTON_L1 | ORBIS_PAD_BUTTON_R1;
+uint32_t quick_combo = QUICK_DEFAULT;
 
 Input state;
 int32_t user = -1;  // the first signed-in user (the mouse's)
@@ -236,6 +243,48 @@ void input_set_stick_dpad(bool on) {
     stick_dpad = on;
 }
 
+void input_set_quick_combo(uint32_t buttons) {
+    quick_combo = buttons;
+}
+
+uint32_t input_quick_combo_default() {
+    return QUICK_DEFAULT;
+}
+
+std::string input_buttons_name(uint32_t buttons) {
+    static const std::pair<uint32_t, const char *> NAMES[] = {
+        {ORBIS_PAD_BUTTON_TOUCH_PAD, "Touch pad"}, {ORBIS_PAD_BUTTON_OPTIONS, "OPTIONS"}, {ORBIS_PAD_BUTTON_L1, "L1"},
+        {ORBIS_PAD_BUTTON_R1, "R1"},               {ORBIS_PAD_BUTTON_L2, "L2"},           {ORBIS_PAD_BUTTON_R2, "R2"},
+        {ORBIS_PAD_BUTTON_L3, "L3"},               {ORBIS_PAD_BUTTON_R3, "R3"},           {ORBIS_PAD_BUTTON_CROSS, "Cross"},
+        {ORBIS_PAD_BUTTON_CIRCLE, "Circle"},       {ORBIS_PAD_BUTTON_SQUARE, "Square"},   {ORBIS_PAD_BUTTON_TRIANGLE, "Triangle"},
+        {ORBIS_PAD_BUTTON_UP, "Up"},               {ORBIS_PAD_BUTTON_DOWN, "Down"},       {ORBIS_PAD_BUTTON_LEFT, "Left"},
+        {ORBIS_PAD_BUTTON_RIGHT, "Right"},
+    };
+    std::string s;
+    for (const auto &[bit, name] : NAMES)
+        if (buttons & bit)
+            s += (s.empty() ? "" : " + ") + std::string(name);
+    return s.empty() ? std::string("none") : s;
+}
+
+bool input_combo_taken(uint32_t buttons, std::string &reason) {
+    // (one of the desktop's own, part of one or more than one: pressing either would set off both)
+    const auto clashes = [&](uint32_t own) { return (buttons & own) == buttons || (buttons & own) == own; };
+    if (__builtin_popcount(buttons) < 2) {
+        reason = "Hold two buttons or more";
+        return true;
+    }
+    if (clashes(CHORD)) {
+        reason = "L1+L2+R1+R2 gives the controller to a game and back";
+        return true;
+    }
+    if (clashes(CLOSE)) {
+        reason = "OPTIONS + touch pad closes the program in front";
+        return true;
+    }
+    return false;
+}
+
 void input_open() {
     sceUserServiceInitialize(nullptr);
     scePadInit();
@@ -257,6 +306,8 @@ const Input &input_poll(float dt) {
     state.pad = false;
     state.pad_chord = false;
     state.pad_close = false;
+    state.pad_quick = false;
+    state.pad_raw = 0;
     state.mouse_dx = state.mouse_dy = 0;
     state.mouse_raw_dx = state.mouse_raw_dy = 0;
     state.wheel = 0;
@@ -268,15 +319,26 @@ const Input &input_poll(float dt) {
             state.pads[i] = PadState{};
             p.chord_held = 0, p.chord_fired = false;
             p.close_held = 0, p.close_fired = false;
+            p.quick_fired = false;
             continue;
         }
         state.pad = true;
         state.pads[i] = xinput_state(data);
         set_motors(p, i, now);
         const uint32_t b = data.buttons;
+        state.pad_raw |= b;
 
+        // (v01.31) the quick menu's buttons (the touch pad + L1 + R1 unless Settings chose others): at once,
+        // once per press, in game mode too
+        if (quick_combo && (b & quick_combo) == quick_combo) {
+            if (!p.quick_fired) {
+                p.quick_fired = true;
+                state.pad_quick = true;
+            }
+        } else {
+            p.quick_fired = false;
+        }
         // L1+L2+R1+R2 held half a second: game mode on or off (the PS button is the system's)
-        constexpr uint32_t CHORD = ORBIS_PAD_BUTTON_L1 | ORBIS_PAD_BUTTON_L2 | ORBIS_PAD_BUTTON_R1 | ORBIS_PAD_BUTTON_R2;
         if ((b & CHORD) == CHORD) {
             p.chord_held += dt;
             if (p.chord_held >= 0.5f && !p.chord_fired) {
@@ -287,7 +349,6 @@ const Input &input_poll(float dt) {
             p.chord_held = 0, p.chord_fired = false;
         }
         // OPTIONS + the touch pad's button held a second: the program in front is closed, as Alt+F4 (v00.83)
-        constexpr uint32_t CLOSE = ORBIS_PAD_BUTTON_OPTIONS | ORBIS_PAD_BUTTON_TOUCH_PAD;
         if ((b & CLOSE) == CLOSE) {
             p.close_held += dt;
             if (p.close_held >= 1.f && !p.close_fired) {
@@ -297,8 +358,9 @@ const Input &input_poll(float dt) {
         } else {
             p.close_held = 0, p.close_fired = false;
         }
-        if (game_mode || __builtin_popcount(b & CHORD) >= 2)
-            continue;  // (the programs' now; or the shoulders on their way to the chord: R2 doesn't click)
+        if (game_mode || __builtin_popcount(b & CHORD) >= 2 || (quick_combo && __builtin_popcount(b & quick_combo) >= 2))
+            continue;  // (the programs' now; or the shoulders on their way to the chord: R2 doesn't click; or
+                       // the quick menu's buttons on their way: the touch pad + L1 doesn't page the Library)
 
         if (b & (ORBIS_PAD_BUTTON_CROSS | ORBIS_PAD_BUTTON_R2)) held |= BTN_CLICK;
         if (b & ORBIS_PAD_BUTTON_SQUARE) held |= BTN_MENU;
