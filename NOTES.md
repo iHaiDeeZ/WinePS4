@@ -2136,3 +2136,12 @@ depth, one DRAW_INDEX_AUTO then 16 small DRAW_INDEX_2 tristrips (50-500 indices)
 7 forward branches, no loop); the next pass 128x128. LLVM 18-22 can't disassemble GFX7 (bonaire); backward branches
 scanned by hand. Not found yet; next: WineD3D for this game (Library page: Direct3D "Wine's own") to tell DXVK's
 shaders from the rest, and code.bin keeping whole main VS bodies (s_setpc targets) for the next trace.
+
+## v01.39: Wine's own Direct3D in 32-bit games (2026-12-10, untested)
+
+Ultimate Spider-Man on Wine's own Direct3D (its page, to test the GPU hang without DXVK) crashed at once: wined3d's
+chunk allocator maps buffers persistently (GL_ARB_buffer_storage); opengl32's wow64 side makes those through exported
+Vulkan memory, vkGetMemoryFdKHR failed (-2) on the PS4, the map returned NULL and wined3d wrote through it (ucrtbase
+memcpy). Wine (dlls/opengl32/unix_wgl.c, initialize_vk_device): on the PS4 that path says no, so GL_ARB_buffer_storage
+is hidden from 32-bit programs (and GL capped at 4.3 for them, Wine's own rule) and wined3d maps buffers the ordinary
+way. Settings > Diagnostics > OpenGL buffer storage for 32-bit games (WINEPS4_GL_BUFFER_STORAGE=1) puts it back.
