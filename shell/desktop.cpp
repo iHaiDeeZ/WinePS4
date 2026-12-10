@@ -1295,6 +1295,7 @@ const Toggle TOGGLES[] = {
     {"Direct shared memory", "Tries programs' shared memory in the PS4's direct memory, not the 1 GiB all programs share (the PS4 refused it in v00.69); applies when WinePS4 starts again", "WINEPS4_SECTIONS_DIRECT", "1", ""},
     {"Threads take turns", "Programs' threads get Windows-like time slices (round robin): games' busy waits don't hold a core", "WINEPS4_THREADS_RR", "", "0"},
     {"GPU handover wait", "A GPU program started after another one ended waits 5 s and lets the PS4 finish resetting its compositor before it draws (Worms' game and GTA started twice broke the PS4's GPU)", "WINEPS4_GPU_WAIT", "", "0"},
+    {"GPU hang trace", "The GPU marks each draw as it reaches it: after a GPU hang, /data/Crema/gpu/gpu-hang.txt shows the draw it stopped on (costs some speed; for finding a game's hang)", "RADV_PS4_TRACE", "1", ""},
     {"Frames in shared memory", "A game's frames go to the desktop through memory both map: copied once, not through the socket (five copies of each 8 MiB frame before v01.10); off: through the socket; applies to programs started after", "WINEPS4_FRAMES_SHM", "", "0"},
     {"Full-screen games shown directly", "A full-screen game's frame goes from its memory straight onto the screen (one copy, not three) while nothing of the desktop is over it; off: through its window and the desktop's scene, as before v01.12", "WINEPS4_FRAMES_DIRECT", "", "0"},
     {"Frames sent apart","A game's frames go to the desktop from a thread of their own and it doesn't wait for the desktop (off: in its present, as before v00.85)", "WINEPS4_FRAMES_ASYNC", "", "0"},
@@ -3925,7 +3926,7 @@ struct PageRow {
 
 // Settings > Diagnostics' switches that act in a program's own process (the rest are the desktop's, or
 // apply when WinePS4 starts again)
-const char *const PAGE_TOGGLES[] = {"WINEPS4_REAL_RAM", "WINEPS4_SYSCALL_PROFILE", "WINEPS4_HANG_DUMP", "WINEDEBUG", "WINEPS4_VM_LOG", "WINEPS4_FILE_READ_LOG", "WINEPS4_SOCKET_LOG",
+const char *const PAGE_TOGGLES[] = {"WINEPS4_REAL_RAM", "WINEPS4_SYSCALL_PROFILE", "RADV_PS4_TRACE", "WINEPS4_HANG_DUMP", "WINEDEBUG", "WINEPS4_VM_LOG", "WINEPS4_FILE_READ_LOG", "WINEPS4_SOCKET_LOG",
                                     "WINEPS4_VULKAN_LOG", "WINEPS4_AUDIO_LOG", "WINEPS4_CODE_PROFILE", "WINEPS4_SOUND_FIR",
                                     "WINEPS4_CRASH_TRACE", "WINEPS4_THREADS_RR", "WINEPS4_GPU_WAIT", "WINEPS4_FRAMES_SHM",
                                     "WINEPS4_FRAMES_DIRECT", "WINEPS4_FRAMES_ASYNC", "WINEPS4_FAST_SYNC_32", "WINEPS4_FAST_QPC",
@@ -3997,7 +3998,7 @@ const Toggle *toggle_by_key(const std::string &key) {
 const char *const DIAG_KEYS[] = {"WINEDEBUG", "WINEPS4_VM_LOG", "WINEPS4_FILE_READ_LOG", "WINEPS4_MOUSE_LOG",
                                  "WINEPS4_THREAD_PROFILE", "WINEPS4_CODE_PROFILE", "WINEPS4_SYSCALL_PROFILE",
                                  "WINEPS4_SERVER_PROFILE", "WINEPS4_VK_BATCH_LOG", "WINEPS4_CODESHARE_PROBE",
-                                 "WINEPS4_CALL_PROBE"};
+                                 "WINEPS4_CALL_PROBE", "RADV_PS4_TRACE"};
 
 void diagnostics_off() {
     int n = 0;

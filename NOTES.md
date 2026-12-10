@@ -2117,3 +2117,13 @@ real memory), "I want to improve the performance of all games including gta iv".
 - Files and the D-pad: up/down chose the next entry (arrow keys) but the pointer stayed, so Cross clicked whatever was
   under it. The pointer now goes to the chosen entry's name, and Cross on it (pointer not moved since) opens it, as
   a double click; moved by hand, Cross clicks as before.
+
+## v01.38: GPU hang trace switch (2026-12-10, untested)
+
+v01.37 tested on the Pro: the user folders were made (13), Ultimate Spider-Man got past its save files, the intros and
+into the first level's in-game cutscene (S01_FaPr_IGC1), then a GPU hang at 72.8 s (submission 3914: 61 ordinary
+draws, rect lists, tri lists and strips, DMA_DATA copies, nothing odd in the packets; no DRAW_INDIRECT_MULTI) and the
+PS4 closed the app ~60 s later. (The desktop's thread also stood in libSceIme, IpmWSv0, after an IME flush error
+0x80020003, once the GPU had hung.) Without trace ids the report can't say which draw the GPU stopped on:
+Settings > Diagnostics > GPU hang trace (RADV_PS4_TRACE=1, also per game, in Profilers and logs off's list) turns on
+the driver's per-draw trace ids and flight recorder (/data/Crema/gpu/flight). Next: the user's hang report with it.
