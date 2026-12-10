@@ -2145,3 +2145,12 @@ Vulkan memory, vkGetMemoryFdKHR failed (-2) on the PS4, the map returned NULL an
 memcpy). Wine (dlls/opengl32/unix_wgl.c, initialize_vk_device): on the PS4 that path says no, so GL_ARB_buffer_storage
 is hidden from 32-bit programs (and GL capped at 4.3 for them, Wine's own rule) and wined3d maps buffers the ordinary
 way. Settings > Diagnostics > OpenGL buffer storage for 32-bit games (WINEPS4_GL_BUFFER_STORAGE=1) puts it back.
+
+## v01.40: Wine's own Direct3D draws (no pinned memory either) (2026-12-10, untested)
+
+v01.39 on the Pro: Ultimate Spider-Man ran (videos, sound) on a black screen. With the Vulkan path off, opengl32's wow64
+side took GL_AMD_pinned_memory instead: zink imports program memory as a GPU buffer (VK_EXT_external_memory_host),
+radv's bo_from_ptr failed on the PS4 (ac_drm_create_bo_from_user_mem), wined3d's 64 MiB chunk (glBufferData) came back
+empty: 800 "glTexSubImage2D out of bounds PBO access" and a glReadBuffer(GL_COLOR_ATTACHMENT0) error every frame. On
+the PS4 neither path is used now (WINEPS4_GL_BUFFER_STORAGE=1 brings both back): buffer_storage is hidden from 32-bit
+programs, GL 4.3 at most for them, and their maps are Wine's copies.
