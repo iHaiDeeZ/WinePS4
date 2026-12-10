@@ -2127,3 +2127,12 @@ PS4 closed the app ~60 s later. (The desktop's thread also stood in libSceIme, I
 0x80020003, once the GPU had hung.) Without trace ids the report can't say which draw the GPU stopped on:
 Settings > Diagnostics > GPU hang trace (RADV_PS4_TRACE=1, also per game, in Profilers and logs off's list) turns on
 the driver's per-draw trace ids and flight recorder (/data/Crema/gpu/flight). Next: the user's hang report with it.
+
+Traced hang (v01.38, RADV_PS4_TRACE=1, the Pro): again ~10 s after S01_FaPr_IGC1.dat opened (submission 7347). The CP
+wrote trace id 0x19 (the draw after it reached), then stood at the wait before the next render pass (FLUSH_AND_INV_CB_META,
+PS/CS_PARTIAL_FLUSH, SURFACE_SYNC): a draw of the pass before never finished. That pass: a 256x256 RGBA8 target without
+depth, one DRAW_INDEX_AUTO then 16 small DRAW_INDEX_2 tristrips (50-500 indices), VS = RADV vertex prolog 0x44ffbf0400
+(s_setpc to main VS 0x44ff729200, longer than the 1 KiB mem-19.bin keeps: no loop in it), PS 0x44ffc2fa00 (179 dwords,
+7 forward branches, no loop); the next pass 128x128. LLVM 18-22 can't disassemble GFX7 (bonaire); backward branches
+scanned by hand. Not found yet; next: WineD3D for this game (Library page: Direct3D "Wine's own") to tell DXVK's
+shaders from the rest, and code.bin keeping whole main VS bodies (s_setpc targets) for the next trace.
