@@ -2176,3 +2176,13 @@ map with GL_MAP_FLUSH_EXPLICIT_BIT copies nothing in and copies each glFlushMapp
 flushed, nothing at unmap (the GL spec leaves unflushed bytes undefined). Read maps keep Wine's copies. Wine 247bb74.
 Settings > Diagnostics > Light OpenGL buffer maps for 32-bit games (WINEPS4_GL_LITE_MAPS=0: Wine's whole copies).
 v01.41's fence flush stays (harmless). wine.log says which way maps go once per program.
+
+## v01.43: the hang recorder keeps whole vertex shaders (2026-12-10, untested)
+
+v01.42 on the Pro: Ultimate Spider-Man ran at speed on Wine's own Direct3D and hung the GPU at the same place as on
+DXVK (just before the first level's gameplay: waiting for 2061, completed 2060, submitted 2106). Two Direct3D paths,
+one hang: the trigger is in the scene's draws or shaders as RADV builds them for the PS4, not in DXVK. The flight
+recorder (RADV_PS4_TRACE=1) now also keeps the main VS (the address in SPI_SHADER_USER_DATA_VS_2/3 that RADV's
+vertex prolog jumps to) in code.bin, and up to 16 KiB of each shader (was 4 KiB; mesa-gl commit "ps4 flight
+recorder: keep the main VS"). Note: WinePS4 runs the Pro in NEO mode while the driver describes the base PS4's GPU
+(2 SEs, 18 CUs; ac_ps4_info.h): IA_MULTI_VGT_PARAM then always has WD_SWITCH_ON_EOP=1 (safe), so likely not that.
