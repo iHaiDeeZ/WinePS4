@@ -2164,3 +2164,15 @@ flag, and zink only sends its batch when flushed (something else flushed every 4
 build/wine-wow64 for i386 and x64, cp --remove-destination into install/wine-wow64): the test always flushes;
 Settings > Diagnostics > Wine's Direct3D flushes on query tests (WINEPS4_WINED3D_FENCE_FLUSH=0: Wine's way). The
 glReadBuffer(GL_COLOR_ATTACHMENT0) error per frame is still there (open).
+
+## v01.42: 32-bit OpenGL buffer maps copy only what they must (2026-12-10, untested)
+
+v01.41 still drew one Ultimate Spider-Man frame per 4.34 s on Wine's own Direct3D. Thread and code profile: one
+game thread 100% of a core, 98% in memcpy (wineps4.bin), the other 100% in wow64.dll waiting for it. wined3d without
+ARB_buffer_storage maps a whole buffer object (glMapBufferRange(0, size, WRITE | FLUSH_EXPLICIT | UNSYNCHRONIZED))
+for each lock, and Wine's wow64 copy path (opengl32 unix_wgl.c wow64_map_buffer: the driver's map is above 4 GB)
+copied the whole buffer in from GPU memory (slow uncached reads) and the whole of it back at unmap. Now a write-only
+map with GL_MAP_FLUSH_EXPLICIT_BIT copies nothing in and copies each glFlushMappedBufferRange range out as it is
+flushed, nothing at unmap (the GL spec leaves unflushed bytes undefined). Read maps keep Wine's copies. Wine 247bb74.
+Settings > Diagnostics > Light OpenGL buffer maps for 32-bit games (WINEPS4_GL_LITE_MAPS=0: Wine's whole copies).
+v01.41's fence flush stays (harmless). wine.log says which way maps go once per program.
