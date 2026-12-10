@@ -2154,3 +2154,13 @@ radv's bo_from_ptr failed on the PS4 (ac_drm_create_bo_from_user_mem), wined3d's
 empty: 800 "glTexSubImage2D out of bounds PBO access" and a glReadBuffer(GL_COLOR_ATTACHMENT0) error every frame. On
 the PS4 neither path is used now (WINEPS4_GL_BUFFER_STORAGE=1 brings both back): buffer_storage is hidden from 32-bit
 programs, GL 4.3 at most for them, and their maps are Wine's copies.
+
+## v01.41: Wine's own Direct3D no longer waits 4.3 s a frame (2026-12-10, untested)
+
+v01.40 on the Pro: Ultimate Spider-Man drew its first screen, then one frame every 4.34 s exactly (USM.exe ~2 cores
+busy polling), reaching its intro videos after ~10 minutes. wined3d tests an event query's GL fence with
+glClientWaitSync(sync, flags & D3DGETDATA_FLUSH ? GL_SYNC_FLUSH_COMMANDS_BIT : 0, 0): the game polls without the flush
+flag, and zink only sends its batch when flushed (something else flushed every 4.34 s). wined3d (PE, rebuilt in
+build/wine-wow64 for i386 and x64, cp --remove-destination into install/wine-wow64): the test always flushes;
+Settings > Diagnostics > Wine's Direct3D flushes on query tests (WINEPS4_WINED3D_FENCE_FLUSH=0: Wine's way). The
+glReadBuffer(GL_COLOR_ATTACHMENT0) error per frame is still there (open).
