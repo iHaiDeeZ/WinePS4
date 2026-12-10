@@ -2186,3 +2186,13 @@ recorder (RADV_PS4_TRACE=1) now also keeps the main VS (the address in SPI_SHADE
 vertex prolog jumps to) in code.bin, and up to 16 KiB of each shader (was 4 KiB; mesa-gl commit "ps4 flight
 recorder: keep the main VS"). Note: WinePS4 runs the Pro in NEO mode while the driver describes the base PS4's GPU
 (2 SEs, 18 CUs; ac_ps4_info.h): IA_MULTI_VGT_PARAM then always has WD_SWITCH_ON_EOP=1 (safe), so likely not that.
+
+## v01.44: the hang recorder keeps the hung submission (2026-12-10, untested)
+
+v01.43 traced run on the Pro: GPU hang at submission 2290 (trace id 0x19 written), but the app went on submitting
+to 2336 and the flight recorder's ring of 32 slots (ib/mem-N.bin, N = seq % 32) overwrote the hung submission's
+files with 2322's. (v01.38's "256x256 pass" reading may have had the same problem: treat it as unproven.) Mesa
+225140c: a submission whose slot still holds one the GPU hasn't finished is not recorded (progress.log says so once),
+so ib-N.bin of the hung one (completed + 1) survives. The main VS dump (v01.43) stays.
+Also in that log: a second USM.exe started while the first ran crashed at once (page fault at 0, USM.exe+0x36d84f):
+the game run twice, not the hang.
