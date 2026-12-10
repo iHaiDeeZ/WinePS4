@@ -2104,3 +2104,16 @@ real memory), "I want to improve the performance of all games including gta iv".
   syscall_trace, trace_syscall counts by id (ntdll and win32u tables), every 10 s "syscall profile of <exe>: N
   crossings (N/s): NtXxx n/s ..." (top 14). What wow64.dll's fast paths meet isn't counted. Next: the main thread's
   remaining crossings, from that line.
+
+## v01.37: Ultimate Spider-Man's crash (no Documents on a first install); the D-pad in Files puts the pointer on the entry (2026-12-10, untested)
+
+- Ultimate Spider-Man (Pro .137, fresh install over v00.99) crashed after its intro videos: page fault reading 0x34 in
+  ntdll RtlEnterCriticalSection <- msvcr71 fseek <- USM.exe+0x3b1635. The game asks SHGetFolderPathA(CSIDL_PERSONAL)
+  without CSIDL_FLAG_CREATE for My Documents\Activision\Ultimate Spider-Man\Save\, makes its save files Save0..2 with
+  fopen(..., "a") and fseeks without checking: fopen failed, fseek(NULL). C:\users\ps4 had only AppData: the package's
+  prefix has no drive_c/users, so make_user_folders' mkdir of users/ps4 and of every folder in it failed on a first
+  install (Wine made AppData itself later, recursively). Now drive_c/users is made first, and wine.log says how many
+  user folders were made or failed. The .90 had them from older versions.
+- Files and the D-pad: up/down chose the next entry (arrow keys) but the pointer stayed, so Cross clicked whatever was
+  under it. The pointer now goes to the chosen entry's name, and Cross on it (pointer not moved since) opens it, as
+  a double click; moved by hand, Cross clicks as before.

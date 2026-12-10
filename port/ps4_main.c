@@ -1702,15 +1702,22 @@ static void make_user_folders( void )
     };
     const char *user = getenv( "USER" );
     char path[512];
-    unsigned int i;
+    unsigned int i, made = 0, failed = 0;
 
+    /* (v01.37) the package's prefix has no users folder at all: on a first install every mkdir below failed,
+     * Wine later made only AppData, and Ultimate Spider-Man (SHGetFolderPath(CSIDL_PERSONAL) without
+     * CSIDL_FLAG_CREATE) got no Documents, fopen'd its saves under no folder and crashed in fseek(NULL) */
+    mkdir( PREFIX_DIR "/drive_c/users", 0777 );
     snprintf( path, sizeof(path), PREFIX_DIR "/drive_c/users/%s", user ? user : "ps4" );
     mkdir( path, 0777 );
     for (i = 0; i < sizeof(folders) / sizeof(folders[0]); i++)
     {
         snprintf( path, sizeof(path), PREFIX_DIR "/drive_c/users/%s/%s", user ? user : "ps4", folders[i] );
-        mkdir( path, 0777 );
+        if (!mkdir( path, 0777 )) made++;
+        else if (errno != EEXIST) failed++;
     }
+    if (made || failed)
+        logf_( "wineps4: the user's folders (Documents, Desktop...): %u made, %u could not be made\n", made, failed );
 }
 
 /* Settings > Diagnostics > Freeze report (WINEPS4_FREEZE_REPORT=0: off). v00.61 froze 100 s into

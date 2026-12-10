@@ -1581,6 +1581,7 @@ std::string hover;
 std::string pressed_on;
 double last_click_time = 0;
 std::string last_click_key;
+std::string dpad_row_key;  // (v01.37) the Files row the D-pad put the pointer on; cleared when the pointer moves
 int dragging = 0;  // a window being moved by its title bar
 uint32_t wine_buttons = 0;  // buttons pressed over a Windows program's window, not let go yet
 float drag_dx = 0, drag_dy = 0;
@@ -9882,6 +9883,8 @@ extern "C" void ps4_shell_run(const char *) {
         // (v01.19) the Library takes the controller's buttons it uses (in is this frame's copy)
         if (lib.shown && live && library_input(in))
             dirty = true;
+        if (in.pointer_dx != 0 || in.pointer_dy != 0)
+            dpad_row_key.clear();  // (the pointer moved by hand: Cross clicks as always)
         const std::string now_hover = captured || over_wine || button >= 0 || pressed_wbutton >= 0 ? std::string() : hit(in.x, in.y);
         if (now_hover != hover) {
             hover = now_hover;
@@ -9892,7 +9895,10 @@ extern "C" void ps4_shell_run(const char *) {
             dirty = true;
         if (live && (in.pressed & BTN_CLICK)) {
             note_type_window = 0;  // (a second click, or one elsewhere: Notepad's keyboard waits for none)
-            const bool twice = hover == last_click_key && t - last_click_time < 0.5;
+            // (v01.37) Cross on the Files entry the D-pad chose (the pointer not moved since): it opens
+            const bool twice = (hover == last_click_key && t - last_click_time < 0.5) ||
+                               (!dpad_row_key.empty() && hover == dpad_row_key && !key_ctrl && !key_shift);
+            dpad_row_key.clear();
             last_click_key = twice ? std::string() : hover;
             last_click_time = t;
             click(hover, twice, in.x, in.y);
@@ -10084,6 +10090,17 @@ extern "C" void ps4_shell_run(const char *) {
                         continue;
                     desktop_key(KeyEvent{vk, 0, true, true});
                     dirty = true;
+                    // (v01.37) in Files the pointer goes to the entry the D-pad chose: Cross opens it
+                    if (Window *fw = focused(); fw && fw->kind == Kind::Files && fw->cursor >= 0 &&
+                                                fw->cursor < static_cast<int>(fw->entries.size())) {
+                        const Rect list = files_list(*fw);
+                        const int first = static_cast<int>(std::max(0.f, fw->scroll));
+                        const int row = fw->cursor - first;
+                        if (row >= 0 && row < files_rows(*fw)) {
+                            input_warp(files_column_x(*fw, 0) + 60.f, list.y + row * ROW_H + ROW_H / 2.f);
+                            dpad_row_key = "win:" + std::to_string(fw->id) + ":row" + std::to_string(fw->cursor);
+                        }
+                    }
                 }
         } else if (live) {
             if (in.repeat & BTN_DOWN) scroll += 1;
