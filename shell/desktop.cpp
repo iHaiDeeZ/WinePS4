@@ -1324,6 +1324,8 @@ const Toggle TOGGLES[] = {
     {"GPU hang trace","The GPU marks each draw as it reaches it: after a GPU hang, /data/Crema/gpu/gpu-hang.txt shows the draw it stopped on (costs some speed; for finding a game's hang)", "RADV_PS4_TRACE", "1", ""},
     {"GPU hang trace waits for each draw", "With the GPU hang trace on, the GPU finishes each draw before it marks it, so a hang's report names the last draw that FINISHED (slower still); off: it marks each draw as it reaches it", "RADV_PS4_TRACE_WAIT", "", "0"},
     {"Safe pixel shader inputs", "A pixel shader that reads no interpolated value gets a barycentric pair as its required input, as the PS4's own compiler and older Mesa give it, not the line stipple one Mesa 26 tested only on newer AMD GPUs (Ultimate Spider-Man froze the GPU at a pass of such shaders); applies to programs started after", "RADV_PS4_SAFE_PS_INPUT", "", "0"},
+    {"Primitive IDs only where read", "The GPU makes primitive IDs only for a pixel shader that reads them, and then with the PS4 Pro's safe input settings (DXVK's quickly linked shaders always asked for them: PROClient and Ultimate Spider-Man froze the Pro's GPU at such a draw); applies to programs started after", "RADV_PS4_PRIM_ID_SAFE", "", "0"},
+    {"Quick shader linking", "DXVK and Wine's own Direct3D draw with quickly linked shaders while the full ones are built (smooth); off: every new shader combination is built whole before its first draw (stutters, but never uses the quickly linked kind: a test if a game still freezes the GPU); applies to programs started after", "RADV_DEBUG", "", "nogpl"},
     {"Frames in shared memory", "A game's frames go to the desktop through memory both map: copied once, not through the socket (five copies of each 8 MiB frame before v01.10); off: through the socket; applies to programs started after", "WINEPS4_FRAMES_SHM", "", "0"},
     {"Full-screen games shown directly", "A full-screen game's frame goes from its memory straight onto the screen (one copy, not three) while nothing of the desktop is over it; off: through its window and the desktop's scene, as before v01.12", "WINEPS4_FRAMES_DIRECT", "", "0"},
     {"Frames sent apart","A game's frames go to the desktop from a thread of their own and it doesn't wait for the desktop (off: in its present, as before v00.85)", "WINEPS4_FRAMES_ASYNC", "", "0"},
@@ -3956,7 +3958,7 @@ struct PageRow {
 
 // Settings > Diagnostics' switches that act in a program's own process (the rest are the desktop's, or
 // apply when WinePS4 starts again)
-const char *const PAGE_TOGGLES[] = {"WINEPS4_REAL_RAM", "WINEPS4_SYSCALL_PROFILE", "RADV_PS4_TRACE", "RADV_PS4_TRACE_WAIT", "RADV_PS4_SAFE_PS_INPUT", "WINEPS4_HANG_DUMP", "WINEDEBUG", "WINEPS4_VM_LOG", "WINEPS4_FILE_READ_LOG", "WINEPS4_SOCKET_LOG",
+const char *const PAGE_TOGGLES[] = {"WINEPS4_REAL_RAM", "WINEPS4_SYSCALL_PROFILE", "RADV_PS4_TRACE", "RADV_PS4_TRACE_WAIT", "RADV_PS4_SAFE_PS_INPUT", "RADV_PS4_PRIM_ID_SAFE", "RADV_DEBUG", "WINEPS4_HANG_DUMP", "WINEDEBUG", "WINEPS4_VM_LOG", "WINEPS4_FILE_READ_LOG", "WINEPS4_SOCKET_LOG",
                                     "WINEPS4_VULKAN_LOG", "WINEPS4_AUDIO_LOG", "WINEPS4_CODE_PROFILE", "WINEPS4_SOUND_FIR",
                                     "WINEPS4_CRASH_TRACE", "WINEPS4_THREADS_RR", "WINEPS4_GPU_WAIT", "WINEPS4_FRAMES_SHM",
                                     "WINEPS4_FRAMES_DIRECT", "WINEPS4_FRAMES_ASYNC", "WINEPS4_FAST_SYNC_32", "WINEPS4_FAST_QPC",

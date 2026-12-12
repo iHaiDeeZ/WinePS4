@@ -2307,3 +2307,43 @@ Part 2 of the user's goal (Wine versions, own DLLs, tricks). Library menu > "Win
 - Not known yet: whether installers run on the console (msiexec, Burn bundles: more processes at once), how long the
   100 MB DirectX package takes to read from /data.
 
+
+## v01.48: the Pro's GPU froze at quickly linked draws: primitive IDs (2026-12-12, untested)
+
+v01.46 on the Pro (with the GPU hang trace on): PROClient got past its shared texture (radv/ps4: "bo 27 ... shared as
+fd": v01.46's fix works) and ran, then the GPU hung at 113.5 s on its first real 3D frame (submission 9; "GPU hang?
+waiting for 9, completed 8, submitted 10"). Unity went on ~50 s, ended, and soon after the whole PS4 froze (hard
+restart). The logs were fetched before WinePS4 started again (wine.log is truncated at every start). Findings:
+- The per-draw wait (v01.46) named the draw: trace id 0x24 written in the last chained command buffer, the
+  DRAW_INDEX_2 after it (14472 indices, triangle list, not instanced) never finished.
+- That draw was the submission's only one from a quickly linked pipeline (DXVK uses graphics pipeline libraries:
+  "Graphics pipeline libraries supported"): RADV's vertex input prolog (0x44fffb0200: three buffer_load_format, then
+  s_setpc to the main VS), a main VS that exports the primitive ID (param 2, VGPR_COMP_CNT 2), a PS reading 2
+  interpolated values + one texture and jumping to the colour epilog (0x44fffe7100: two cvt_pkrtz, exp mrt0, end).
+  Decoded from flight/code.bin (scripts/gcn7-outline.py): no loop, no store, no atomic, nothing that can wait. The PS doesn't read the primitive ID at all.
+- Why the VS exports it: RADV compiles a pipeline library's VS without its PS and then exports the primitive ID
+  unconditionally (radv_shader_info.c: "export unconditionally when the next stage is unknown"), so the VGT is told
+  to generate primitive IDs (VGT_PRIMITIVEID_EN 1, VGT_GS_MODE scenario A) for every quickly linked draw.
+- State unique to that draw: primitive ID generation, the prolog, the epilog, and the PS's ancillary + sample
+  coverage inputs (SPI_PS_INPUT_ENA 0x6002). Everything else (late VS alloc, sample locations, PA_SC_MODE_CNTL_1)
+  was the same in draws that finished. Ultimate Spider-Man's traced hangs on DXVK (v01.38, v01.43-v01.45) were at
+  the same kind of draw: prolog, primitive ID, ancillary + coverage. Its v01.42 hang on Wine's own Direct3D (Zink,
+  which can link pipeline libraries too) wasn't traced.
+- The only fixed-function difference is primitive ID generation. The Pro runs WinePS4 in NEO mode (4 shader
+  engines) while RADV is told it has the base PS4's 2 (ac_ps4_info.h), so IA_MULTI_VGT_PARAM is 0x0010007f
+  (WD_SWITCH_ON_EOP 1, SWITCH_ON_EOI 0, PARTIAL_VS_WAVE 0): the settings 4-SE GFX7 GPUs (Hawaii) get for these draws
+  (SWITCH_ON_EOI, PARTIAL_VS_WAVE_ON, PARTIAL_ES_WAVE_ON) were never set. Not proven: v01.27's Bully run (DXVK with
+  pipeline libraries, 69000 submissions, no hang) started with 4208 MiB free, which looks like the Pro; if it was,
+  quickly linked draws with primitive IDs can run there. GTA San Andreas' runs (3504 MiB free) were on a base PS4.
+- Fix (Mesa wineps4-gl): on the PS4 the VGT generates primitive IDs only when the bound pixel shader reads them
+  (radv_emit_vgt_gs_mode; the VS's VGPR2 then holds InstanceID/StepRate1, exported into a parameter nothing reads),
+  and a pipeline whose PS reads them gets SWITCH_ON_EOI + PARTIAL_VS_WAVE (+ PARTIAL_ES_WAVE, which RADV adds with
+  SWITCH_ON_EOI) in radv_compute_ia_multi_vgt_param. Settings > Diagnostics > "Primitive IDs only where read"
+  (RADV_PS4_PRIM_ID_SAFE=0: as upstream; also on a game's page).
+- If it still freezes: Settings > Diagnostics (or the game's page) > "Quick shader linking" off = RADV_DEBUG=nogpl:
+  no pipeline libraries, so no prolog, epilog or unconditional primitive ID (new shader combinations then stutter).
+  A freeze with it off rules out the whole quickly linked path.
+- The whole-PS4 freeze came after the GPU hang, as the program ended (the PS4 closed USM ~60 s after its hang in
+  v01.38 instead). Fixing the hang avoids it; why the console didn't recover this time is not known.
+- scripts/gcn7-outline.py <code.bin> [va...]: the outline of a PS4 shader from the hang recorder's code.bin (formats,
+  memory, waits, exports, jumps, backward branches; LLVM 18-22 disassemble only GFX8+). No va: the recorded addresses.
