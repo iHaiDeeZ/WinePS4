@@ -2312,8 +2312,9 @@ Part 2 of the user's goal (Wine versions, own DLLs, tricks). Library menu > "Win
 
 v01.46 on the Pro (with the GPU hang trace on): PROClient got past its shared texture (radv/ps4: "bo 27 ... shared as
 fd": v01.46's fix works) and ran, then the GPU hung at 113.5 s on its first real 3D frame (submission 9; "GPU hang?
-waiting for 9, completed 8, submitted 10"). Unity went on ~50 s, ended, and soon after the whole PS4 froze (hard
-restart). The logs were fetched before WinePS4 started again (wine.log is truncated at every start). Findings:
+waiting for 9, completed 8, submitted 10"). The picture stood from then on (the user: "froze"), while the CPU side,
+the network and FTP went on (wine.log past 311 s; Unity's process ~10% of a core to 160 s, then idle), and the PS4
+never closed the app; the user restarted it. The logs were fetched first (wine.log is truncated at every start).
 - The per-draw wait (v01.46) named the draw: trace id 0x24 written in the last chained command buffer, the
   DRAW_INDEX_2 after it (14472 indices, triangle list, not instanced) never finished.
 - That draw was the submission's only one from a quickly linked pipeline (DXVK uses graphics pipeline libraries:
@@ -2343,7 +2344,7 @@ restart). The logs were fetched before WinePS4 started again (wine.log is trunca
 - If it still freezes: Settings > Diagnostics (or the game's page) > "Quick shader linking" off = RADV_DEBUG=nogpl:
   no pipeline libraries, so no prolog, epilog or unconditional primitive ID (new shader combinations then stutter).
   A freeze with it off rules out the whole quickly linked path.
-- The whole-PS4 freeze came after the GPU hang, as the program ended (the PS4 closed USM ~60 s after its hang in
-  v01.38 instead). Fixing the hang avoids it; why the console didn't recover this time is not known.
+- The "whole PS4" freeze was the GPU's: the screen stopped with it, everything on the CPU went on. In v01.38 the PS4
+  closed USM ~60 s after its GPU hang; this time it never closed the app. Fixing the hang avoids it.
 - scripts/gcn7-outline.py <code.bin> [va...]: the outline of a PS4 shader from the hang recorder's code.bin (formats,
   memory, waits, exports, jumps, backward branches; LLVM 18-22 disassemble only GFX8+). No va: the recorded addresses.
