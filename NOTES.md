@@ -2241,3 +2241,37 @@ winetricks-like installs; part 1 first (own DLLs, DXVK/VKD3D versions), then tri
   (Wine server/inproc_sync.c: NTSYNC_IOCTL falls back to ioctl, so the Linux host build's wineserver builds again.)
 - Not known yet: whether downloaded DXVK versions newer than 3.1.1 run on the PS4's RADV, and whether VKD3D-Proton
   (Direct3D 12) does at all on this GPU.
+
+## v01.46: Unity's shared texture (PROClient), Ultimate Spider-Man's GPU freeze (2026-12-12, untested)
+
+PROClient.exe, found: the crash is in DXVK's DxvkImage constructor (d3d11.dll+0xde21f reads the null allocation's
++0x78), so the failing 256-byte allocation was an image's, and RADV never failed (v01.45's radv_alloc_memory message
+stayed silent). Unity's second D3D11 device (feature level 11_0) makes a shared texture (D3D11_RESOURCE_MISC_SHARED)
+at its start: DXVK allocates it with VkExportMemoryAllocateInfo and a dedicated allocation; win32u's vkAllocateMemory
+turns the export into an fd export (VK_KHR_external_memory_fd), RADV allocates fine, then vkGetMemoryFdKHR ->
+ac_drm_bo_export(dma-buf) returned -ENOSYS on the PS4, so win32u went to its failed label (a WARN nobody sees,
+VK_ERROR_OUT_OF_HOST_MEMORY), every memory type failed the same way, DXVK logged "Memory allocation failed" and
+handed Unity a null image. Every shared Direct3D resource under DXVK failed like this.
+- Mesa (ac_ps4_drm.c): a dma-buf export is now an fd of anonymous shared memory (shm_open SHM_ANON by its system
+  call, one 16 KiB page) holding a note (magic, pid, bo handle, bo pointer). Import reads the note back (mmap); in
+  the same process it is the same buffer at the same GPU address (direct memory can't be mapped twice, EBUSY), so
+  radv_amdgpu_winsys_bo_from_fd skips the VA range and map. An exported buffer is never unmapped or freed (either
+  side may still use it; shared resources are few). Another process's fd: -ENOSYS (no sharing across processes).
+  set_metadata now keeps RADV's tiling description and query_info returns it, so an imported image gets the
+  exporter's layout. wine.log: "radv/ps4: bo N (... bytes at ...) shared as fd F: kept for the process's life",
+  "radv/ps4: import of fd F: a buffer this process shared" (16 lines each at most).
+- Wine (win32u vulkan.c): the failed label is an ERR with the size, memory type and whether it was an export or
+  import, so a refused shared resource shows in wine.log.
+
+Ultimate Spider-Man (WineD3D on Zink, both captures): the CP waits in a PS_PARTIAL_FLUSH / SURFACE_SYNC after
+trace id 0x19; still outstanding are draw 8 (a layered meta clear, SPI_PS_INPUT_ENA 0x80) and draws 9-0x19 (skinned,
+primitive ID exported, PS input 0x6080 = LINE_STIPPLE_TEX + ancillary + sample coverage), their first appearance in
+the frame before the first big gameplay frame. Draws with PS input 0x2 / 0x6020 finished. Mesa 26's
+radv_compute_spi_ps_input gives a pixel shader with no PERSP/LINEAR input LINE_STIPPLE_TEX as the required dummy
+(tested only on Navi); LLVM's PS4 compiler and older Mesa used a barycentric pair. Not proven to be the cause (the
+layered clear's layer export, the coverage-only PS and a pipelining hazard are still candidates).
+- Mesa: on GFX7-9 the dummy is PERSP_CENTER (radv_shader.c); RADV_PS4_SAFE_PS_INPUT=0 gives Mesa's choice back
+  (in the shader cache key, so neither reuses the other's shaders). Settings > Diagnostics "Safe pixel shader inputs".
+- Mesa: with the GPU hang trace on, every draw ends with its PS/CS partial flush before its trace id is written
+  (radv_cmd_buffer_after_draw), so the last id in a hang report is the last draw that FINISHED, not the last one
+  reached. RADV_PS4_TRACE_WAIT=0 (Settings > Diagnostics "GPU hang trace waits for each draw") marks as before.
