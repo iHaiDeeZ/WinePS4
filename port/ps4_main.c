@@ -2307,6 +2307,103 @@ static void program_profile( const char *image )
            dxvk[0] ? ", DXVK_CONFIG=" : "", dxvk );
 }
 
+/* (v01.46) WINEPS4_DLL_FILES, for Wine's loader (dlls/ntdll/loader.c, ps4_replace_system_dll): files each loaded
+ * in place of the system's copy of a DLL of its name (C:\windows\system32 or syswow64, or Wine's own where that
+ * has no file); a copy next to the program still comes first. From the desktop's choices (shell/d3dversions.cpp),
+ * for every program (env.txt) or a game's ([env] of its settings), so they pass on to the programs it starts:
+ *   WINEPS4_USER_DLLS      the user's DLLs (/data/WinePS4/dlls) a game's settings use: console paths, ';' between
+ *   WINEPS4_VKD3D_VERSION  a downloaded VKD3D-Proton: /data/WinePS4/d3d/<it>/x64 and x32 (d3d12, d3d12core)
+ *   WINEPS4_DXVK_VERSION   a downloaded DXVK there, in place of the package's (the prefix's system32 and syswow64);
+ *                          not with Wine's own Direct3D (WINEPS4_DXVK=0)
+ * in that order (a user's DLL before a version's of its name; the loader takes the first of the process's
+ * bitness). Wine takes its own copy of a DLL it has (d3d12, d3d10...) unless told native: each name gets n,b
+ * unless the game's [dlls] has its own; DXVK's usual five have theirs in the registry (user_defaults, where
+ * GTA IV keeps Wine's DXGI). Worked out again in every process. */
+struct dll_files
+{
+    char list[8192];  /* Windows paths, ';' between */
+    size_t used;
+    unsigned int count;
+};
+
+static void dll_files_add( struct dll_files *files, const char *path, int override )
+{
+    static const char *const registry_dlls[] = { "d3d8", "d3d9", "d3d10core", "d3d11", "dxgi" };
+    const char *base = strrchr( path, '/' );
+    char windows[1024], name[64], *dot;
+    struct stat st;
+    size_t i, len;
+
+    if (path[0] != '/' || strstr( path, ".." ) || strchr( path, ';' ) || stat( path, &st ) || !S_ISREG( st.st_mode )) return;
+    if (snprintf( windows, sizeof(windows), "Z:%s", path ) >= (int)sizeof(windows)) return;
+    for (i = 0; windows[i]; i++) if (windows[i] == '/') windows[i] = 0x5c;  /* (backslash) */
+    len = strlen( windows );
+    if (files->used + len + 2 >= sizeof(files->list)) return;
+    files->used += (size_t)snprintf( files->list + files->used, sizeof(files->list) - files->used, "%s%s", files->used ? ";" : "", windows );
+    files->count++;
+    snprintf( name, sizeof(name), "%s", base ? base + 1 : path );
+    for (i = 0; name[i]; i++) name[i] = (char)tolower( (unsigned char)name[i] );
+    if ((dot = strrchr( name, '.' )) && !strcmp( dot, ".dll" )) *dot = 0;
+    if (!override)
+        for (i = 0; i < sizeof(registry_dlls) / sizeof(registry_dlls[0]); i++)
+            if (!strcmp( name, registry_dlls[i] )) return;
+    if (!name[0] || dll_listed( profile_dlls, name )) return;  /* (the game's [dlls] has its own, or it is there already) */
+    len = strlen( profile_dlls );
+    snprintf( profile_dlls + len, sizeof(profile_dlls) - len, "%s%s=n,b", len ? ";" : "", name );
+}
+
+/* a downloaded version's DLLs: /data/WinePS4/d3d/<version>/x64 and x32 */
+static void dll_files_add_version( struct dll_files *files, const char *version, int override )
+{
+    static const char *const archs[] = { "x64", "x32" };
+    char folder[512], path[1024];
+    unsigned int i;
+
+    if (!*version || strchr( version, '/' ) || version[0] == '.') return;
+    for (i = 0; i < 2; i++)
+    {
+        DIR *d;
+        struct dirent *e;
+
+        snprintf( folder, sizeof(folder), DATA_DIR "/d3d/%s/%s", version, archs[i] );
+        if (!(d = opendir( folder ))) continue;
+        while ((e = readdir( d )))
+        {
+            const size_t len = strlen( e->d_name );
+
+            if (len < 5 || strcasecmp( e->d_name + len - 4, ".dll" )) continue;
+            snprintf( path, sizeof(path), "%s/%s", folder, e->d_name );
+            dll_files_add( files, path, override );
+        }
+        closedir( d );
+    }
+}
+
+static void dll_files_environment( const char *image )
+{
+    static struct dll_files files;
+    const char *dxvk = getenv( "WINEPS4_DXVK" ), *v, *slash = image ? strrchr( image, 0x5c ) : NULL;
+    char paths[4096], *p, *save = NULL;
+
+    unsetenv( "WINEPS4_DLL_FILES" );  /* (not the parent's: worked out again here) */
+    files.used = 0;
+    files.count = 0;
+    files.list[0] = 0;
+    if ((v = getenv( "WINEPS4_USER_DLLS" )) && *v)
+    {
+        snprintf( paths, sizeof(paths), "%s", v );
+        for (p = strtok_r( paths, ";", &save ); p; p = strtok_r( NULL, ";", &save )) dll_files_add( &files, p, 1 );
+    }
+    if ((v = getenv( "WINEPS4_VKD3D_VERSION" )) && *v) dll_files_add_version( &files, v, 1 );
+    if ((v = getenv( "WINEPS4_DXVK_VERSION" )) && *v && !(dxvk && !strcmp( dxvk, "0" ))) dll_files_add_version( &files, v, 0 );
+    if (!files.count) return;
+    setenv( "WINEPS4_DLL_FILES", files.list, 1 );
+    if (!profile_program[0])
+        snprintf( profile_program, sizeof(profile_program), "%s", slash ? slash + 1 : image ? image : "" );
+    logf_( "wineps4: process %d: %s: %u DLL files in place of the system's (WINEPS4_DLL_FILES=%s)\n", (int)getpid(),
+           profile_program, files.count, files.list );
+}
+
 static void program_priority( const char *image )
 {
     const int priority = ps4_is_web_helper( image ) ? PS4_PRIO_WEB : PS4_PRIO_PROGRAM;
@@ -2386,6 +2483,7 @@ static int program_main( int argc, char **argv )
     gpu_environment();
     chromium_memory_margin( argv[1] );
     program_env( argv[1] );
+    dll_files_environment( argv[1] );  /* (v01.46: before the overrides, which it adds to) */
     if (profile_dlls[0]) add_dll_overrides( profile_dlls, profile_program );  /* (v01.33: last, over the others) */
     program_priority( argv[1] );
     program_folder( argc, argv );

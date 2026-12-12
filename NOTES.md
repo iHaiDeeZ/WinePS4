@@ -2207,3 +2207,37 @@ heap 8 MiB, 64 MiB chunk...), then the game made a second D3D11 device and DXVK'
 (radv/amdgpu's own message, ac_drm_bo_alloc's): its last line was a VA reservation with no buffer after it.
 Not known yet whether DXVK called vkAllocateMemory at all. Mesa e9021c6: radv_alloc_memory logs each failure
 (VkResult, size, type, flags; first 32 a process) to wine.log, so the next run tells DXVK-side from driver-side.
+
+## DLLs and Direct3D versions (2026-12-12, in the next build, untested on the console)
+
+User: the goal is people choosing Wine versions, adding the DLLs they want through Wine's configuration, and
+winetricks-like installs; part 1 first (own DLLs, DXVK/VKD3D versions), then tricks, then Wine versions.
+- Library menu > "DLLs and Direct3D versions" (shell/d3dversions.cpp, the game page's machinery with
+  gpage.versions): per kind (DXVK = Direct3D 8-11, VKD3D-Proton = Direct3D 12) the choice for every program
+  (env.txt WINEPS4_DXVK_VERSION / WINEPS4_VKD3D_VERSION), the downloaded versions (Square twice: delete; which games
+  use each), "Download a version" = GitHub's releases list (api.github.com, 60 lists an hour without an account),
+  then a row per release; Cross downloads the .tar.gz (DXVK) or .tar.zst (VKD3D-Proton) with libcurl (sysroot,
+  OpenSSL, the package's CA bundle), unpacks only root/x64|x32|x86/*.dll into /data/WinePS4/d3d/<root>.part, then
+  renames it to /data/WinePS4/d3d/<root> (x86 -> x32) with a version.txt. "Your DLLs": what is in /data/WinePS4/dlls
+  (made with a README on first look; any depth to 4), each with its bitness from the PE header.
+- A game's settings page: "DXVK version" (Default = the one for every program / the app's own 3.1.1 / downloaded
+  ones), "Direct3D 12" (Wine's vkd3d / VKD3D-Proton versions), "Download other versions" (opens the page, Circle comes
+  back), and "Your DLLs": Used / Not used for each. Saved in its profile's [env]: WINEPS4_DXVK_VERSION,
+  WINEPS4_VKD3D_VERSION (empty value: the app's or Wine's own even when every program has another),
+  WINEPS4_USER_DLLS (console paths, ';' between). Like all [env], they pass on to the programs it starts.
+- port/ps4_main.c dll_files_environment (every process, after program_env): WINEPS4_DLL_FILES = the user's DLLs,
+  then VKD3D-Proton's, then DXVK's (not with WINEPS4_DXVK=0), as Z:\ paths; each name gets a n,b override in
+  WINEDLLOVERRIDES unless the game's [dlls] has one (Wine otherwise prefers its own builtin of d3d12, d3d10...);
+  DXVK's usual five keep their registry overrides (GTA IV's builtin DXGI stays). wine.log: "process N: X: n DLL files
+  in place of the system's (WINEPS4_DLL_FILES=...)".
+- Wine ntdll loader.c ps4_replace_system_dll (PE ntdll, both bitnesses): after find_dll_file's search, when the
+  search ended in system32/syswow64 or found nothing, or the path given was into those folders, the first listed file
+  of that name and the process's bitness is loaded instead; a copy found anywhere else (next to the program) stays.
+  wine.log: "wineps4: d3d9.dll from Z:\...". KnownDLLs (kernel32, user32, ...) are not replaced.
+- Tested on the PC: the downloader (60 DXVK and 24 VKD3D-Proton releases listed; dxvk-3.2.1, dxvk-1.10.3 with
+  d3d10/d3d10_1, vkd3d-proton-3.2 downloaded and unpacked); the loader under the host build's Wine, 64- and 32-bit:
+  a bare name, a system32 path, LoadLibraryEx SEARCH_SYSTEM32 and a DLL only in the user's list all take the listed
+  file, a DLL listed only for the other bitness stays the system's, a copy next to the program comes first.
+  (Wine server/inproc_sync.c: NTSYNC_IOCTL falls back to ioctl, so the Linux host build's wineserver builds again.)
+- Not known yet: whether downloaded DXVK versions newer than 3.1.1 run on the PS4's RADV, and whether VKD3D-Proton
+  (Direct3D 12) does at all on this GPU.

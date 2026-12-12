@@ -41,6 +41,7 @@
 #include "usbmouse.h"
 #include "input.h"
 #include "keyboard.h"
+#include "d3dversions.h"
 #include "gameprofile.h"
 #include "library.h"
 #include "nosteam.h"
@@ -178,10 +179,19 @@ struct GamePage {
     std::vector<SteamProgram> programs;   // a Steam game's (steam_programs)
     GameProfile profile;
     std::vector<std::string> folder_dlls; // (v01.33) DLLs next to its program that Wine has its own of
+    // (v01.46) Library > DLLs and Direct3D versions: that page (not a game's), and what both pages list
+    bool versions = false;
+    std::vector<InstalledVersion> installed[D3D_KINDS];  // downloaded DXVK / VKD3D-Proton versions
+    std::vector<UserDll> dlls;                           // the DLLs in /data/WinePS4/dlls
+    std::map<std::string, std::vector<std::string>> users;  // a version's users (d3d_users)
+    std::string pending_delete;           // Square pressed once on it: a second press deletes it
+    double pending_until = 0;
     int sel = 0;                          // the chosen row
     int top = 0;                          // pixels scrolled
 };
 GamePage gpage;
+GamePage gpage_return;          // (v01.46) the game's page the versions page was opened from
+bool gpage_has_return = false;
 std::string game_page_hit(float px, float py);
 void game_page_activate(int i);
 void start_action(int action);  // (the Start menu's; the Tests pin's menu starts them too)
@@ -1299,6 +1309,8 @@ const Toggle TOGGLES[] = {
     {"Light OpenGL buffer maps for 32-bit games", "A 32-bit game's write-only buffer map copies only the parts it hands to the GPU, not the whole buffer both ways (Ultimate Spider-Man on Wine's own Direct3D drew one frame in 4 s without it)", "WINEPS4_GL_LITE_MAPS", "", "0"},
     {"Wine's Direct3D flushes on query tests", "When a game asks whether the GPU got through its work, Wine's own Direct3D sends it to the GPU first (Ultimate Spider-Man's loading screen drew one frame in 4 s without it)", "WINEPS4_WINED3D_FENCE_FLUSH", "", "0"},
     {"GPU hang trace","The GPU marks each draw as it reaches it: after a GPU hang, /data/Crema/gpu/gpu-hang.txt shows the draw it stopped on (costs some speed; for finding a game's hang)", "RADV_PS4_TRACE", "1", ""},
+    {"GPU hang trace waits for each draw", "With the GPU hang trace on, the GPU finishes each draw before it marks it, so a hang's report names the last draw that FINISHED (slower still); off: it marks each draw as it reaches it", "RADV_PS4_TRACE_WAIT", "", "0"},
+    {"Safe pixel shader inputs", "A pixel shader that reads no interpolated value gets a barycentric pair as its required input, as the PS4's own compiler and older Mesa give it, not the line stipple one Mesa 26 tested only on newer AMD GPUs (Ultimate Spider-Man froze the GPU at a pass of such shaders); applies to programs started after", "RADV_PS4_SAFE_PS_INPUT", "", "0"},
     {"Frames in shared memory", "A game's frames go to the desktop through memory both map: copied once, not through the socket (five copies of each 8 MiB frame before v01.10); off: through the socket; applies to programs started after", "WINEPS4_FRAMES_SHM", "", "0"},
     {"Full-screen games shown directly", "A full-screen game's frame goes from its memory straight onto the screen (one copy, not three) while nothing of the desktop is over it; off: through its window and the desktop's scene, as before v01.12", "WINEPS4_FRAMES_DIRECT", "", "0"},
     {"Frames sent apart","A game's frames go to the desktop from a thread of their own and it doesn't wait for the desktop (off: in its present, as before v00.85)", "WINEPS4_FRAMES_ASYNC", "", "0"},
@@ -3919,7 +3931,7 @@ bool library_hover(const std::string &key) {
 // program's process, and any other environment variable or dxvk.conf line. A Steam game's page also says
 // whether Cross starts it with Steam or without, and which of its programs runs without Steam.
 
-enum class RowKind { Heading, Choice, Action, EnvLine, DxvkLine };
+enum class RowKind { Heading, Choice, Action, EnvLine, DxvkLine, Installed };
 struct PageRow {
     RowKind kind = RowKind::Heading;
     std::string id, label, detail;
@@ -3929,7 +3941,7 @@ struct PageRow {
 
 // Settings > Diagnostics' switches that act in a program's own process (the rest are the desktop's, or
 // apply when WinePS4 starts again)
-const char *const PAGE_TOGGLES[] = {"WINEPS4_REAL_RAM", "WINEPS4_SYSCALL_PROFILE", "RADV_PS4_TRACE", "WINEPS4_HANG_DUMP", "WINEDEBUG", "WINEPS4_VM_LOG", "WINEPS4_FILE_READ_LOG", "WINEPS4_SOCKET_LOG",
+const char *const PAGE_TOGGLES[] = {"WINEPS4_REAL_RAM", "WINEPS4_SYSCALL_PROFILE", "RADV_PS4_TRACE", "RADV_PS4_TRACE_WAIT", "RADV_PS4_SAFE_PS_INPUT", "WINEPS4_HANG_DUMP", "WINEDEBUG", "WINEPS4_VM_LOG", "WINEPS4_FILE_READ_LOG", "WINEPS4_SOCKET_LOG",
                                     "WINEPS4_VULKAN_LOG", "WINEPS4_AUDIO_LOG", "WINEPS4_CODE_PROFILE", "WINEPS4_SOUND_FIR",
                                     "WINEPS4_CRASH_TRACE", "WINEPS4_THREADS_RR", "WINEPS4_GPU_WAIT", "WINEPS4_FRAMES_SHM",
                                     "WINEPS4_FRAMES_DIRECT", "WINEPS4_FRAMES_ASYNC", "WINEPS4_FAST_SYNC_32", "WINEPS4_FAST_QPC",
@@ -3951,7 +3963,8 @@ const char *const PAGE_ANISO[] = {"", "2", "4", "8", "16"};
 // the dxvk.conf options and variables rows of their own set (the rest are listed as lines)
 const char *const PAGE_DXVK_KEYS[] = {"d3d9.maxFrameRate", "dxgi.maxFrameRate", "d3d9.presentInterval", "dxgi.syncInterval",
                                       "d3d9.samplerAnisotropy", "d3d11.samplerAnisotropy"};
-const char *const PAGE_ENV_KEYS[] = {"WINEPS4_WINVER", "WINEPS4_CPU_COUNT", "WINEPS4_DXVK", "DXVK_HUD"};
+const char *const PAGE_ENV_KEYS[] = {"WINEPS4_WINVER", "WINEPS4_CPU_COUNT", "WINEPS4_DXVK", "DXVK_HUD",
+                                     "WINEPS4_DXVK_VERSION", "WINEPS4_VKD3D_VERSION", "WINEPS4_USER_DLLS"};
 // (v01.33) DLL overrides, as winecfg's Libraries tab has them for one program: Wine's load order letters and
 // the page's names for them. Default: no override (Wine's own copy for a DLL Wine has, the game's otherwise)
 const PageChoice PAGE_DLL_MODES[] = {{"Default", ""},
@@ -4039,7 +4052,140 @@ bool page_dxvk_line(const std::string &line) {
     return false;
 }
 
+// --- (v01.46) Library > DLLs and Direct3D versions ---------------------------------------------------
+// Downloaded DXVK and VKD3D-Proton releases (shell/d3dversions.cpp) and the user's DLLs in /data/WinePS4/dlls;
+// the one for every program here (env.txt), a game's own on its settings page. port/ps4_main.c turns them into
+// WINEPS4_DLL_FILES as a program starts, and Wine's loader loads each file in place of the system's copy.
+const char *const PACKAGE_DXVK = "3.1.1";  // (app/package.sh's)
+
+std::vector<std::string> split_list(const std::string &text) {
+    std::vector<std::string> out;
+    size_t at = 0;
+    while (at <= text.size()) {
+        const size_t semi = text.find(';', at);
+        const std::string part = text.substr(at, semi == std::string::npos ? std::string::npos : semi - at);
+        if (!part.empty())
+            out.push_back(part);
+        if (semi == std::string::npos)
+            break;
+        at = semi + 1;
+    }
+    return out;
+}
+
+// A version's name as a choice shows it, without the note on one no longer downloaded
+std::string version_choice_name(std::string s) {
+    const char *const tail = " (not downloaded)";
+    if (ends_with(s, tail))
+        s.erase(s.size() - std::strlen(tail));
+    return s;
+}
+
+// A Direct3D kind's own (not downloaded) copy, as the pages name it
+std::string d3d_own_label(int k) {
+    return k == 0 ? std::string("The app's own (DXVK ") + PACKAGE_DXVK + ")" : std::string("Wine's own (vkd3d)");
+}
+
+// What both pages list, read again (on opening, after a download or a delete)
+void versions_lists_refresh() {
+    for (int k = 0; k < D3D_KINDS; k++)
+        gpage.installed[k] = installed_versions(static_cast<D3dKind>(k));
+    gpage.dlls = user_dlls();
+    gpage.users = d3d_users();
+}
+
+std::vector<PageRow> versions_page_rows() {
+    std::vector<PageRow> rows;
+    const auto heading = [&](const std::string &label, const std::string &detail) {
+        PageRow r;
+        r.label = label, r.detail = detail;
+        rows.push_back(r);
+    };
+    const auto choice = [&](const std::string &id, const std::string &label, const std::string &detail,
+                            const std::vector<std::string> &values, int value) {
+        PageRow r;
+        r.kind = RowKind::Choice, r.id = id, r.label = label, r.detail = detail, r.values = values;
+        r.value = std::clamp(value, 0, static_cast<int>(values.size()) - 1);
+        rows.push_back(r);
+    };
+    const auto action = [&](RowKind kind, const std::string &id, const std::string &label, const std::string &detail) {
+        PageRow r;
+        r.kind = kind, r.id = id, r.label = label, r.detail = detail;
+        rows.push_back(r);
+    };
+    const D3dStatus s = d3d_status();
+    if (s.running) {
+        heading("Working", "");
+        std::string detail = s.step;
+        if (s.total > 0)
+            detail += " " + std::to_string(std::min(100LL, s.done * 100 / s.total)) + "% (" + size_text(s.done) + " of " + size_text(s.total) + ")";
+        else if (s.done > 0)
+            detail += " " + size_text(s.done);
+        action(RowKind::Action, "busy", s.title, detail);
+    }
+    for (int k = 0; k < D3D_KINDS; k++) {
+        const D3dSource &src = d3d_source(static_cast<D3dKind>(k));
+        heading(std::string(src.label) + " (" + src.what + ")",
+                k == 0 ? std::string("The app's own: DXVK ") + PACKAGE_DXVK + "; downloaded ones go in " + D3D_DIR
+                       : std::string("In place of Wine's own Direct3D 12 (vkd3d), on DXVK's DXGI; downloaded ones go in ") + D3D_DIR);
+        std::vector<std::string> values = {d3d_own_label(k)};
+        const char *now = getenv(src.env);
+        int at = 0;
+        for (const InstalledVersion &v : gpage.installed[k]) {
+            values.push_back(v.name);
+            if (now && v.name == now)
+                at = static_cast<int>(values.size()) - 1;
+        }
+        if (now && *now && at == 0) {
+            values.push_back(std::string(now) + " (not downloaded)");
+            at = static_cast<int>(values.size()) - 1;
+        }
+        choice("all:" + std::to_string(k), "For every program", "From the next program started; a game's settings page can pick another for it",
+               values, at);
+        for (const InstalledVersion &v : gpage.installed[k]) {
+            std::string detail = size_text(v.bytes) + ", " + std::to_string(v.dlls) + " DLLs";
+            if (!v.date.empty())
+                detail += ", downloaded " + v.date;
+            const auto u = gpage.users.find(v.name);
+            if (u == gpage.users.end()) {
+                detail += "; nothing uses it";
+            } else {
+                detail += "; used by ";
+                for (size_t i = 0; i < u->second.size() && i < 4; i++)
+                    detail += (i ? ", " : "") + u->second[i];
+                if (u->second.size() > 4)
+                    detail += " and " + std::to_string(u->second.size() - 4) + " more";
+            }
+            action(RowKind::Installed, "inst:" + v.name, v.name, detail);
+        }
+        if (!s.listed[k]) {
+            action(RowKind::Action, "list:" + std::to_string(k), "Download a version",
+                   std::string("Lists ") + src.label + "'s releases on GitHub (github.com/" + src.repo + ")");
+            continue;
+        }
+        const std::vector<Release> &list = s.releases[k];
+        for (size_t i = 0; i < list.size() && i < 40; i++) {
+            const std::string folder = list[i].asset.substr(0, list[i].asset.find(".tar"));
+            const bool have = std::any_of(gpage.installed[k].begin(), gpage.installed[k].end(),
+                                          [&](const InstalledVersion &v) { return v.name == folder; });
+            action(RowKind::Action, "dl:" + std::to_string(k) + ":" + std::to_string(i),
+                   "Download " + list[i].tag + (list[i].prerelease ? " (a test release)" : "") + (have ? "   (downloaded)" : ""),
+                   "Released " + list[i].date + ", " + size_text(list[i].size) + ": " + list[i].asset);
+        }
+    }
+    heading("Your DLLs", std::string("Put DLL files in ") + USER_DLLS_DIR + " (FTP, or Files from a USB stick); a game's settings page can use each one");
+    for (const UserDll &u : gpage.dlls)
+        action(RowKind::Action, "udl:" + u.path, (u.folder.empty() ? std::string() : u.folder + "/") + u.file,
+               (u.bits ? std::to_string(u.bits) + "-bit, " : std::string("not a Windows DLL, ")) + size_text(u.bytes) + " (Cross: its folder in Files)");
+    action(RowKind::Action, "dlls-reread", gpage.dlls.empty() ? "None there yet: read the folder again" : "Read the folder again",
+           "After putting DLLs in it");
+    action(RowKind::Action, "dlls-open", "Open the folder in Files", USER_DLLS_DIR);
+    return rows;
+}
+
 std::vector<PageRow> game_page_rows() {
+    if (gpage.versions)
+        return versions_page_rows();
     std::vector<PageRow> rows;
     const GameProfile &p = gpage.profile;
     const auto heading = [&](const std::string &label, const std::string &detail) {
@@ -4099,6 +4245,29 @@ std::vector<PageRow> game_page_rows() {
     heading("Direct3D", "DXVK's options: given to it as dxvk.conf lines");
     choice("d3d", "Direct3D 8 to 11", "DXVK on the PS4's GPU, or Wine's own (no GPU here: for games that draw little)",
            {"Default", "DXVK", "Wine's own"}, !p.has_env("WINEPS4_DXVK") ? 0 : p.env_value("WINEPS4_DXVK") == "0" ? 2 : 1);
+    // (v01.46) a downloaded DXVK or VKD3D-Proton for it (Library > DLLs and Direct3D versions)
+    for (int k = 0; k < D3D_KINDS; k++) {
+        const D3dSource &src = d3d_source(static_cast<D3dKind>(k));
+        const char *all = getenv(src.env);
+        std::vector<std::string> values = {"Default (" + (all && *all ? std::string(all) : d3d_own_label(k)) + ")", d3d_own_label(k)};
+        const bool has = p.has_env(src.env);
+        const std::string mine = p.env_value(src.env);
+        at = has && mine.empty() ? 1 : 0;
+        for (const InstalledVersion &v : gpage.installed[k]) {
+            values.push_back(v.name);
+            if (has && v.name == mine)
+                at = static_cast<int>(values.size()) - 1;
+        }
+        if (has && !mine.empty() && at == 0) {
+            values.push_back(mine + " (not downloaded)");
+            at = static_cast<int>(values.size()) - 1;
+        }
+        choice(k == 0 ? "dxvkv" : "vkd3dv", k == 0 ? "DXVK version" : "Direct3D 12",
+               k == 0 ? "A downloaded DXVK in place of the app's own (Direct3D 8 to 11 on DXVK above)"
+                      : "VKD3D-Proton in place of Wine's own (it needs DXVK's DXGI, the default)",
+               values, at);
+    }
+    action(RowKind::Action, "versions", "Download other versions", "DXVK and VKD3D-Proton releases, and your DLLs: Library > DLLs and Direct3D versions");
     names.clear();
     at = 0;
     for (size_t i = 0; i < std::size(PAGE_HUDS); i++) {
@@ -4156,6 +4325,22 @@ std::vector<PageRow> game_page_rows() {
                here ? "Next to the game, and Wine has its own: Default loads Wine's" : "Added by you (Default takes it away)", values, at);
     }
     action(RowKind::Action, "add-dll", "Add a DLL override", "Its name, e.g. dinput8 or xinput1_3 (the game's own, then Wine's), or name=mode, e.g. d3d9=b");
+    // (v01.46) the DLLs in /data/WinePS4/dlls, each one used in place of the system's copy of its name
+    heading("Your DLLs", std::string("From ") + USER_DLLS_DIR + ": one used stands in for Windows' or Wine's copy of its name (one next to the game still comes first)");
+    const std::vector<std::string> used = split_list(p.env_value("WINEPS4_USER_DLLS"));
+    for (const UserDll &u : gpage.dlls) {
+        if (!u.bits || u.path.find(';') != std::string::npos)
+            continue;
+        const bool on = std::find(used.begin(), used.end(), u.path) != used.end();
+        choice("udll:" + u.path, (u.folder.empty() ? std::string() : u.folder + "/") + u.file,
+               std::to_string(u.bits) + "-bit, " + size_text(u.bytes) + (on ? "; in place of the system's " + lower(u.file) : ""), {"Not used", "Used"},
+               on ? 1 : 0);
+    }
+    for (const std::string &path : used)
+        if (std::none_of(gpage.dlls.begin(), gpage.dlls.end(), [&](const UserDll &u) { return u.path == path; }))
+            choice("udll:" + path, base_name(path), std::string("No longer in ") + USER_DLLS_DIR + " (Square: stop using it)", {"Not used", "Used"}, 1);
+    if (gpage.dlls.empty())
+        action(RowKind::Action, "versions", "None yet", std::string("Put DLL files in ") + USER_DLLS_DIR + " (FTP, or Files from a USB stick)");
     heading("Switches", "Settings > Diagnostics' switches, for this game's process only");
     for (const char *key : PAGE_TOGGLES) {
         const Toggle *t = toggle_by_key(key);
@@ -4228,13 +4413,91 @@ void game_page_open(int i) {
     }
     gpage.profile = profile_load(gpage.program);
     gpage.folder_dlls = game_folder_dlls(gpage.program);
+    versions_lists_refresh();
     menu.open = false;
     game_page_keep_in_view();
 }
 
 void game_page_close() {
+    if (gpage.versions) {
+        if (gpage_has_return) {
+            gpage = gpage_return;
+            gpage_has_return = false;
+            versions_lists_refresh();  // (a version downloaded or deleted there shows in its choices)
+            game_page_keep_in_view();
+        } else {
+            gpage.open = false;
+        }
+        return;
+    }
     gpage.open = false;
     library_refresh(gpage.key);
+}
+
+// (v01.46) Library > DLLs and Direct3D versions, from the Library's menu or a game's page (Circle goes back to it)
+void versions_page_open(bool from_game) {
+    gpage_has_return = from_game && gpage.open && !gpage.versions;
+    if (gpage_has_return)
+        gpage_return = gpage;
+    gpage = GamePage{};
+    gpage.open = true, gpage.versions = true;
+    gpage.title = "DLLs and Direct3D versions";
+    versions_lists_refresh();
+    menu.open = false;
+    game_page_keep_in_view();
+}
+
+// Cross on one of its rows (and a game page's "versions"); false for the rows it doesn't own
+bool versions_activate(const std::string &id) {
+    if (id == "versions") {
+        versions_page_open(true);
+        return true;
+    }
+    if (!gpage.versions)
+        return false;
+    const auto busy = [] { toast = Toast{"Wait for " + d3d_status().title + " to end", now_seconds() + 3}; };
+    if (id.rfind("list:", 0) == 0) {
+        const int k = std::atoi(id.c_str() + 5);
+        if (k >= 0 && k < D3D_KINDS && !d3d_fetch_releases(static_cast<D3dKind>(k)))
+            busy();
+    } else if (id.rfind("dl:", 0) == 0) {
+        const int k = std::atoi(id.c_str() + 3);
+        const size_t colon = id.find(':', 3);
+        const size_t i = colon == std::string::npos ? 0 : static_cast<size_t>(std::atoi(id.c_str() + colon + 1));
+        const D3dStatus s = d3d_status();
+        if (k >= 0 && k < D3D_KINDS && i < s.releases[k].size() && !d3d_download(static_cast<D3dKind>(k), s.releases[k][i]))
+            busy();
+    } else if (id.rfind("udl:", 0) == 0 || id == "dlls-open") {
+        const std::string path = id == "dlls-open" ? std::string(USER_DLLS_DIR) : id.substr(4);
+        gpage.open = false, gpage_has_return = false;
+        hide_library();
+        if (Window *f = open_window(Kind::Files, id == "dlls-open" ? path : folder_of(path)); f && id != "dlls-open")
+            refresh(*f, path);
+    } else if (id == "dlls-reread") {
+        versions_lists_refresh();
+        game_page_keep_in_view();
+        toast = Toast{std::to_string(gpage.dlls.size()) + (gpage.dlls.size() == 1 ? " DLL in " : " DLLs in ") + USER_DLLS_DIR, now_seconds() + 3};
+    }
+    return true;
+}
+
+// Square on a downloaded version: once to ask, again within 4 s to delete it
+void versions_delete(const std::string &name) {
+    const double t = now_seconds();
+    if (gpage.pending_delete != name || t > gpage.pending_until) {
+        gpage.pending_delete = name, gpage.pending_until = t + 4;
+        const bool used = gpage.users.count(name) > 0;
+        toast = Toast{"Square again to delete " + name + (used ? " (what uses it gets the app's own again)" : ""), t + 4};
+        return;
+    }
+    gpage.pending_delete.clear();
+    const std::string error = d3d_delete(name);
+    versions_lists_refresh();
+    game_page_keep_in_view();
+    if (!error.empty())
+        show_message("Delete " + name, error);
+    else
+        toast = Toast{name + " deleted", t + 3};
 }
 
 void game_page_save() {
@@ -4251,6 +4514,18 @@ void game_page_set(const PageRow &row, int v) {
         return;
     v = std::clamp(v, 0, n - 1);
     GameProfile &p = gpage.profile;
+    if (row.id.rfind("all:", 0) == 0) {  // (v01.46) the versions page: for every program (env.txt)
+        const int k = std::atoi(row.id.c_str() + 4);
+        if (k < 0 || k >= D3D_KINDS)
+            return;
+        const D3dSource &src = d3d_source(static_cast<D3dKind>(k));
+        const std::string name = v == 0 ? std::string() : version_choice_name(row.values[v]);
+        env_set(src.env, name);
+        gpage.users = d3d_users();
+        toast = Toast{std::string(src.label) + " for every program: " + (name.empty() ? d3d_own_label(k) : name) + ", from the next program started",
+                      now_seconds() + 4};
+        return;
+    }
     if (row.id == "start") {
         library_choose("start", gpage.key, v == 1 ? "nosteam" : "");
         toast = Toast{v == 1 ? "Cross starts " + gpage.title + " without Steam" : "Cross starts " + gpage.title + " with Steam", now_seconds() + 3};
@@ -4296,6 +4571,28 @@ void game_page_set(const PageRow &row, int v) {
     } else if (row.id == "aniso") {
         p.set_dxvk("d3d9.samplerAnisotropy", PAGE_ANISO[v]);
         p.set_dxvk("d3d11.samplerAnisotropy", PAGE_ANISO[v]);
+    } else if (row.id == "dxvkv" || row.id == "vkd3dv") {  // (v01.46) Default: the one for every program
+        const D3dSource &src = d3d_source(row.id == "dxvkv" ? D3dKind::Dxvk : D3dKind::Vkd3d);
+        if (v == 0)
+            p.remove_env(src.env);
+        else
+            p.set_env(src.env, v == 1 ? std::string() : version_choice_name(row.values[v]));  // ("": the app's / Wine's own)
+    } else if (row.id.rfind("udll:", 0) == 0) {  // (v01.46) one of the user's DLLs used for it, or not
+        const std::string path = row.id.substr(5);
+        std::vector<std::string> used = split_list(p.env_value("WINEPS4_USER_DLLS"));
+        used.erase(std::remove(used.begin(), used.end(), path), used.end());
+        if (v == 1)
+            used.push_back(path);
+        std::string joined;
+        for (const std::string &u : used)
+            joined += (joined.empty() ? "" : ";") + u;
+        if (joined.empty())
+            p.remove_env("WINEPS4_USER_DLLS");
+        else
+            p.set_env("WINEPS4_USER_DLLS", joined);
+        game_page_save();
+        game_page_keep_in_view();  // (one no longer in the folder goes from the list)
+        return;
     } else if (row.id.rfind("t:", 0) == 0) {
         const std::string key = row.id.substr(2);
         const Toggle *t = toggle_by_key(key);
@@ -4387,6 +4684,8 @@ void game_page_activate(int i) {
     if (i < 0 || i >= static_cast<int>(rows.size()))
         return;
     const PageRow &row = rows[i];
+    if (row.kind != RowKind::Choice && versions_activate(row.id))
+        return;
     if (row.kind == RowKind::Choice) {
         game_page_set(row, (row.value + 1) % static_cast<int>(row.values.size()));
     } else if (row.id == "go") {
@@ -4426,6 +4725,10 @@ void game_page_remove(int i) {
     if (i < 0 || i >= static_cast<int>(rows.size()))
         return;
     const PageRow &row = rows[i];
+    if (row.kind == RowKind::Installed) {
+        versions_delete(row.id.substr(5));
+        return;
+    }
     if (row.kind == RowKind::Choice) {
         if (row.value != 0)
             game_page_set(row, 0);
@@ -4527,9 +4830,15 @@ bool game_page_input(Input &in) {
 
 void draw_game_page(Canvas &c) {
     c.clear_gradient(rgb(0x1b2433), LIB_BOTTOM);
-    c.text(LIB_LEFT, 108, "Game settings", 46, LIB_TEXT, Weight::Bold);
-    c.text(LIB_LEFT, 146, gpage.title + (gpage.program.empty() ? std::string() : "   |   " + base_name(gpage.program)), 17, LIB_TEXT2,
-           Weight::Regular, W - 2 * LIB_LEFT);
+    if (gpage.versions) {
+        c.text(LIB_LEFT, 108, gpage.title, 46, LIB_TEXT, Weight::Bold);
+        c.text(LIB_LEFT, 146, "Other DXVK and VKD3D-Proton versions, and your own DLLs: a game's settings page picks what it uses", 17, LIB_TEXT2,
+               Weight::Regular, W - 2 * LIB_LEFT);
+    } else {
+        c.text(LIB_LEFT, 108, "Game settings", 46, LIB_TEXT, Weight::Bold);
+        c.text(LIB_LEFT, 146, gpage.title + (gpage.program.empty() ? std::string() : "   |   " + base_name(gpage.program)), 17, LIB_TEXT2,
+               Weight::Regular, W - 2 * LIB_LEFT);
+    }
     const std::vector<PageRow> rows = game_page_rows();
     const std::vector<Rect> rects = game_page_layout(rows);
     const int bottom = H - LIB_HINTS_H - 10;
@@ -4580,7 +4889,7 @@ void draw_game_page(Canvas &c) {
                 c.cross_button(vx + GP_VALUE_W - 40.f, static_cast<float>(cy), 13.f);
             } else {
                 c.square_button(vx + GP_VALUE_W - 40.f, static_cast<float>(cy), 13.f);
-                c.text(vx + GP_VALUE_W - 130, cy + 6, "Remove", 16, LIB_TEXT2);
+                c.text(vx + GP_VALUE_W - 130, cy + 6, row.kind == RowKind::Installed ? "Delete" : "Remove", 16, LIB_TEXT2);
             }
         }
     }
@@ -4627,6 +4936,7 @@ void library_menu(const std::string &target, std::vector<MenuItem> &items) {
         items.push_back({"", "", false});
     }
     items.push_back({"Add a program", "libm-add"});
+    items.push_back({"DLLs and Direct3D versions", "libm-versions"});
     if (lib.hidden)
         items.push_back({"Show removed items (" + std::to_string(lib.hidden) + ")", "libm-unhide"});
     items.push_back({"Read the list again", "libm-refresh"});
@@ -4691,6 +5001,8 @@ void library_menu_action(const std::string &action, const std::string &target) {
         toast = Toast{"The removed items are back in the Library", now_seconds() + 3};
     } else if (action == "libm-refresh") {
         library_refresh();
+    } else if (action == "libm-versions") {
+        versions_page_open(false);
     } else if (action == "libm-desktop") {
         hide_library();
     }
@@ -9596,6 +9908,27 @@ extern "C" void ps4_shell_run(const char *) {
             }
         }
         ps4_desktop_phase("handling windows and input");
+        // (v01.46) a Direct3D version's list or download: its progress on the page, its end
+        {
+            static double last_d3d_frame = 0;
+            const D3dStatus d3d = d3d_status();
+            if (d3d.running && gpage.open && gpage.versions && t - last_d3d_frame > 0.25) {
+                last_d3d_frame = t;
+                dirty = true;
+            }
+            if (d3d.finished) {
+                d3d_acknowledge();
+                if (gpage.open)
+                    versions_lists_refresh();
+                if (!d3d.error.empty())
+                    show_message(d3d.title + " stopped", d3d.error);
+                else if (!d3d.installed.empty())
+                    toast = Toast{d3d.installed + " is downloaded: pick it for every program here, or in a game's settings", t + 5};
+                if (gpage.open)
+                    game_page_keep_in_view();
+                dirty = true;
+            }
+        }
         // a copy, move or delete: its progress a few times a second, its end
         const JobStatus job = job_status();
         if (job.running && t - last_job_frame > 0.25) {
