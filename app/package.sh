@@ -21,6 +21,7 @@
 #                                      syswow64's copies of the DLLs above (system32-from-lib.txt lists
 #                                      them as system32/<name> and syswow64/<name> with a checksum: the
 #                                      console copies those that changed into its prefix at each start)
+# /app0/wine/tricks.exe, tricks.txt    Library > Windows components: the installer and its list (app/tricks)
 # /app0/wine/hello.exe                 the test program run when /data/WinePS4/run.txt is absent
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -123,6 +124,12 @@ dedupe syswow64 i386-windows
 python3 -c 'import sys; p = bytearray(8 << 20)
 for o in range(0, 8 << 20, 16 << 10): p[o:o + 6] = bytes((0xb8, 0x2a, 0, 0, 0, 0xc3))
 sys.stdout.buffer.write(p)' > "$STAGE/wine/codeprobe.bin"
+# Library > Windows components (v01.47): tricks.exe (built here when missing or older than its source) and
+# its list
+if [ ! -f "$ROOT/app/tricks/tricks.exe" ] || [ "$ROOT/app/tricks/tricks.c" -nt "$ROOT/app/tricks/tricks.exe" ]; then
+    bash "$ROOT/app/tricks/build.sh"
+fi
+cp "$ROOT/app/tricks/tricks.exe" "$ROOT/app/tricks/tricks.txt" "$STAGE/wine/"
 cp "$ROOT/tests/hello.exe" "$STAGE/wine/hello.exe"
 cp "$ROOT/tests/hello32.exe" "$STAGE/wine/hello32.exe"   # the 32-bit test (WoW64)
 cp "$ROOT/tests/window.exe" "$STAGE/wine/window.exe"     # the window test (wineps4.drv)

@@ -71,6 +71,19 @@ bool d3d_fetch_releases(D3dKind kind);
 bool d3d_download(D3dKind kind, const Release &release);
 D3dStatus d3d_status();
 void d3d_acknowledge();
+// (v01.47, Library > Windows components) One file of a component: saved as name in a folder; its size and
+// sha256 (lower case) checked when given
+struct DownloadFile {
+    std::string name, url, sha256;
+    long long size = 0;
+};
+// Downloads the files a folder doesn't have yet, or has with another checksum, one after another, on the
+// same job as the versions (d3d_status: title, the file's step, progress over all of them). When all are
+// there and right: finished with installed = tag
+bool d3d_download_files(const std::string &title, const std::string &folder, const std::vector<DownloadFile> &files,
+                        const std::string &tag);
+// A file's sha256, lower-case hex ("" if it can't be read)
+std::string file_sha256(const std::string &path);
 // Deletes a downloaded version's folder; what went wrong, or ""
 std::string d3d_delete(const std::string &name);
 // The programs whose settings use a version (profile names, "every program" for the desktop's own)

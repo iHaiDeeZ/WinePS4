@@ -1,0 +1,233 @@
+# WinePS4's Windows components: Library > Windows components (what winetricks does on a PC).
+# In the package as /app0/wine/tricks.txt. Your own go in /data/WinePS4/tricks.txt in the same form; one
+# with an id from here takes its place.
+#
+# [id]
+# title = the page's name for it
+# about = a line under it
+# file = <saved as> <size in bytes> <sha256> <https address>
+#        downloaded to /data/WinePS4/tricks/downloads and checked; a size or sha256 of - is not checked
+# installed = <folder>/<file>   there and not one of Wine's own: it's in place (* ? for any characters)
+# then its steps, in order (tricks.exe runs them in Windows; app/tricks/tricks.c has the details):
+#   run = <file> [arguments]                a downloaded program (an .msi: msiexec /i), waited for
+#   extract = <archive> <pattern> <to>      files out of a .cab, a program with cabinets in it, or a .zip
+#   copy = <from> <to>
+#   font = <file> <name>                    fonts/<file> registered as <name>
+#   override = <mode> <dll> ...             Wine's DLL overrides (native,builtin, native, builtin, disabled)
+#   regsvr32 = <folder>/<pattern> ...       registers DLLs
+# Folders: system32 (64-bit DLLs), syswow64 (32-bit DLLs), fonts, windows, programs (Program Files),
+# programs32 (Program Files (x86)), temp (scratch), downloads (the default). The steps and checksums follow
+# winetricks (github.com/Winetricks/winetricks).
+
+[vcrun2005]
+title = Visual C++ 2005 libraries
+about = msvcp80, msvcr80, mfc80 and atl80 (side by side), 32 and 64-bit
+file = vcredist2005_x86.exe 2710520 8648c5fc29c44b9112fe52f9a33f80e7fc42d10f3b5b42b2121542a13e44adfd https://download.microsoft.com/download/8/B/4/8B42259F-5D70-43F4-AC2E-4B208FD8D66A/vcredist_x86.EXE
+file = vcredist2005_x64.exe 3179000 4487570bd86e2e1aac29db2a1d0a91eb63361fcaac570808eb327cd4e0e2240d https://download.microsoft.com/download/8/B/4/8B42259F-5D70-43F4-AC2E-4B208FD8D66A/vcredist_x64.EXE
+installed = windows/winsxs/x86_microsoft.vc80.crt_*/msvcr80.dll
+override = native,builtin atl80 msvcm80 msvcp80 msvcr80 vcomp
+run = vcredist2005_x86.exe /q
+run = vcredist2005_x64.exe /q
+
+[vcrun2008]
+title = Visual C++ 2008 libraries
+about = msvcp90, msvcr90, mfc90 and atl90 (side by side), 32 and 64-bit
+file = vcredist2008_x86.exe 4483040 8742bcbf24ef328a72d2a27b693cc7071e38d3bb4b9b44dec42aa3d2c8d61d92 https://download.microsoft.com/download/5/D/8/5D8C65CB-C849-4025-8E95-C3966CAFD8AE/vcredist_x86.exe
+file = vcredist2008_x64.exe 5211080 c5e273a4a16ab4d5471e91c7477719a2f45ddadb76c7f98a38fa5074a6838654 https://download.microsoft.com/download/5/D/8/5D8C65CB-C849-4025-8E95-C3966CAFD8AE/vcredist_x64.exe
+installed = windows/winsxs/x86_microsoft.vc90.mfc_*/mfc90.dll
+override = native,builtin atl90 msvcm90 msvcp90 msvcr90 vcomp90
+run = vcredist2008_x86.exe /q
+run = vcredist2008_x64.exe /q
+
+[vcrun2010]
+title = Visual C++ 2010 libraries
+about = msvcp100, msvcr100, mfc100 and atl100, 32 and 64-bit
+file = vcredist2010_x86.exe 5076456 31d32fa39d52cac9a765a43660431f7a127eee784b54b2f5e2af3e2b763a1af8 https://download.microsoft.com/download/5/B/C/5BC5DBB3-652D-4DCE-B14A-475AB85EEF6E/vcredist_x86.exe
+file = vcredist2010_x64.exe 5677032 2fddbc3aaaab784c16bc673c3bae5f80929d5b372810dbc28649283566d33255 https://download.microsoft.com/download/A/8/0/A80747C3-41BD-45DF-B505-E9710D2744E0/vcredist_x64.exe
+installed = syswow64/mfc100.dll
+override = native,builtin msvcp100 msvcr100 vcomp100 atl100
+run = vcredist2010_x86.exe /q
+run = vcredist2010_x64.exe /q
+
+[vcrun2012]
+title = Visual C++ 2012 libraries
+about = msvcp110, msvcr110, mfc110 and atl110, 32 and 64-bit
+file = vcredist2012_x86.exe 6554576 b924ad8062eaf4e70437c8be50fa612162795ff0839479546ce907ffa8d6e386 https://download.microsoft.com/download/1/6/B/16B06F60-3B20-4FF2-B699-5E9B7962F9AE/VSU_4/vcredist_x86.exe
+file = vcredist2012_x64.exe 7186992 681be3e5ba9fd3da02c09d7e565adfa078640ed66a0d58583efad2c1e3cc4064 https://download.microsoft.com/download/1/6/B/16B06F60-3B20-4FF2-B699-5E9B7962F9AE/VSU_4/vcredist_x64.exe
+installed = syswow64/mfc110.dll
+override = native,builtin atl110 msvcp110 msvcr110 vcomp110
+run = vcredist2012_x86.exe /q
+run = vcredist2012_x64.exe /q
+
+[vcrun2013]
+title = Visual C++ 2013 libraries
+about = msvcp120, msvcr120, mfc120 and atl120, 32 and 64-bit
+file = vcredist2013_x86.exe 6510544 89f4e593ea5541d1c53f983923124f9fd061a1c0c967339109e375c661573c17 https://download.microsoft.com/download/0/5/6/056dcda9-d667-4e27-8001-8a0c6971d6b1/vcredist_x86.exe
+file = vcredist2013_x64.exe 7201032 20e2645b7cd5873b1fa3462b99a665ac8d6e14aae83ded9d875fea35ffdd7d7e https://download.microsoft.com/download/0/5/6/056dcda9-d667-4e27-8001-8a0c6971d6b1/vcredist_x64.exe
+installed = syswow64/mfc120.dll
+override = native,builtin atl120 msvcp120 msvcr120 vcomp120
+run = vcredist2013_x86.exe /q
+run = vcredist2013_x64.exe /q
+
+[vcrun2022]
+title = Visual C++ 2015-2022 libraries
+about = msvcp140, vcruntime140, mfc140 and the rest (most games since 2015), 32 and 64-bit
+file = vc_redist2022_x86.exe 13953392 0c09f2611660441084ce0df425c51c11e147e6447963c3690f97e0b25c55ed64 https://download.visualstudio.microsoft.com/download/pr/3d45ef10-4d79-4d96-ba6f-3b0615ee9602/0C09F2611660441084CE0DF425C51C11E147E6447963C3690F97E0B25C55ED64/VC_redist.x86.exe
+file = vc_redist2022_x64.exe 25635768 cc0ff0eb1dc3f5188ae6300faef32bf5beeba4bdd6e8e445a9184072096b713b https://download.visualstudio.microsoft.com/download/pr/3d45ef10-4d79-4d96-ba6f-3b0615ee9602/CC0FF0EB1DC3F5188AE6300FAEF32BF5BEEBA4BDD6E8E445A9184072096B713B/VC_redist.x64.exe
+installed = syswow64/mfc140u.dll
+override = native,builtin concrt140 msvcp140 msvcp140_1 msvcp140_2 msvcp140_atomic_wait msvcp140_codecvt_ids vcamp140 vccorlib140 vcomp140 vcruntime140 vcruntime140_1
+# (the installers leave Wine's msvcp140 and msvcp140_2 alone, theirs being older: put in by hand first)
+extract = vc_redist2022_x86.exe a10 temp/x86
+extract = temp/x86/a10 msvcp140.dll_x86,msvcp140_2.dll_x86 temp/x86
+copy = temp/x86/msvcp140.dll_x86 syswow64/msvcp140.dll
+copy = temp/x86/msvcp140_2.dll_x86 syswow64/msvcp140_2.dll
+run = vc_redist2022_x86.exe /q
+extract = vc_redist2022_x64.exe a12 temp/x64
+extract = temp/x64/a12 msvcp140.dll_amd64,msvcp140_2.dll_amd64 temp/x64
+copy = temp/x64/msvcp140.dll_amd64 system32/msvcp140.dll
+copy = temp/x64/msvcp140_2.dll_amd64 system32/msvcp140_2.dll
+run = vc_redist2022_x64.exe /q
+
+[d3dx9]
+title = Direct3D 9 extensions (d3dx9)
+about = Microsoft's d3dx9_24 to d3dx9_43 from the DirectX June 2010 package, 32 and 64-bit
+file = directx_Jun2010_redist.exe 100275120 053f76dcbb28802e23341b6a787e3b0791c0fa5c8d4d011b1044172dbf89c73b https://download.microsoft.com/download/8/4/A/84A35BF1-DAFE-4AE8-82AF-AD2AE20B6B14/directx_Jun2010_redist.exe
+installed = syswow64/d3dx9_43.dll
+extract = directx_Jun2010_redist.exe *d3dx9*x86*.cab temp/x86
+extract = temp/x86/*.cab d3dx9*.dll syswow64
+extract = directx_Jun2010_redist.exe *d3dx9*x64*.cab temp/x64
+extract = temp/x64/*.cab d3dx9*.dll system32
+override = native d3dx9_24 d3dx9_25 d3dx9_26 d3dx9_27 d3dx9_28 d3dx9_29 d3dx9_30 d3dx9_31 d3dx9_32 d3dx9_33 d3dx9_34 d3dx9_35 d3dx9_36 d3dx9_37 d3dx9_38 d3dx9_39 d3dx9_40 d3dx9_41 d3dx9_42 d3dx9_43
+
+[d3dx10]
+title = Direct3D 10 extensions (d3dx10)
+about = Microsoft's d3dx10_33 to d3dx10_43 from the DirectX June 2010 package, 32 and 64-bit
+file = directx_Jun2010_redist.exe 100275120 053f76dcbb28802e23341b6a787e3b0791c0fa5c8d4d011b1044172dbf89c73b https://download.microsoft.com/download/8/4/A/84A35BF1-DAFE-4AE8-82AF-AD2AE20B6B14/directx_Jun2010_redist.exe
+installed = syswow64/d3dx10_43.dll
+extract = directx_Jun2010_redist.exe *d3dx10*x86*.cab temp/x86
+extract = temp/x86/*.cab d3dx10*.dll syswow64
+extract = directx_Jun2010_redist.exe *d3dx10*x64*.cab temp/x64
+extract = temp/x64/*.cab d3dx10*.dll system32
+override = native d3dx10_33 d3dx10_34 d3dx10_35 d3dx10_36 d3dx10_37 d3dx10_38 d3dx10_39 d3dx10_40 d3dx10_41 d3dx10_42 d3dx10_43
+
+[d3dx11]
+title = Direct3D 11 extensions (d3dx11)
+about = Microsoft's d3dx11_42 and d3dx11_43 from the DirectX June 2010 package, 32 and 64-bit
+file = directx_Jun2010_redist.exe 100275120 053f76dcbb28802e23341b6a787e3b0791c0fa5c8d4d011b1044172dbf89c73b https://download.microsoft.com/download/8/4/A/84A35BF1-DAFE-4AE8-82AF-AD2AE20B6B14/directx_Jun2010_redist.exe
+installed = syswow64/d3dx11_43.dll
+extract = directx_Jun2010_redist.exe *d3dx11*x86*.cab temp/x86
+extract = temp/x86/*.cab d3dx11*.dll syswow64
+extract = directx_Jun2010_redist.exe *d3dx11*x64*.cab temp/x64
+extract = temp/x64/*.cab d3dx11*.dll system32
+override = native d3dx11_42 d3dx11_43
+
+[d3dcompiler_43]
+title = Direct3D shader compiler 43
+about = Microsoft's d3dcompiler_43 from the DirectX June 2010 package, 32 and 64-bit
+file = directx_Jun2010_redist.exe 100275120 053f76dcbb28802e23341b6a787e3b0791c0fa5c8d4d011b1044172dbf89c73b https://download.microsoft.com/download/8/4/A/84A35BF1-DAFE-4AE8-82AF-AD2AE20B6B14/directx_Jun2010_redist.exe
+installed = syswow64/d3dcompiler_43.dll
+extract = directx_Jun2010_redist.exe *d3dcompiler_43*x86*.cab temp/x86
+extract = temp/x86/*.cab d3dcompiler_43.dll syswow64
+extract = directx_Jun2010_redist.exe *d3dcompiler_43*x64*.cab temp/x64
+extract = temp/x64/*.cab d3dcompiler_43.dll system32
+override = native d3dcompiler_43
+
+[d3dcompiler_47]
+title = Direct3D shader compiler 47
+about = Microsoft's d3dcompiler_47 from the Windows 10 SDK, 32 and 64-bit (games that build shaders as they start)
+file = d3dcompiler47_x86.cab 1488323 d0440eb81c532dc23639c0c63f2fcde9deddb23bb4cce01c19ac6b96cc3e269d https://download.microsoft.com/download/B/0/C/B0C80BA3-8AD6-4958-810B-6882485230B5/standalonesdk/Installers/2630bae9681db6a9f6722366f47d055c.cab
+file = d3dcompiler47_x64.cab 1776364 f736e161547095bb8d98c636b85fdfeb4070fefeee3c3745db3ce88f6eb1d9de https://download.microsoft.com/download/B/0/C/B0C80BA3-8AD6-4958-810B-6882485230B5/standalonesdk/Installers/61d57a7a82309cd161a854a6f4619e52.cab
+installed = syswow64/d3dcompiler_47.dll
+extract = d3dcompiler47_x86.cab fila319f706acfa16d6707473ebf29bdc7f temp
+copy = temp/fila319f706acfa16d6707473ebf29bdc7f syswow64/d3dcompiler_47.dll
+extract = d3dcompiler47_x64.cab fil3585cb2ea5db13cc0838f8d06b5c9679 temp
+copy = temp/fil3585cb2ea5db13cc0838f8d06b5c9679 system32/d3dcompiler_47.dll
+override = native d3dcompiler_47
+
+[xact]
+title = XACT and XAudio2 (DirectX June 2010)
+about = Microsoft's xactengine, xaudio2_0 to 2_7, x3daudio and xapofx, 32 and 64-bit, in place of Wine's (FAudio)
+file = directx_Jun2010_redist.exe 100275120 053f76dcbb28802e23341b6a787e3b0791c0fa5c8d4d011b1044172dbf89c73b https://download.microsoft.com/download/8/4/A/84A35BF1-DAFE-4AE8-82AF-AD2AE20B6B14/directx_Jun2010_redist.exe
+installed = syswow64/xactengine3_7.dll
+extract = directx_Jun2010_redist.exe *_xact_*x86*.cab,*_x3daudio_*x86*.cab,*_xaudio_*x86*.cab temp/x86
+extract = temp/x86/*.cab xactengine*.dll,xaudio*.dll,x3daudio*.dll,xapofx*.dll syswow64
+extract = directx_Jun2010_redist.exe *_xact_*x64*.cab,*_x3daudio_*x64*.cab,*_xaudio_*x64*.cab temp/x64
+extract = temp/x64/*.cab xactengine*.dll,xaudio*.dll,x3daudio*.dll,xapofx*.dll system32
+override = native,builtin xaudio2_0 xaudio2_1 xaudio2_2 xaudio2_3 xaudio2_4 xaudio2_5 xaudio2_6 xaudio2_7
+override = native,builtin x3daudio1_0 x3daudio1_1 x3daudio1_2 x3daudio1_3 x3daudio1_4 x3daudio1_5 x3daudio1_6 x3daudio1_7
+override = native,builtin xapofx1_1 xapofx1_2 xapofx1_3 xapofx1_4 xapofx1_5
+override = native,builtin xactengine2_0 xactengine2_1 xactengine2_2 xactengine2_3 xactengine2_4 xactengine2_5 xactengine2_6 xactengine2_7 xactengine2_8 xactengine2_9 xactengine2_10 xactengine3_0 xactengine3_1 xactengine3_2 xactengine3_3 xactengine3_4 xactengine3_5 xactengine3_6 xactengine3_7
+regsvr32 = syswow64/xactengine*.dll syswow64/xaudio2_0.dll syswow64/xaudio2_1.dll syswow64/xaudio2_2.dll syswow64/xaudio2_3.dll syswow64/xaudio2_4.dll syswow64/xaudio2_5.dll syswow64/xaudio2_6.dll syswow64/xaudio2_7.dll
+regsvr32 = system32/xactengine*.dll system32/xaudio2_0.dll system32/xaudio2_1.dll system32/xaudio2_2.dll system32/xaudio2_3.dll system32/xaudio2_4.dll system32/xaudio2_5.dll system32/xaudio2_6.dll system32/xaudio2_7.dll
+
+[physx]
+title = PhysX (NVIDIA, 9.23.1019)
+about = NVIDIA's PhysX system software, for games that use its older PhysX (CPU physics here: there's no NVIDIA GPU)
+file = PhysX_9.23.1019_SystemSoftware.exe 29417888 9b42b84e881769d681e09f62a1b51532616b2e6a2d5d99d0ccae6eb5fbbc208c https://us.download.nvidia.com/Windows/9.23.1019/PhysX_9.23.1019_SystemSoftware.exe
+installed = programs32/NVIDIA Corporation/PhysX/Common/physxloader.dll
+run = PhysX_9.23.1019_SystemSoftware.exe /s
+
+[openal]
+title = OpenAL (Creative's installer)
+about = OpenAL32.dll for games that use OpenAL and don't bring it with them
+file = oalinst.zip 590434 d165bcb7628fd950d14847585468cc11943b2a1da92a59a839d397c68f9d4b06 https://www.openal.org/downloads/oalinst.zip
+installed = syswow64/openal32.dll
+extract = oalinst.zip oalinst.exe temp
+run = temp/oalinst.exe /silent
+
+[corefonts]
+title = Microsoft core fonts
+about = Arial, Times New Roman, Courier New, Verdana, Georgia, Trebuchet, Comic Sans, Impact, Andale Mono, Webdings
+file = andale32.exe 198384 0524fe42951adc3a7eb870e32f0920313c71f170c859b5f770d82b4ee111e970 https://github.com/pushcx/corefonts/raw/master/andale32.exe
+file = arial32.exe 554208 85297a4d146e9c87ac6f74822734bdee5f4b2a722d7eaa584b7f2cbf76f478f6 https://github.com/pushcx/corefonts/raw/master/arial32.exe
+file = arialb32.exe 168176 a425f0ffb6a1a5ede5b979ed6177f4f4f4fdef6ae7c302a7b7720ef332fec0a8 https://github.com/pushcx/corefonts/raw/master/arialb32.exe
+file = comic32.exe 246008 9c6df3feefde26d4e41d4a4fe5db2a89f9123a772594d7f59afd062625cd204e https://github.com/pushcx/corefonts/raw/master/comic32.exe
+file = courie32.exe 646368 bb511d861655dde879ae552eb86b134d6fae67cb58502e6ff73ec5d9151f3384 https://github.com/pushcx/corefonts/raw/master/courie32.exe
+file = georgi32.exe 392440 2c2c7dcda6606ea5cf08918fb7cd3f3359e9e84338dc690013f20cd42e930301 https://github.com/pushcx/corefonts/raw/master/georgi32.exe
+file = impact32.exe 173288 6061ef3b7401d9642f5dfdb5f2b376aa14663f6275e60a51207ad4facf2fccfb https://github.com/pushcx/corefonts/raw/master/impact32.exe
+file = times32.exe 661728 db56595ec6ef5d3de5c24994f001f03b2a13e37cee27bc25c58f6f43e8f807ab https://github.com/pushcx/corefonts/raw/master/times32.exe
+file = trebuc32.exe 357200 5a690d9bb8510be1b8b4fe49f1f2319651fe51bbe54775ddddd8ef0bd07fdac9 https://github.com/pushcx/corefonts/raw/master/trebuc32.exe
+file = verdan32.exe 351992 c1cb61255e363166794e47664e2f21af8e3a26cb6346eb8d2ae2fa85dd5aad96 https://github.com/pushcx/corefonts/raw/master/verdan32.exe
+file = webdin32.exe 185072 64595b5abc1080fba8610c5c34fab5863408e806aafe84653ca8575bed17d75a https://github.com/pushcx/corefonts/raw/master/webdin32.exe
+installed = fonts/times.ttf
+extract = andale32.exe andalemo.ttf fonts
+font = andalemo.ttf Andale Mono
+extract = arial32.exe arial*.ttf fonts
+font = arial.ttf Arial
+font = arialbd.ttf Arial Bold
+font = arialbi.ttf Arial Bold Italic
+font = ariali.ttf Arial Italic
+extract = arialb32.exe ariblk.ttf fonts
+font = ariblk.ttf Arial Black
+extract = comic32.exe comic*.ttf fonts
+font = comic.ttf Comic Sans MS
+font = comicbd.ttf Comic Sans MS Bold
+extract = courie32.exe cour*.ttf fonts
+font = cour.ttf Courier New
+font = courbd.ttf Courier New Bold
+font = courbi.ttf Courier New Bold Italic
+font = couri.ttf Courier New Italic
+extract = georgi32.exe georgia*.ttf fonts
+font = georgia.ttf Georgia
+font = georgiab.ttf Georgia Bold
+font = georgiai.ttf Georgia Italic
+font = georgiaz.ttf Georgia Bold Italic
+extract = impact32.exe impact.ttf fonts
+font = impact.ttf Impact
+extract = times32.exe times*.ttf fonts
+font = times.ttf Times New Roman
+font = timesbd.ttf Times New Roman Bold
+font = timesbi.ttf Times New Roman Bold Italic
+font = timesi.ttf Times New Roman Italic
+extract = trebuc32.exe trebuc*.ttf fonts
+font = trebuc.ttf Trebuchet MS
+font = trebucbd.ttf Trebuchet MS Bold
+font = trebucbi.ttf Trebuchet MS Bold Italic
+font = trebucit.ttf Trebuchet MS Italic
+extract = verdan32.exe verdana*.ttf fonts
+font = verdana.ttf Verdana
+font = verdanab.ttf Verdana Bold
+font = verdanai.ttf Verdana Italic
+font = verdanaz.ttf Verdana Bold Italic
+extract = webdin32.exe webdings.ttf fonts
+font = webdings.ttf Webdings

@@ -2275,3 +2275,35 @@ layered clear's layer export, the coverage-only PS and a pipelining hazard are s
 - Mesa: with the GPU hang trace on, every draw ends with its PS/CS partial flush before its trace id is written
   (radv_cmd_buffer_after_draw), so the last id in a hang report is the last draw that FINISHED, not the last one
   reached. RADV_PS4_TRACE_WAIT=0 (Settings > Diagnostics "GPU hang trace waits for each draw") marks as before.
+
+## Windows components, winetricks-like (2026-12-12, v01.47, untested on the console)
+
+Part 2 of the user's goal (Wine versions, own DLLs, tricks). Library menu > "Windows components":
+- The list is a catalog: app/tricks/tricks.txt (/app0/wine/tricks.txt) plus the user's /data/WinePS4/tricks.txt in
+  the same form (same id: theirs replaces ours; problems are listed on the page). Each [id] has title, about,
+  file = <saved as> <size> <sha256> <https address>, installed = <folder>/<file> checks (any case, * ?; passes when a
+  match is not a "Wine builtin DLL" file), and steps: run, extract, copy, font, override, regsvr32. Folders: system32,
+  syswow64, fonts, windows, programs, programs32, temp, downloads.
+- 15 components, steps and checksums from winetricks (all 28 files downloaded on the PC, all sha256s match
+  winetricks'; the VC 2015-2022 aka.ms links resolved to their fixed download.visualstudio.microsoft.com addresses):
+  vcrun2005, 2008, 2010, 2012, 2013, 2022 (2015-2022: msvcp140/msvcp140_2 copied by hand from the a10/a12 cabinets,
+  as winetricks does, since the installer leaves Wine's newer ones), d3dx9, d3dx10, d3dx11, d3dcompiler_43 (all from
+  directx_Jun2010_redist.exe, 100 MB, one download for all), d3dcompiler_47 (SDK cabinets), xact (32 + 64-bit,
+  regsvr32'd), physx 9.23.1019, openal (oalinst.zip), corefonts (11 fonts, registered).
+- Cross on one: d3d_download_files (shell/d3dversions.cpp, the versions' job and progress) downloads what
+  /data/WinePS4/tricks/downloads lacks, checks size and sha256 (own SHA-256, no OpenSSL headers needed), then the
+  desktop writes /data/WinePS4/tricks/job.txt (id, title, step= lines) and launches /app0/wine/tricks.exe with it
+  (launch() now gives the pid; ps4_shell_program_exited flags its end). tricks.exe (app/tricks/tricks.c, mingw 64-bit,
+  Wine's zlib for .zip) does the steps: cabinets with cabinet.dll's FDI, found anywhere in a file ("MSCF" header
+  checked; self-extracting programs, Burn bundles), .zip stored/deflated, msiexec for .msi, exit codes 0/1638/1641/
+  3010 are fine, 30 min per program; writes status.txt (shown on the page), result.txt and tricks.log (appended).
+  Done: installed.txt gets the id and date; the page re-checks.
+- Installed already: Cross twice to put it in again. Downloads kept; "Delete them" (Cross twice) frees them.
+- Tested on the PC (host Wine build, a fresh prefix): every component installs (exit 0) and its check passes. What
+  stays Wine's: msvcr90 in winsxs (same version as Wine's assembly: vcrun2008's check is mfc90), msvcr120 (Wine's is
+  newer); winetricks on Linux is the same. PhysX goes to Program Files (x86)/NVIDIA Corporation/PhysX/Common. The
+  desktop side (catalog, checks against that prefix, downloads, a wrong checksum, a bad file name, results, the
+  user's catalog) tested with the PC build of tricks.cpp + d3dversions.cpp.
+- Not known yet: whether installers run on the console (msiexec, Burn bundles: more processes at once), how long the
+  100 MB DirectX package takes to read from /data.
+

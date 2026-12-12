@@ -42,6 +42,7 @@
 #include "input.h"
 #include "keyboard.h"
 #include "d3dversions.h"
+#include "tricks.h"
 #include "gameprofile.h"
 #include "library.h"
 #include "nosteam.h"
@@ -186,6 +187,12 @@ struct GamePage {
     std::map<std::string, std::vector<std::string>> users;  // a version's users (d3d_users)
     std::string pending_delete;           // Square pressed once on it: a second press deletes it
     double pending_until = 0;
+    // (v01.47) Library > Windows components: that page, its list and each one's state
+    bool tricks = false;
+    std::vector<Trick> trick_list;
+    std::vector<std::string> trick_problems;  // catalog lines not understood
+    std::vector<bool> trick_done;             // in place (trick_installed)
+    std::vector<long long> trick_missing;     // bytes still to download
     int sel = 0;                          // the chosen row
     int top = 0;                          // pixels scrolled
 };
@@ -285,6 +292,12 @@ std::deque<std::string> program_lines;
 std::string program_partial;
 std::string program_status;
 std::map<int, std::string> programs_running;  // pid -> name
+// (v01.47) tricks.exe, putting in a Windows component (Library > Windows components): its process, the
+// component, and that it ended (ps4_shell_program_exited, from the port's thread)
+std::atomic<int> tricks_pid{0};
+std::atomic<bool> tricks_ended{false};
+std::atomic<int> tricks_code{0};
+std::string tricks_running_id, tricks_running_title;
 std::string last_ended;                        // "<name> ended (exit code N)"
 int last_ended_code = 0;
 std::deque<std::string> ended_toasts;          // for the desktop's thread
@@ -2291,8 +2304,8 @@ void add_one_process_switches(std::vector<std::string> &args) {
 }
 
 // Starts a program as a process of its own (port/ps4_main.c); "" when it started, else why not. env:
-// KEY=VALUE for its process only (v01.23, the Library's Start without Steam)
-std::string launch(std::vector<std::string> args, const std::vector<std::string> &env = {}) {
+// KEY=VALUE for its process only (v01.23, the Library's Start without Steam); pid_out: its process
+std::string launch(std::vector<std::string> args, const std::vector<std::string> &env = {}, int *pid_out = nullptr) {
     add_one_process_switches(args);
     std::vector<char *> argv, envp;
     for (const std::string &a : args)
@@ -2311,6 +2324,8 @@ std::string launch(std::vector<std::string> args, const std::vector<std::string>
                                                 args[0].find("start.exe") != std::string::npos);
         programs_running[pid] = base_name(helper ? args[2] : args[0]);
     }
+    if (pid_out)
+        *pid_out = pid;
     program_changed = true;
     return {};
 }
@@ -4183,9 +4198,13 @@ std::vector<PageRow> versions_page_rows() {
     return rows;
 }
 
+std::vector<PageRow> tricks_page_rows();
+
 std::vector<PageRow> game_page_rows() {
     if (gpage.versions)
         return versions_page_rows();
+    if (gpage.tricks)
+        return tricks_page_rows();
     std::vector<PageRow> rows;
     const GameProfile &p = gpage.profile;
     const auto heading = [&](const std::string &label, const std::string &detail) {
@@ -4419,6 +4438,10 @@ void game_page_open(int i) {
 }
 
 void game_page_close() {
+    if (gpage.tricks) {
+        gpage.open = false;
+        return;
+    }
     if (gpage.versions) {
         if (gpage_has_return) {
             gpage = gpage_return;
@@ -4678,13 +4701,185 @@ void game_page_add(bool dxvk, std::string text) {
     game_page_save();
 }
 
+// --- (v01.47) Library > Windows components (shell/tricks.h) -----------------------------------------
+
+void tricks_lists_refresh() {
+    TrickCatalog c = tricks_catalog();
+    gpage.trick_list = std::move(c.tricks);
+    gpage.trick_problems = std::move(c.problems);
+    gpage.trick_done.clear();
+    gpage.trick_missing.clear();
+    for (const Trick &t : gpage.trick_list) {
+        gpage.trick_done.push_back(trick_installed(t));
+        gpage.trick_missing.push_back(trick_missing_bytes(t));
+    }
+}
+
+std::vector<PageRow> tricks_page_rows() {
+    std::vector<PageRow> rows;
+    const auto heading = [&](const std::string &label, const std::string &detail) {
+        PageRow r;
+        r.label = label, r.detail = detail;
+        rows.push_back(r);
+    };
+    const auto action = [&](const std::string &id, const std::string &label, const std::string &detail) {
+        PageRow r;
+        r.kind = RowKind::Action, r.id = id, r.label = label, r.detail = detail;
+        rows.push_back(r);
+    };
+    const D3dStatus s = d3d_status();
+    if (tricks_pid.load() > 0) {
+        heading("Working", "");
+        const std::string step = trick_status_line();
+        action("busy", "Installing " + tricks_running_title, step.empty() ? "Starting tricks.exe in Windows" : step);
+    } else if (s.running) {
+        heading("Working", "");
+        std::string detail = s.step;
+        if (s.total > 0)
+            detail += " " + std::to_string(std::min(100LL, s.done * 100 / s.total)) + "% (" + size_text(s.done) + " of " + size_text(s.total) + ")";
+        else if (s.done > 0)
+            detail += " " + size_text(s.done);
+        action("busy", s.title, detail);
+    }
+    heading("Components", "Cross downloads one and puts it in; programs started after that use it");
+    for (size_t i = 0; i < gpage.trick_list.size(); i++) {
+        const Trick &t = gpage.trick_list[i];
+        const long long all = trick_download_bytes(t), missing = i < gpage.trick_missing.size() ? gpage.trick_missing[i] : all;
+        std::string detail = t.about;
+        if (all > 0)
+            detail += std::string(detail.empty() ? "" : " | ") + (missing == 0 ? size_text(all) + ", downloaded" : size_text(all) + " to download");
+        const bool done = i < gpage.trick_done.size() && gpage.trick_done[i];
+        action("trick:" + t.id, t.title + (done ? "   (installed)" : "") + (t.own ? "   (yours)" : ""), detail);
+    }
+    heading("Your own", std::string("Add components to ") + TRICKS_USER_CATALOG + ", in the form of /app0/wine/tricks.txt");
+    for (size_t i = 0; i < gpage.trick_problems.size(); i++)
+        action("problem:" + std::to_string(i), "Not understood", gpage.trick_problems[i]);
+    action("tricks-reread", "Read the lists again", "After changing tricks.txt");
+    heading("Downloaded installers", std::string("Kept in ") + TRICKS_DIR + "/downloads, to put a component in again without downloading it");
+    action("tricks-clear", "Delete them", size_text(tricks_downloads_bytes()) + " (Cross twice)");
+    action("tricks-log", "What was done: tricks.log", std::string(TRICKS_DIR) + "/tricks.log (Cross: its folder in Files)");
+    return rows;
+}
+
+void tricks_page_open() {
+    gpage_has_return = false;
+    gpage = GamePage{};
+    gpage.open = true, gpage.tricks = true;
+    gpage.title = "Windows components";
+    tricks_lists_refresh();
+    menu.open = false;
+    game_page_keep_in_view();
+}
+
+// A component's files are downloaded (and checked): its steps go to job.txt and tricks.exe starts in Windows
+void tricks_install(const std::string &id) {
+    const TrickCatalog c = tricks_catalog();
+    const auto it = std::find_if(c.tricks.begin(), c.tricks.end(), [&](const Trick &t) { return t.id == id; });
+    if (it == c.tricks.end()) {
+        show_message("Windows components", id + " is no longer in the list.");
+        return;
+    }
+    if (!ps4_wine_ready()) {
+        show_message(it->title, "Windows is still starting: Cross on it again in a moment (its files are downloaded).");
+        return;
+    }
+    std::string error = trick_write_job(*it);
+    int pid = 0;
+    if (error.empty())
+        error = launch({TRICKS_EXE, windows_path(std::string(TRICKS_DIR) + "/job.txt")}, {}, &pid);
+    if (!error.empty()) {
+        show_message(it->title, error);
+        return;
+    }
+    tricks_running_id = id;
+    tricks_running_title = it->title;
+    tricks_pid = pid;
+    toast = Toast{"Installing " + it->title, now_seconds() + 3};
+}
+
+// tricks.exe ended: what result.txt says
+void tricks_installed(int code) {
+    std::string why;
+    if (trick_result(why)) {
+        trick_record(tricks_running_id);
+        toast = Toast{tricks_running_title + " is installed: programs started from now use it", now_seconds() + 5};
+    } else {
+        show_message(tricks_running_title + " was not installed",
+                     why + "\n\n(tricks.exe's exit code " + std::to_string(code) + "; what it did: " + TRICKS_DIR + "/tricks.log)");
+    }
+    if (gpage.open && gpage.tricks) {
+        tricks_lists_refresh();
+        game_page_keep_in_view();
+    }
+}
+
+// Cross on one of its rows; false for the rows it doesn't own
+bool tricks_activate(const std::string &id) {
+    if (!gpage.tricks)
+        return false;
+    const double t = now_seconds();
+    const auto busy = [&] {
+        toast = Toast{"Wait for " + (tricks_pid.load() > 0 ? "the install of " + tricks_running_title : d3d_status().title) + " to end", t + 3};
+    };
+    const auto confirmed = [&](const std::string &what) {
+        if (gpage.pending_delete == id && t <= gpage.pending_until) {
+            gpage.pending_delete.clear();
+            return true;
+        }
+        gpage.pending_delete = id, gpage.pending_until = t + 4;
+        toast = Toast{what, t + 4};
+        return false;
+    };
+    if (id.rfind("trick:", 0) == 0) {
+        const auto it = std::find_if(gpage.trick_list.begin(), gpage.trick_list.end(), [&](const Trick &k) { return "trick:" + k.id == id; });
+        if (it == gpage.trick_list.end())
+            return true;
+        if (tricks_pid.load() > 0 || d3d_status().running) {
+            busy();
+            return true;
+        }
+        const size_t i = static_cast<size_t>(it - gpage.trick_list.begin());
+        if (i < gpage.trick_done.size() && gpage.trick_done[i] && !confirmed(it->title + " is installed: Cross again to put it in again"))
+            return true;
+        if (!d3d_download_files(it->title, std::string(TRICKS_DIR) + "/downloads", it->files, "trick:" + it->id))
+            busy();
+    } else if (id == "tricks-reread") {
+        tricks_lists_refresh();
+        game_page_keep_in_view();
+        toast = Toast{std::to_string(gpage.trick_list.size()) + " components" +
+                          (gpage.trick_problems.empty() ? std::string() : ", " + std::to_string(gpage.trick_problems.size()) + " lines not understood"),
+                      t + 3};
+    } else if (id == "tricks-clear") {
+        if (tricks_pid.load() > 0 || d3d_status().running) {
+            busy();
+            return true;
+        }
+        if (!confirmed("Cross again to delete the downloaded installers (" + size_text(tricks_downloads_bytes()) + ")"))
+            return true;
+        const std::string error = tricks_delete_downloads();
+        tricks_lists_refresh();
+        game_page_keep_in_view();
+        if (!error.empty())
+            show_message("Downloaded installers", error);
+        else
+            toast = Toast{"The downloaded installers are deleted", t + 3};
+    } else if (id == "tricks-log") {
+        gpage.open = false;
+        hide_library();
+        mkdir(TRICKS_DIR, 0777);
+        if (Window *f = open_window(Kind::Files, TRICKS_DIR); f && is_file(std::string(TRICKS_DIR) + "/tricks.log"))
+            refresh(*f, std::string(TRICKS_DIR) + "/tricks.log");
+    }
+    return true;
+}
+
 // Cross (or a click) on a row
 void game_page_activate(int i) {
     const std::vector<PageRow> rows = game_page_rows();
     if (i < 0 || i >= static_cast<int>(rows.size()))
         return;
     const PageRow &row = rows[i];
-    if (row.kind != RowKind::Choice && versions_activate(row.id))
+    if (row.kind != RowKind::Choice && (versions_activate(row.id) || tricks_activate(row.id)))
         return;
     if (row.kind == RowKind::Choice) {
         game_page_set(row, (row.value + 1) % static_cast<int>(row.values.size()));
@@ -4721,6 +4916,8 @@ void game_page_activate(int i) {
 
 // Square, Triangle, Delete on a row: a line taken away, a choice back to its default
 void game_page_remove(int i) {
+    if (gpage.tricks)
+        return;
     const std::vector<PageRow> rows = game_page_rows();
     if (i < 0 || i >= static_cast<int>(rows.size()))
         return;
@@ -4834,6 +5031,10 @@ void draw_game_page(Canvas &c) {
         c.text(LIB_LEFT, 108, gpage.title, 46, LIB_TEXT, Weight::Bold);
         c.text(LIB_LEFT, 146, "Other DXVK and VKD3D-Proton versions, and your own DLLs: a game's settings page picks what it uses", 17, LIB_TEXT2,
                Weight::Regular, W - 2 * LIB_LEFT);
+    } else if (gpage.tricks) {
+        c.text(LIB_LEFT, 108, gpage.title, 46, LIB_TEXT, Weight::Bold);
+        c.text(LIB_LEFT, 146, "Runtimes, DirectX parts and fonts many games want, downloaded and put in Windows (C:) as winetricks does", 17,
+               LIB_TEXT2, Weight::Regular, W - 2 * LIB_LEFT);
     } else {
         c.text(LIB_LEFT, 108, "Game settings", 46, LIB_TEXT, Weight::Bold);
         c.text(LIB_LEFT, 146, gpage.title + (gpage.program.empty() ? std::string() : "   |   " + base_name(gpage.program)), 17, LIB_TEXT2,
@@ -4937,6 +5138,7 @@ void library_menu(const std::string &target, std::vector<MenuItem> &items) {
     }
     items.push_back({"Add a program", "libm-add"});
     items.push_back({"DLLs and Direct3D versions", "libm-versions"});
+    items.push_back({"Windows components", "libm-tricks"});
     if (lib.hidden)
         items.push_back({"Show removed items (" + std::to_string(lib.hidden) + ")", "libm-unhide"});
     items.push_back({"Read the list again", "libm-refresh"});
@@ -5003,6 +5205,8 @@ void library_menu_action(const std::string &action, const std::string &target) {
         library_refresh();
     } else if (action == "libm-versions") {
         versions_page_open(false);
+    } else if (action == "libm-tricks") {
+        tricks_page_open();
     } else if (action == "libm-desktop") {
         hide_library();
     }
@@ -9757,6 +9961,10 @@ extern "C" void ps4_shell_status(const char *text) {
 }
 
 extern "C" void ps4_shell_program_exited(int pid, int code) {
+    if (pid > 0 && pid == tricks_pid.load()) {
+        tricks_code = code;
+        tricks_ended = true;
+    }
     {
         std::lock_guard lock(program_lock);
         auto it = programs_running.find(pid);
@@ -9912,20 +10120,31 @@ extern "C" void ps4_shell_run(const char *) {
         {
             static double last_d3d_frame = 0;
             const D3dStatus d3d = d3d_status();
-            if (d3d.running && gpage.open && gpage.versions && t - last_d3d_frame > 0.25) {
+            if (gpage.open && (gpage.versions || gpage.tricks) && t - last_d3d_frame > (d3d.running ? 0.25 : 0.5) &&
+                (d3d.running || (gpage.tricks && tricks_pid.load() > 0))) {
                 last_d3d_frame = t;
                 dirty = true;
             }
             if (d3d.finished) {
                 d3d_acknowledge();
-                if (gpage.open)
+                const bool trick = d3d.installed.rfind("trick:", 0) == 0;
+                if (gpage.open && gpage.tricks)
+                    tricks_lists_refresh();
+                else if (gpage.open)
                     versions_lists_refresh();
                 if (!d3d.error.empty())
                     show_message(d3d.title + " stopped", d3d.error);
+                else if (trick)
+                    tricks_install(d3d.installed.substr(6));  // (v01.47: its files are there: tricks.exe next)
                 else if (!d3d.installed.empty())
                     toast = Toast{d3d.installed + " is downloaded: pick it for every program here, or in a game's settings", t + 5};
                 if (gpage.open)
                     game_page_keep_in_view();
+                dirty = true;
+            }
+            if (tricks_ended.exchange(false)) {
+                tricks_pid = 0;
+                tricks_installed(tricks_code.load());
                 dirty = true;
             }
         }
