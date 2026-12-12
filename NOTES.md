@@ -2196,3 +2196,14 @@ files with 2322's. (v01.38's "256x256 pass" reading may have had the same proble
 so ib-N.bin of the hung one (completed + 1) survives. The main VS dump (v01.43) stays.
 Also in that log: a second USM.exe started while the first ran crashed at once (page fault at 0, USM.exe+0x36d84f):
 the game run twice, not the hang.
+
+## v01.45: why a Unity game's GPU memory was refused (2026-12-12, untested)
+
+PROClient.exe (Unity 2023.1, 64-bit, Direct3D 11 on DXVK 3.1.1) on the Pro with v01.44: started twice (processes
+150 and 152 overlapped; the second waited for the GPU). In each, DXVK's first device was made and used (descriptor
+heap 8 MiB, 64 MiB chunk...), then the game made a second D3D11 device and DXVK's first allocation on it failed
+("DxvkMemoryAllocator: Memory allocation failed, Size 256, Mem types 0,2,3,5"; heaps 1 GiB 0 allocated / 2 GiB
+8 MiB), Unity printed "Crash!!!" and d3d11.dll read 0x78 (null) 4 s later: 0xC0000005. RADV printed no failure
+(radv/amdgpu's own message, ac_drm_bo_alloc's): its last line was a VA reservation with no buffer after it.
+Not known yet whether DXVK called vkAllocateMemory at all. Mesa e9021c6: radv_alloc_memory logs each failure
+(VkResult, size, type, flags; first 32 a process) to wine.log, so the next run tells DXVK-side from driver-side.
