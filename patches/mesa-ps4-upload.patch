@@ -1,0 +1,30 @@
+diff --git a/src/amd/vulkan/meta/radv_meta_copy.c b/src/amd/vulkan/meta/radv_meta_copy.c
+index 4ca7494..3ff09da 100644
+--- a/src/amd/vulkan/meta/radv_meta_copy.c
++++ b/src/amd/vulkan/meta/radv_meta_copy.c
+@@ -292,6 +292,15 @@ radv_CmdCopyBufferToImage2(VkCommandBuffer commandBuffer, const VkCopyBufferToIm
+ 
+    const enum radv_copy_flags src_copy_flags = radv_get_copy_flags_from_bo(src_buffer->bo);
+ 
++   bool compute_upload = false;
++#ifdef __PS4__
++   /* The Pro can stall in the graphics blit while uploading a mip chain.
++    * Use RADV's compute queue implementation on the general queue too.
++    * Keep depth/stencil and multisampled attachments on their normal path. */
++   const char *mode = getenv("RADV_PS4_COMPUTE_UPLOAD");
++   compute_upload = mode && mode[0] == '1' && !mode[1] && dst_image->vk.samples == VK_SAMPLE_COUNT_1_BIT;
++#endif
++
+    radv_suspend_conditional_rendering(cmd_buffer);
+ 
+    radv_cs_add_buffer(device->ws, cs->b, src_buffer->bo);
+@@ -307,7 +316,8 @@ radv_CmdCopyBufferToImage2(VkCommandBuffer commandBuffer, const VkCopyBufferToIm
+          transfer_copy_memory_image(cmd_buffer, src_buffer->vk.device_address, src_buffer->vk.size, src_copy_flags,
+                                     dst_image, pCopyBufferToImageInfo->dstImageLayout, region, true);
+       } else {
+-         const bool use_compute = cmd_buffer->qf == RADV_QUEUE_COMPUTE || !radv_image_is_renderable(device, dst_image);
++         const bool use_compute = cmd_buffer->qf == RADV_QUEUE_COMPUTE || !radv_image_is_renderable(device, dst_image) ||
++                                  (compute_upload && aspect_mask == VK_IMAGE_ASPECT_COLOR_BIT);
+          gfx_or_compute_copy_memory_to_image(cmd_buffer, src_buffer->vk.device_address, src_buffer->vk.size,
+                                              src_copy_flags, dst_image, pCopyBufferToImageInfo->dstImageLayout, region,
+                                              use_compute);

@@ -43,6 +43,7 @@
 #include "keyboard.h"
 #include "d3dversions.h"
 #include "tricks.h"
+#include "program_imports.h"
 #include "gameprofile.h"
 #include "library.h"
 #include "nosteam.h"
@@ -189,6 +190,9 @@ struct GamePage {
     double pending_until = 0;
     // (v01.47) Library > Windows components: that page, its list and each one's state
     bool tricks = false;
+    bool imports_read = false;
+    std::set<std::string> imports;
+    std::vector<std::string> import_matches;
     std::vector<Trick> trick_list;
     std::vector<std::string> trick_problems;  // catalog lines not understood
     std::vector<bool> trick_done;             // in place (trick_installed)
@@ -1325,6 +1329,7 @@ const Toggle TOGGLES[] = {
     {"GPU hang trace waits for each draw", "With the GPU hang trace on, the GPU finishes each draw before it marks it, so a hang's report names the last draw that FINISHED (slower still); off: it marks each draw as it reaches it", "RADV_PS4_TRACE_WAIT", "", "0"},
     {"Safe pixel shader inputs", "A pixel shader that reads no interpolated value gets a barycentric pair as its required input, as the PS4's own compiler and older Mesa give it, not the line stipple one Mesa 26 tested only on newer AMD GPUs (Ultimate Spider-Man froze the GPU at a pass of such shaders); applies to programs started after", "RADV_PS4_SAFE_PS_INPUT", "", "0"},
     {"Primitive IDs only where read", "The GPU makes primitive IDs only for a pixel shader that reads them, and then with the PS4 Pro's safe input settings (DXVK's quickly linked shaders always asked for them: PROClient and Ultimate Spider-Man froze the Pro's GPU at such a draw); applies to programs started after", "RADV_PS4_PRIM_ID_SAFE", "", "0"},
+    {"Compute texture uploads", "Use compute instead of drawing triangles for color texture uploads. Try this for GPU hangs during loading on PS4 Pro.", "RADV_PS4_COMPUTE_UPLOAD", "1", ""},
     {"Quick shader linking", "DXVK and Wine's own Direct3D draw with quickly linked shaders while the full ones are built (smooth); off: every new shader combination is built whole before its first draw (stutters, but never uses the quickly linked kind: a test if a game still freezes the GPU); applies to programs started after", "RADV_DEBUG", "", "nogpl"},
     {"Frames in shared memory", "A game's frames go to the desktop through memory both map: copied once, not through the socket (five copies of each 8 MiB frame before v01.10); off: through the socket; applies to programs started after", "WINEPS4_FRAMES_SHM", "", "0"},
     {"Full-screen games shown directly", "A full-screen game's frame goes from its memory straight onto the screen (one copy, not three) while nothing of the desktop is over it; off: through its window and the desktop's scene, as before v01.12", "WINEPS4_FRAMES_DIRECT", "", "0"},
@@ -3958,7 +3963,7 @@ struct PageRow {
 
 // Settings > Diagnostics' switches that act in a program's own process (the rest are the desktop's, or
 // apply when WinePS4 starts again)
-const char *const PAGE_TOGGLES[] = {"WINEPS4_REAL_RAM", "WINEPS4_SYSCALL_PROFILE", "RADV_PS4_TRACE", "RADV_PS4_TRACE_WAIT", "RADV_PS4_SAFE_PS_INPUT", "RADV_PS4_PRIM_ID_SAFE", "RADV_DEBUG", "WINEPS4_HANG_DUMP", "WINEDEBUG", "WINEPS4_VM_LOG", "WINEPS4_FILE_READ_LOG", "WINEPS4_SOCKET_LOG",
+const char *const PAGE_TOGGLES[] = {"WINEPS4_REAL_RAM", "WINEPS4_SYSCALL_PROFILE", "RADV_PS4_TRACE", "RADV_PS4_TRACE_WAIT", "RADV_PS4_SAFE_PS_INPUT", "RADV_PS4_PRIM_ID_SAFE", "RADV_PS4_COMPUTE_UPLOAD", "RADV_DEBUG", "WINEPS4_HANG_DUMP", "WINEDEBUG", "WINEPS4_VM_LOG", "WINEPS4_FILE_READ_LOG", "WINEPS4_SOCKET_LOG",
                                     "WINEPS4_VULKAN_LOG", "WINEPS4_AUDIO_LOG", "WINEPS4_CODE_PROFILE", "WINEPS4_SOUND_FIR",
                                     "WINEPS4_CRASH_TRACE", "WINEPS4_THREADS_RR", "WINEPS4_GPU_WAIT", "WINEPS4_FRAMES_SHM",
                                     "WINEPS4_FRAMES_DIRECT", "WINEPS4_FRAMES_ASYNC", "WINEPS4_FAST_SYNC_32", "WINEPS4_FAST_QPC",
@@ -4249,6 +4254,7 @@ std::vector<PageRow> game_page_rows() {
     }
     if (gpage.program.empty())
         return rows;
+    action(RowKind::Action, "dependencies", "Windows components", "Check this program's DLL imports for Visual C++, DirectX and other components");
     heading("Windows", "Settings file: " + profile_file(gpage.program) + ", read when it starts");
     std::vector<std::string> names;
     int at = 0;
@@ -4440,11 +4446,7 @@ void game_page_open(int i) {
 }
 
 void game_page_close() {
-    if (gpage.tricks) {
-        gpage.open = false;
-        return;
-    }
-    if (gpage.versions) {
+    if (gpage.tricks || gpage.versions) {
         if (gpage_has_return) {
             gpage = gpage_return;
             gpage_has_return = false;
@@ -4709,9 +4711,11 @@ void tricks_lists_refresh() {
     TrickCatalog c = tricks_catalog();
     gpage.trick_list = std::move(c.tricks);
     gpage.trick_problems = std::move(c.problems);
+    gpage.import_matches.clear();
     gpage.trick_done.clear();
     gpage.trick_missing.clear();
     for (const Trick &t : gpage.trick_list) {
+        gpage.import_matches.push_back(trick_imports(t, gpage.imports));
         gpage.trick_done.push_back(trick_installed(t));
         gpage.trick_missing.push_back(trick_missing_bytes(t));
     }
@@ -4743,16 +4747,29 @@ std::vector<PageRow> tricks_page_rows() {
             detail += " " + size_text(s.done);
         action("busy", s.title, detail);
     }
-    heading("Components", "Cross downloads one and puts it in; programs started after that use it");
-    for (size_t i = 0; i < gpage.trick_list.size(); i++) {
+    const auto &matches = gpage.import_matches;
+    if (!gpage.program.empty()) {
+        const bool hits = std::any_of(matches.begin(), matches.end(), [](const std::string &m) { return !m.empty(); });
+        heading(base_name(gpage.program), !gpage.imports_read ? "Could not read this program's imports. All components are listed below."
+            : hits ? "Matching imports first. Wine or the game may already supply these DLLs. Installs affect all programs."
+                   : "No direct matches. Programs can also load DLLs at run time.");
+    }
+    const auto component = [&](size_t i) {
         const Trick &t = gpage.trick_list[i];
         const long long all = trick_download_bytes(t), missing = i < gpage.trick_missing.size() ? gpage.trick_missing[i] : all;
-        std::string detail = t.about;
+        std::string detail = matches[i].empty() ? t.about : "Imports " + matches[i];
         if (all > 0)
             detail += std::string(detail.empty() ? "" : " | ") + (missing == 0 ? size_text(all) + ", downloaded" : size_text(all) + " to download");
         const bool done = i < gpage.trick_done.size() && gpage.trick_done[i];
         action("trick:" + t.id, t.title + (done ? "   (installed)" : "") + (t.own ? "   (yours)" : ""), detail);
-    }
+    };
+    for (size_t i = 0; i < matches.size(); ++i)
+        if (!matches[i].empty())
+            component(i);
+    heading("Components", "Cross installs a component for all programs. Restart the program to use it.");
+    for (size_t i = 0; i < matches.size(); ++i)
+        if (matches[i].empty())
+            component(i);
     heading("Your own", std::string("Add components to ") + TRICKS_USER_CATALOG + ", in the form of /app0/wine/tricks.txt");
     for (size_t i = 0; i < gpage.trick_problems.size(); i++)
         action("problem:" + std::to_string(i), "Not understood", gpage.trick_problems[i]);
@@ -4763,11 +4780,17 @@ std::vector<PageRow> tricks_page_rows() {
     return rows;
 }
 
-void tricks_page_open() {
-    gpage_has_return = false;
+void tricks_page_open(bool from_game = false) {
+    gpage_has_return = from_game;
+    if (from_game)
+        gpage_return = gpage;
     gpage = GamePage{};
     gpage.open = true, gpage.tricks = true;
     gpage.title = "Windows components";
+    if (from_game) {
+        gpage.program = gpage_return.program;
+        gpage.imports_read = program_imports(gpage.program, gpage.imports);
+    }
     tricks_lists_refresh();
     menu.open = false;
     game_page_keep_in_view();
@@ -4802,7 +4825,19 @@ void tricks_install(const std::string &id) {
 // tricks.exe ended: what result.txt says
 void tricks_installed(int code) {
     std::string why;
-    if (trick_result(why)) {
+    bool success = trick_result(why);
+    if (success) {
+        const auto catalog = tricks_catalog();
+        for (const auto &t : catalog.tricks)
+            if (t.id == tricks_running_id && !t.installed.empty() && !trick_files_present(t)) {
+                success = false;
+                why = "Setup finished but some expected files are missing or still Wine built-ins.";
+                if (t.id == "vcrun2012" || t.id == "vcrun2013" || t.id == "vcrun2022")
+                    why += " Try the DLLs only option for the same version.";
+                break;
+            }
+    }
+    if (success) {
         trick_record(tricks_running_id);
         toast = Toast{tricks_running_title + " is installed: programs started from now use it", now_seconds() + 5};
     } else {
@@ -4817,6 +4852,10 @@ void tricks_installed(int code) {
 
 // Cross on one of its rows; false for the rows it doesn't own
 bool tricks_activate(const std::string &id) {
+    if (id == "dependencies") {
+        tricks_page_open(true);
+        return true;
+    }
     if (!gpage.tricks)
         return false;
     const double t = now_seconds();

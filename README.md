@@ -204,6 +204,19 @@ DXVK or Wine's Direct3D, DXVK's frame counter, a frame cap, vertical sync, aniso
 others can be added by name), the Diagnostics switches that act in a program, and any environment variable. They
 apply the next time it starts. For every program at once, **Start > Wine config** opens Wine's own configuration.
 
+**Game settings > Windows components** reads the selected EXE's import and delay-load tables and puts matching
+components first. Wine or the game's own folder may already provide them. The list cannot see DLLs requested
+at run time or by a different EXE. Cross installs a component in the shared Windows prefix for all programs.
+Restart the game after installation. The Library menu also opens the complete component list.
+
+For a missing Visual C++ runtime, choose the matching version. **DLLs only** for 2012, 2013 and 2015-2022
+copies the runtime libraries for both architectures without running the setup program. A launcher that checks
+Windows Installer registration may still require full setup. DirectX choices include D3DX, shader compilers
+42, 43 and 47, and XACT audio. These are separate from the Direct3D renderer.
+
+**Game settings > Switches > Compute texture uploads** tries a different GPU path for color texture copies.
+It is off by default. For a hang during loading, enable it for that program and restart the game.
+
 ### The quick menu
 
 Press **touch pad + L1 + R1** together, in a game or anywhere else. The same buttons, Circle or OPTIONS close it. The

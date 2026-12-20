@@ -319,6 +319,11 @@ static void open_log( void )
 
     clock_gettime( CLOCK_MONOTONIC, &app_start );
     mkdir( DATA_DIR, 0777 );
+    /* Keep one previous run. A crash report may otherwise be mistaken for
+     * the current session's fault long after that executable last ran. */
+    rename( DATA_DIR "/wine.log", DATA_DIR "/wine-prev.log" );
+    rename( DATA_DIR "/hang.log", DATA_DIR "/hang-prev.log" );
+    rename( DATA_DIR "/crash.log", DATA_DIR "/crash-prev.log" );
     log_fd = open( DATA_DIR "/wine.log", O_WRONLY | O_CREAT | O_TRUNC, 0666 );
     if (log_fd < 0) return;
     if (!pthread_create( &thread, NULL, log_sync_thread, NULL )) pthread_detach( thread );
@@ -2303,6 +2308,9 @@ static void program_profile( const char *image )
         snprintf( profile_dlls, sizeof(profile_dlls), "%s", dlls );
         snprintf( profile_program, sizeof(profile_program), "%s", name );
     }
+    if (getenv( "RADV_PS4_COMPUTE_UPLOAD" ))
+        logf_( "wineps4: process %d: %s: RADV_PS4_COMPUTE_UPLOAD=%s\n",
+               (int)getpid(), name, getenv( "RADV_PS4_COMPUTE_UPLOAD" ) );
     logf_( "wineps4: process %d: %s: per-game settings from %s (%d)%s%s\n", (int)getpid(), name, path, count,
            dxvk[0] ? ", DXVK_CONFIG=" : "", dxvk );
 }

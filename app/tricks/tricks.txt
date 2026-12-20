@@ -25,9 +25,12 @@ about = msvcp80, msvcr80, mfc80 and atl80 (side by side), 32 and 64-bit
 file = vcredist2005_x86.exe 2710520 8648c5fc29c44b9112fe52f9a33f80e7fc42d10f3b5b42b2121542a13e44adfd https://download.microsoft.com/download/8/B/4/8B42259F-5D70-43F4-AC2E-4B208FD8D66A/vcredist_x86.EXE
 file = vcredist2005_x64.exe 3179000 4487570bd86e2e1aac29db2a1d0a91eb63361fcaac570808eb327cd4e0e2240d https://download.microsoft.com/download/8/B/4/8B42259F-5D70-43F4-AC2E-4B208FD8D66A/vcredist_x64.EXE
 installed = windows/winsxs/x86_microsoft.vc80.crt_*/msvcr80.dll
+installed = windows/winsxs/amd64_microsoft.vc80.crt_*/msvcr80.dll
 override = native,builtin atl80 msvcm80 msvcp80 msvcr80 vcomp
-run = vcredist2005_x86.exe /q
-run = vcredist2005_x64.exe /q
+extract = vcredist2005_x86.exe vcredist.msi,vcredis1.cab temp/x86
+run = temp/x86/vcredist.msi /qn /norestart
+extract = vcredist2005_x64.exe vcredist.msi,vcredis1.cab temp/x64
+run = temp/x64/vcredist.msi /qn /norestart
 
 [vcrun2008]
 title = Visual C++ 2008 libraries
@@ -35,9 +38,12 @@ about = msvcp90, msvcr90, mfc90 and atl90 (side by side), 32 and 64-bit
 file = vcredist2008_x86.exe 4483040 8742bcbf24ef328a72d2a27b693cc7071e38d3bb4b9b44dec42aa3d2c8d61d92 https://download.microsoft.com/download/5/D/8/5D8C65CB-C849-4025-8E95-C3966CAFD8AE/vcredist_x86.exe
 file = vcredist2008_x64.exe 5211080 c5e273a4a16ab4d5471e91c7477719a2f45ddadb76c7f98a38fa5074a6838654 https://download.microsoft.com/download/5/D/8/5D8C65CB-C849-4025-8E95-C3966CAFD8AE/vcredist_x64.exe
 installed = windows/winsxs/x86_microsoft.vc90.mfc_*/mfc90.dll
+installed = windows/winsxs/amd64_microsoft.vc90.mfc_*/mfc90.dll
 override = native,builtin atl90 msvcm90 msvcp90 msvcr90 vcomp90
-run = vcredist2008_x86.exe /q
-run = vcredist2008_x64.exe /q
+extract = vcredist2008_x86.exe vc_red.msi,vc_red.cab temp/x86
+run = temp/x86/vc_red.msi /qn /norestart USING_EXUIH_SILENT=1
+extract = vcredist2008_x64.exe vc_red.msi,vc_red.cab temp/x64
+run = temp/x64/vc_red.msi /qn /norestart USING_EXUIH_SILENT=1
 
 [vcrun2010]
 title = Visual C++ 2010 libraries
@@ -45,9 +51,45 @@ about = msvcp100, msvcr100, mfc100 and atl100, 32 and 64-bit
 file = vcredist2010_x86.exe 5076456 31d32fa39d52cac9a765a43660431f7a127eee784b54b2f5e2af3e2b763a1af8 https://download.microsoft.com/download/5/B/C/5BC5DBB3-652D-4DCE-B14A-475AB85EEF6E/vcredist_x86.exe
 file = vcredist2010_x64.exe 5677032 2fddbc3aaaab784c16bc673c3bae5f80929d5b372810dbc28649283566d33255 https://download.microsoft.com/download/A/8/0/A80747C3-41BD-45DF-B505-E9710D2744E0/vcredist_x64.exe
 installed = syswow64/mfc100.dll
+installed = system32/mfc100.dll
 override = native,builtin msvcp100 msvcr100 vcomp100 atl100
-run = vcredist2010_x86.exe /q
-run = vcredist2010_x64.exe /q
+extract = vcredist2010_x86.exe vc_red.msi,vc_red.cab temp/x86
+run = temp/x86/vc_red.msi /qn /norestart
+extract = vcredist2010_x64.exe vc_red.msi,vc_red.cab temp/x64
+run = temp/x64/vc_red.msi /qn /norestart
+
+[vcrun2012_dlls]
+title = Visual C++ 2012 (DLLs only)
+about = For games that need runtime DLLs when setup fails. Does not register an MSI installation.
+file = vcredist2012_x86.exe 6554576 b924ad8062eaf4e70437c8be50fa612162795ff0839479546ce907ffa8d6e386 https://download.microsoft.com/download/1/6/B/16B06F60-3B20-4FF2-B699-5E9B7962F9AE/VSU_4/vcredist_x86.exe
+file = vcredist2012_x64.exe 7186992 681be3e5ba9fd3da02c09d7e565adfa078640ed66a0d58583efad2c1e3cc4064 https://download.microsoft.com/download/1/6/B/16B06F60-3B20-4FF2-B699-5E9B7962F9AE/VSU_4/vcredist_x64.exe
+installed = syswow64/msvcp110.dll
+installed = syswow64/mfc110u.dll
+extract = vcredist2012_x86.exe a2,a3 temp/x86
+extract = temp/x86/a2 F_CENTRAL_*_x86 temp/x86
+copy = temp/x86/F_CENTRAL_atl110_x86 syswow64/atl110.dll
+copy = temp/x86/F_CENTRAL_msvcp110_x86 syswow64/msvcp110.dll
+copy = temp/x86/F_CENTRAL_msvcr110_x86 syswow64/msvcr110.dll
+copy = temp/x86/F_CENTRAL_vccorlib110_x86 syswow64/vccorlib110.dll
+extract = temp/x86/a3 F_CENTRAL_*_x86 temp/x86
+copy = temp/x86/F_CENTRAL_mfc110_x86 syswow64/mfc110.dll
+copy = temp/x86/F_CENTRAL_mfc110u_x86 syswow64/mfc110u.dll
+copy = temp/x86/F_CENTRAL_mfcm110_x86 syswow64/mfcm110.dll
+copy = temp/x86/F_CENTRAL_mfcm110u_x86 syswow64/mfcm110u.dll
+installed = system32/msvcp110.dll
+installed = system32/mfc110u.dll
+extract = vcredist2012_x64.exe a2,a3 temp/x64
+extract = temp/x64/a2 F_CENTRAL_*_x64 temp/x64
+copy = temp/x64/F_CENTRAL_atl110_x64 system32/atl110.dll
+copy = temp/x64/F_CENTRAL_msvcp110_x64 system32/msvcp110.dll
+copy = temp/x64/F_CENTRAL_msvcr110_x64 system32/msvcr110.dll
+copy = temp/x64/F_CENTRAL_vccorlib110_x64 system32/vccorlib110.dll
+extract = temp/x64/a3 F_CENTRAL_*_x64 temp/x64
+copy = temp/x64/F_CENTRAL_mfc110_x64 system32/mfc110.dll
+copy = temp/x64/F_CENTRAL_mfc110u_x64 system32/mfc110u.dll
+copy = temp/x64/F_CENTRAL_mfcm110_x64 system32/mfcm110.dll
+copy = temp/x64/F_CENTRAL_mfcm110u_x64 system32/mfcm110u.dll
+override = native,builtin atl110 msvcp110 msvcr110 vccorlib110 mfc110 mfc110u mfcm110 mfcm110u
 
 [vcrun2012]
 title = Visual C++ 2012 libraries
@@ -55,9 +97,57 @@ about = msvcp110, msvcr110, mfc110 and atl110, 32 and 64-bit
 file = vcredist2012_x86.exe 6554576 b924ad8062eaf4e70437c8be50fa612162795ff0839479546ce907ffa8d6e386 https://download.microsoft.com/download/1/6/B/16B06F60-3B20-4FF2-B699-5E9B7962F9AE/VSU_4/vcredist_x86.exe
 file = vcredist2012_x64.exe 7186992 681be3e5ba9fd3da02c09d7e565adfa078640ed66a0d58583efad2c1e3cc4064 https://download.microsoft.com/download/1/6/B/16B06F60-3B20-4FF2-B699-5E9B7962F9AE/VSU_4/vcredist_x64.exe
 installed = syswow64/mfc110.dll
+installed = system32/mfc110.dll
 override = native,builtin atl110 msvcp110 msvcr110 vcomp110
-run = vcredist2012_x86.exe /q
-run = vcredist2012_x64.exe /q
+extract = vcredist2012_x86.exe a0,a1,a2,a3 temp/x86
+copy = temp/x86/a0 temp/x86/minimum/vc_runtimeminimum_x86.msi
+copy = temp/x86/a2 temp/x86/minimum/cab1.cab
+run = temp/x86/minimum/vc_runtimeminimum_x86.msi /qn /norestart NOVSUI=1
+copy = temp/x86/a1 temp/x86/additional/vc_runtimeadditional_x86.msi
+copy = temp/x86/a3 temp/x86/additional/cab1.cab
+run = temp/x86/additional/vc_runtimeadditional_x86.msi /qn /norestart NOVSUI=1
+extract = vcredist2012_x64.exe a0,a1,a2,a3 temp/x64
+copy = temp/x64/a0 temp/x64/minimum/vc_runtimeminimum_x64.msi
+copy = temp/x64/a2 temp/x64/minimum/cab1.cab
+run = temp/x64/minimum/vc_runtimeminimum_x64.msi /qn /norestart NOVSUI=1
+copy = temp/x64/a1 temp/x64/additional/vc_runtimeadditional_x64.msi
+copy = temp/x64/a3 temp/x64/additional/cab1.cab
+run = temp/x64/additional/vc_runtimeadditional_x64.msi /qn /norestart NOVSUI=1
+
+[vcrun2013_dlls]
+title = Visual C++ 2013 (DLLs only)
+about = For games that need runtime DLLs when setup fails. Does not register an MSI installation.
+file = vcredist2013_x86.exe 6510544 89f4e593ea5541d1c53f983923124f9fd061a1c0c967339109e375c661573c17 https://download.microsoft.com/download/0/5/6/056dcda9-d667-4e27-8001-8a0c6971d6b1/vcredist_x86.exe
+file = vcredist2013_x64.exe 7201032 20e2645b7cd5873b1fa3462b99a665ac8d6e14aae83ded9d875fea35ffdd7d7e https://download.microsoft.com/download/0/5/6/056dcda9-d667-4e27-8001-8a0c6971d6b1/vcredist_x64.exe
+installed = syswow64/msvcp120.dll
+installed = syswow64/mfc120u.dll
+extract = vcredist2013_x86.exe a2,a3 temp/x86
+extract = temp/x86/a2 F_CENTRAL_*_x86 temp/x86
+copy = temp/x86/F_CENTRAL_msvcp120_x86 syswow64/msvcp120.dll
+copy = temp/x86/F_CENTRAL_msvcr120_x86 syswow64/msvcr120.dll
+copy = temp/x86/F_CENTRAL_vcamp120_x86 syswow64/vcamp120.dll
+copy = temp/x86/F_CENTRAL_vccorlib120_x86 syswow64/vccorlib120.dll
+copy = temp/x86/F_CENTRAL_vcomp120_x86 syswow64/vcomp120.dll
+extract = temp/x86/a3 F_CENTRAL_*_x86 temp/x86
+copy = temp/x86/F_CENTRAL_mfc120_x86 syswow64/mfc120.dll
+copy = temp/x86/F_CENTRAL_mfc120u_x86 syswow64/mfc120u.dll
+copy = temp/x86/F_CENTRAL_mfcm120_x86 syswow64/mfcm120.dll
+copy = temp/x86/F_CENTRAL_mfcm120u_x86 syswow64/mfcm120u.dll
+installed = system32/msvcp120.dll
+installed = system32/mfc120u.dll
+extract = vcredist2013_x64.exe a2,a3 temp/x64
+extract = temp/x64/a2 F_CENTRAL_*_x64 temp/x64
+copy = temp/x64/F_CENTRAL_msvcp120_x64 system32/msvcp120.dll
+copy = temp/x64/F_CENTRAL_msvcr120_x64 system32/msvcr120.dll
+copy = temp/x64/F_CENTRAL_vcamp120_x64 system32/vcamp120.dll
+copy = temp/x64/F_CENTRAL_vccorlib120_x64 system32/vccorlib120.dll
+copy = temp/x64/F_CENTRAL_vcomp120_x64 system32/vcomp120.dll
+extract = temp/x64/a3 F_CENTRAL_*_x64 temp/x64
+copy = temp/x64/F_CENTRAL_mfc120_x64 system32/mfc120.dll
+copy = temp/x64/F_CENTRAL_mfc120u_x64 system32/mfc120u.dll
+copy = temp/x64/F_CENTRAL_mfcm120_x64 system32/mfcm120.dll
+copy = temp/x64/F_CENTRAL_mfcm120u_x64 system32/mfcm120u.dll
+override = native,builtin msvcp120 msvcr120 vcamp120 vccorlib120 vcomp120 mfc120 mfc120u mfcm120 mfcm120u
 
 [vcrun2013]
 title = Visual C++ 2013 libraries
@@ -65,9 +155,70 @@ about = msvcp120, msvcr120, mfc120 and atl120, 32 and 64-bit
 file = vcredist2013_x86.exe 6510544 89f4e593ea5541d1c53f983923124f9fd061a1c0c967339109e375c661573c17 https://download.microsoft.com/download/0/5/6/056dcda9-d667-4e27-8001-8a0c6971d6b1/vcredist_x86.exe
 file = vcredist2013_x64.exe 7201032 20e2645b7cd5873b1fa3462b99a665ac8d6e14aae83ded9d875fea35ffdd7d7e https://download.microsoft.com/download/0/5/6/056dcda9-d667-4e27-8001-8a0c6971d6b1/vcredist_x64.exe
 installed = syswow64/mfc120.dll
+installed = system32/mfc120.dll
 override = native,builtin atl120 msvcp120 msvcr120 vcomp120
-run = vcredist2013_x86.exe /q
-run = vcredist2013_x64.exe /q
+extract = vcredist2013_x86.exe a0,a1,a2,a3 temp/x86
+copy = temp/x86/a0 temp/x86/minimum/vc_runtimeminimum_x86.msi
+copy = temp/x86/a2 temp/x86/minimum/cab1.cab
+run = temp/x86/minimum/vc_runtimeminimum_x86.msi /qn /norestart NOVSUI=1
+copy = temp/x86/a1 temp/x86/additional/vc_runtimeadditional_x86.msi
+copy = temp/x86/a3 temp/x86/additional/cab1.cab
+run = temp/x86/additional/vc_runtimeadditional_x86.msi /qn /norestart NOVSUI=1
+extract = vcredist2013_x64.exe a0,a1,a2,a3 temp/x64
+copy = temp/x64/a0 temp/x64/minimum/vc_runtimeminimum_x64.msi
+copy = temp/x64/a2 temp/x64/minimum/cab1.cab
+run = temp/x64/minimum/vc_runtimeminimum_x64.msi /qn /norestart NOVSUI=1
+copy = temp/x64/a1 temp/x64/additional/vc_runtimeadditional_x64.msi
+copy = temp/x64/a3 temp/x64/additional/cab1.cab
+run = temp/x64/additional/vc_runtimeadditional_x64.msi /qn /norestart NOVSUI=1
+
+[vcrun2022_dlls]
+title = Visual C++ 2015-2022 (DLLs only)
+about = For games that need runtime DLLs when setup fails. Does not register an MSI installation.
+file = vc_redist2022_x86.exe 13953392 0c09f2611660441084ce0df425c51c11e147e6447963c3690f97e0b25c55ed64 https://download.visualstudio.microsoft.com/download/pr/3d45ef10-4d79-4d96-ba6f-3b0615ee9602/0C09F2611660441084CE0DF425C51C11E147E6447963C3690F97E0B25C55ED64/VC_redist.x86.exe
+file = vc_redist2022_x64.exe 25635768 cc0ff0eb1dc3f5188ae6300faef32bf5beeba4bdd6e8e445a9184072096b713b https://download.visualstudio.microsoft.com/download/pr/3d45ef10-4d79-4d96-ba6f-3b0615ee9602/CC0FF0EB1DC3F5188AE6300FAEF32BF5BEEBA4BDD6E8E445A9184072096B713B/VC_redist.x64.exe
+installed = syswow64/msvcp140.dll
+installed = syswow64/mfc140u.dll
+extract = vc_redist2022_x86.exe a10,a11 temp/x86
+extract = temp/x86/a10 *.dll_x86 temp/x86
+copy = temp/x86/concrt140.dll_x86 syswow64/concrt140.dll
+copy = temp/x86/msvcp140.dll_x86 syswow64/msvcp140.dll
+copy = temp/x86/vcamp140.dll_x86 syswow64/vcamp140.dll
+copy = temp/x86/vccorlib140.dll_x86 syswow64/vccorlib140.dll
+copy = temp/x86/vcomp140.dll_x86 syswow64/vcomp140.dll
+copy = temp/x86/vcruntime140.dll_x86 syswow64/vcruntime140.dll
+copy = temp/x86/msvcp140_1.dll_x86 syswow64/msvcp140_1.dll
+copy = temp/x86/msvcp140_2.dll_x86 syswow64/msvcp140_2.dll
+copy = temp/x86/msvcp140_atomic_wait.dll_x86 syswow64/msvcp140_atomic_wait.dll
+copy = temp/x86/msvcp140_codecvt_ids.dll_x86 syswow64/msvcp140_codecvt_ids.dll
+copy = temp/x86/vcruntime140_threads.dll_x86 syswow64/vcruntime140_threads.dll
+extract = temp/x86/a11 *.dll_x86 temp/x86
+copy = temp/x86/mfc140.dll_x86 syswow64/mfc140.dll
+copy = temp/x86/mfc140u.dll_x86 syswow64/mfc140u.dll
+copy = temp/x86/mfcm140.dll_x86 syswow64/mfcm140.dll
+copy = temp/x86/mfcm140u.dll_x86 syswow64/mfcm140u.dll
+installed = system32/msvcp140.dll
+installed = system32/mfc140u.dll
+extract = vc_redist2022_x64.exe a12,a13 temp/x64
+extract = temp/x64/a12 *.dll_amd64 temp/x64
+copy = temp/x64/concrt140.dll_amd64 system32/concrt140.dll
+copy = temp/x64/msvcp140.dll_amd64 system32/msvcp140.dll
+copy = temp/x64/vcamp140.dll_amd64 system32/vcamp140.dll
+copy = temp/x64/vccorlib140.dll_amd64 system32/vccorlib140.dll
+copy = temp/x64/vcomp140.dll_amd64 system32/vcomp140.dll
+copy = temp/x64/vcruntime140.dll_amd64 system32/vcruntime140.dll
+copy = temp/x64/msvcp140_1.dll_amd64 system32/msvcp140_1.dll
+copy = temp/x64/msvcp140_2.dll_amd64 system32/msvcp140_2.dll
+copy = temp/x64/msvcp140_atomic_wait.dll_amd64 system32/msvcp140_atomic_wait.dll
+copy = temp/x64/msvcp140_codecvt_ids.dll_amd64 system32/msvcp140_codecvt_ids.dll
+copy = temp/x64/vcruntime140_threads.dll_amd64 system32/vcruntime140_threads.dll
+copy = temp/x64/vcruntime140_1.dll_amd64 system32/vcruntime140_1.dll
+extract = temp/x64/a13 *.dll_amd64 temp/x64
+copy = temp/x64/mfc140.dll_amd64 system32/mfc140.dll
+copy = temp/x64/mfc140u.dll_amd64 system32/mfc140u.dll
+copy = temp/x64/mfcm140.dll_amd64 system32/mfcm140.dll
+copy = temp/x64/mfcm140u.dll_amd64 system32/mfcm140u.dll
+override = native,builtin concrt140 msvcp140 vcamp140 vccorlib140 vcomp140 vcruntime140 msvcp140_1 msvcp140_2 msvcp140_atomic_wait msvcp140_codecvt_ids vcruntime140_threads mfc140 mfc140u mfcm140 mfcm140u vcruntime140_1
 
 [vcrun2022]
 title = Visual C++ 2015-2022 libraries
@@ -75,24 +226,38 @@ about = msvcp140, vcruntime140, mfc140 and the rest (most games since 2015), 32 
 file = vc_redist2022_x86.exe 13953392 0c09f2611660441084ce0df425c51c11e147e6447963c3690f97e0b25c55ed64 https://download.visualstudio.microsoft.com/download/pr/3d45ef10-4d79-4d96-ba6f-3b0615ee9602/0C09F2611660441084CE0DF425C51C11E147E6447963C3690F97E0B25C55ED64/VC_redist.x86.exe
 file = vc_redist2022_x64.exe 25635768 cc0ff0eb1dc3f5188ae6300faef32bf5beeba4bdd6e8e445a9184072096b713b https://download.visualstudio.microsoft.com/download/pr/3d45ef10-4d79-4d96-ba6f-3b0615ee9602/CC0FF0EB1DC3F5188AE6300FAEF32BF5BEEBA4BDD6E8E445A9184072096B713B/VC_redist.x64.exe
 installed = syswow64/mfc140u.dll
+installed = system32/mfc140u.dll
 override = native,builtin concrt140 msvcp140 msvcp140_1 msvcp140_2 msvcp140_atomic_wait msvcp140_codecvt_ids vcamp140 vccorlib140 vcomp140 vcruntime140 vcruntime140_1
 # (the installers leave Wine's msvcp140 and msvcp140_2 alone, theirs being older: put in by hand first)
 extract = vc_redist2022_x86.exe a10 temp/x86
 extract = temp/x86/a10 msvcp140.dll_x86,msvcp140_2.dll_x86 temp/x86
 copy = temp/x86/msvcp140.dll_x86 syswow64/msvcp140.dll
 copy = temp/x86/msvcp140_2.dll_x86 syswow64/msvcp140_2.dll
-run = vc_redist2022_x86.exe /q
+extract = vc_redist2022_x86.exe a8,a9,a10,a11 temp/x86
+copy = temp/x86/a8 temp/x86/minimum/vc_runtimeminimum_x86.msi
+copy = temp/x86/a10 temp/x86/minimum/cab1.cab
+run = temp/x86/minimum/vc_runtimeminimum_x86.msi /qn /norestart NOVSUI=1
+copy = temp/x86/a9 temp/x86/additional/vc_runtimeadditional_x86.msi
+copy = temp/x86/a11 temp/x86/additional/cab1.cab
+run = temp/x86/additional/vc_runtimeadditional_x86.msi /qn /norestart NOVSUI=1
 extract = vc_redist2022_x64.exe a12 temp/x64
 extract = temp/x64/a12 msvcp140.dll_amd64,msvcp140_2.dll_amd64 temp/x64
 copy = temp/x64/msvcp140.dll_amd64 system32/msvcp140.dll
 copy = temp/x64/msvcp140_2.dll_amd64 system32/msvcp140_2.dll
-run = vc_redist2022_x64.exe /q
+extract = vc_redist2022_x64.exe a9,a10,a12,a13 temp/x64
+copy = temp/x64/a9 temp/x64/minimum/vc_runtimeminimum_x64.msi
+copy = temp/x64/a12 temp/x64/minimum/cab1.cab
+run = temp/x64/minimum/vc_runtimeminimum_x64.msi /qn /norestart NOVSUI=1
+copy = temp/x64/a10 temp/x64/additional/vc_runtimeadditional_x64.msi
+copy = temp/x64/a13 temp/x64/additional/cab1.cab
+run = temp/x64/additional/vc_runtimeadditional_x64.msi /qn /norestart NOVSUI=1
 
 [d3dx9]
 title = Direct3D 9 extensions (d3dx9)
 about = Microsoft's d3dx9_24 to d3dx9_43 from the DirectX June 2010 package, 32 and 64-bit
 file = directx_Jun2010_redist.exe 100275120 053f76dcbb28802e23341b6a787e3b0791c0fa5c8d4d011b1044172dbf89c73b https://download.microsoft.com/download/8/4/A/84A35BF1-DAFE-4AE8-82AF-AD2AE20B6B14/directx_Jun2010_redist.exe
 installed = syswow64/d3dx9_43.dll
+installed = system32/d3dx9_43.dll
 extract = directx_Jun2010_redist.exe *d3dx9*x86*.cab temp/x86
 extract = temp/x86/*.cab d3dx9*.dll syswow64
 extract = directx_Jun2010_redist.exe *d3dx9*x64*.cab temp/x64
@@ -104,6 +269,7 @@ title = Direct3D 10 extensions (d3dx10)
 about = Microsoft's d3dx10_33 to d3dx10_43 from the DirectX June 2010 package, 32 and 64-bit
 file = directx_Jun2010_redist.exe 100275120 053f76dcbb28802e23341b6a787e3b0791c0fa5c8d4d011b1044172dbf89c73b https://download.microsoft.com/download/8/4/A/84A35BF1-DAFE-4AE8-82AF-AD2AE20B6B14/directx_Jun2010_redist.exe
 installed = syswow64/d3dx10_43.dll
+installed = system32/d3dx10_43.dll
 extract = directx_Jun2010_redist.exe *d3dx10*x86*.cab temp/x86
 extract = temp/x86/*.cab d3dx10*.dll syswow64
 extract = directx_Jun2010_redist.exe *d3dx10*x64*.cab temp/x64
@@ -115,17 +281,31 @@ title = Direct3D 11 extensions (d3dx11)
 about = Microsoft's d3dx11_42 and d3dx11_43 from the DirectX June 2010 package, 32 and 64-bit
 file = directx_Jun2010_redist.exe 100275120 053f76dcbb28802e23341b6a787e3b0791c0fa5c8d4d011b1044172dbf89c73b https://download.microsoft.com/download/8/4/A/84A35BF1-DAFE-4AE8-82AF-AD2AE20B6B14/directx_Jun2010_redist.exe
 installed = syswow64/d3dx11_43.dll
+installed = system32/d3dx11_43.dll
 extract = directx_Jun2010_redist.exe *d3dx11*x86*.cab temp/x86
 extract = temp/x86/*.cab d3dx11*.dll syswow64
 extract = directx_Jun2010_redist.exe *d3dx11*x64*.cab temp/x64
 extract = temp/x64/*.cab d3dx11*.dll system32
 override = native d3dx11_42 d3dx11_43
 
+[d3dcompiler_42]
+title = Direct3D shader compiler 42
+about = Microsoft's d3dcompiler_42 from the DirectX June 2010 package, 32 and 64-bit
+file = directx_Jun2010_redist.exe 100275120 053f76dcbb28802e23341b6a787e3b0791c0fa5c8d4d011b1044172dbf89c73b https://download.microsoft.com/download/8/4/A/84A35BF1-DAFE-4AE8-82AF-AD2AE20B6B14/directx_Jun2010_redist.exe
+installed = syswow64/d3dcompiler_42.dll
+installed = system32/d3dcompiler_42.dll
+extract = directx_Jun2010_redist.exe *d3dcompiler_42*x86*.cab temp/x86
+extract = temp/x86/*.cab d3dcompiler_42.dll syswow64
+extract = directx_Jun2010_redist.exe *d3dcompiler_42*x64*.cab temp/x64
+extract = temp/x64/*.cab d3dcompiler_42.dll system32
+override = native d3dcompiler_42
+
 [d3dcompiler_43]
 title = Direct3D shader compiler 43
 about = Microsoft's d3dcompiler_43 from the DirectX June 2010 package, 32 and 64-bit
 file = directx_Jun2010_redist.exe 100275120 053f76dcbb28802e23341b6a787e3b0791c0fa5c8d4d011b1044172dbf89c73b https://download.microsoft.com/download/8/4/A/84A35BF1-DAFE-4AE8-82AF-AD2AE20B6B14/directx_Jun2010_redist.exe
 installed = syswow64/d3dcompiler_43.dll
+installed = system32/d3dcompiler_43.dll
 extract = directx_Jun2010_redist.exe *d3dcompiler_43*x86*.cab temp/x86
 extract = temp/x86/*.cab d3dcompiler_43.dll syswow64
 extract = directx_Jun2010_redist.exe *d3dcompiler_43*x64*.cab temp/x64
@@ -138,6 +318,7 @@ about = Microsoft's d3dcompiler_47 from the Windows 10 SDK, 32 and 64-bit (games
 file = d3dcompiler47_x86.cab 1488323 d0440eb81c532dc23639c0c63f2fcde9deddb23bb4cce01c19ac6b96cc3e269d https://download.microsoft.com/download/B/0/C/B0C80BA3-8AD6-4958-810B-6882485230B5/standalonesdk/Installers/2630bae9681db6a9f6722366f47d055c.cab
 file = d3dcompiler47_x64.cab 1776364 f736e161547095bb8d98c636b85fdfeb4070fefeee3c3745db3ce88f6eb1d9de https://download.microsoft.com/download/B/0/C/B0C80BA3-8AD6-4958-810B-6882485230B5/standalonesdk/Installers/61d57a7a82309cd161a854a6f4619e52.cab
 installed = syswow64/d3dcompiler_47.dll
+installed = system32/d3dcompiler_47.dll
 extract = d3dcompiler47_x86.cab fila319f706acfa16d6707473ebf29bdc7f temp
 copy = temp/fila319f706acfa16d6707473ebf29bdc7f syswow64/d3dcompiler_47.dll
 extract = d3dcompiler47_x64.cab fil3585cb2ea5db13cc0838f8d06b5c9679 temp
@@ -149,6 +330,7 @@ title = XACT and XAudio2 (DirectX June 2010)
 about = Microsoft's xactengine, xaudio2_0 to 2_7, x3daudio and xapofx, 32 and 64-bit, in place of Wine's (FAudio)
 file = directx_Jun2010_redist.exe 100275120 053f76dcbb28802e23341b6a787e3b0791c0fa5c8d4d011b1044172dbf89c73b https://download.microsoft.com/download/8/4/A/84A35BF1-DAFE-4AE8-82AF-AD2AE20B6B14/directx_Jun2010_redist.exe
 installed = syswow64/xactengine3_7.dll
+installed = system32/xactengine3_7.dll
 extract = directx_Jun2010_redist.exe *_xact_*x86*.cab,*_x3daudio_*x86*.cab,*_xaudio_*x86*.cab temp/x86
 extract = temp/x86/*.cab xactengine*.dll,xaudio*.dll,x3daudio*.dll,xapofx*.dll syswow64
 extract = directx_Jun2010_redist.exe *_xact_*x64*.cab,*_x3daudio_*x64*.cab,*_xaudio_*x64*.cab temp/x64
@@ -172,6 +354,7 @@ title = OpenAL (Creative's installer)
 about = OpenAL32.dll for games that use OpenAL and don't bring it with them
 file = oalinst.zip 590434 d165bcb7628fd950d14847585468cc11943b2a1da92a59a839d397c68f9d4b06 https://www.openal.org/downloads/oalinst.zip
 installed = syswow64/openal32.dll
+installed = system32/openal32.dll
 extract = oalinst.zip oalinst.exe temp
 run = temp/oalinst.exe /silent
 

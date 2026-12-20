@@ -9,6 +9,7 @@
 #pragma once
 
 #include <string>
+#include <set>
 #include <vector>
 
 #include "d3dversions.h"
@@ -36,6 +37,8 @@ TrickCatalog tricks_catalog();
 // In place: each installed= check finds a file that is not one of Wine's own DLLs (a component without
 // checks: tricks.exe finished it once, installed.txt)
 bool trick_installed(const Trick &t);
+bool trick_files_present(const Trick &t);
+std::string trick_imports(const Trick &t, const std::set<std::string> &imports);
 long long trick_download_bytes(const Trick &t);  // all its files
 long long trick_missing_bytes(const Trick &t);   // the ones not downloaded yet (by size)
 

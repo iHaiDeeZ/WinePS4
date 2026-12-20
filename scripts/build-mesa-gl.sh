@@ -21,7 +21,14 @@ CROSS="$PSB/mesa-ps4-cross.ini"
 export PATH="$PSB/host-tools/bin:$PSB/mesa-venv/bin:$PATH"
 [ -d "$SRC" ] || { echo "no $SRC (see the top of this script)" >&2; exit 1; }
 
-BUILD_ID="$(git -C "$SRC" rev-parse HEAD | sha1sum | cut -c1-40)"
+PATCH_DIR="$(cd "$(dirname "$0")" && pwd)/../patches"
+PATCHES=("$PATCH_DIR/mesa-ps4-trace.patch" "$PATCH_DIR/mesa-ps4-upload.patch")
+for patch in "${PATCHES[@]}"; do
+    if ! git -C "$SRC" apply --reverse --check "$patch" 2>/dev/null; then
+        git -C "$SRC" apply "$patch"
+    fi
+done
+BUILD_ID="$({ git -C "$SRC" rev-parse HEAD; cat "${PATCHES[@]}"; } | sha1sum | cut -c1-40)"
 [ "${1:-}" = setup ] && rm -rf "$B"
 mkdir -p "$(dirname "$B")"
 if [ ! -f "$B/build.ninja" ]; then

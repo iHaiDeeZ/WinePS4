@@ -269,7 +269,7 @@ unsigned long long ps4_vm_backed_bytes( void )
     return (backed_direct + backed_flexible) * HOST_PAGE;
 }
 
-/* Gives the pages' memory back: the range is no longer ours (the kernel's, or unmapped next). */
+/* Gives the pages' memory back: the kernel already replaced or unmapped this range. */
 static void forget_range( uintptr_t start, uintptr_t end )
 {
     uintptr_t addr = start;
@@ -300,16 +300,18 @@ static void forget_range( uintptr_t start, uintptr_t end )
 static int release_range( uintptr_t start, uintptr_t end )
 {
     uintptr_t addr;
-    int ret = 0;
 
-    forget_range( start, end );
-    /* (in pieces of 4 GiB at most, as reserve_high and reserve_fixed reserve them) */
-    for (addr = start; addr < end; addr += (uintptr_t)4 << 30)
+    if (end < start || end > ADDR_LIMIT) { errno = EINVAL; return -1; }
+    /* Only recycle pages the kernel actually unmapped. On a partial failure keep
+     * the failed piece and everything after it tracked, including at exit. */
+    for (addr = start; addr < end; )
     {
         const uintptr_t piece = end - addr < ((uintptr_t)4 << 30) ? end - addr : (uintptr_t)4 << 30;
-        if (sceKernelMunmap( (void *)addr, piece )) ret = -1;
+        if (sceKernelMunmap( (void *)addr, piece )) { errno = EINVAL; return -1; }
+        forget_range( addr, addr + piece );
+        addr += piece;
     }
-    return ret;
+    return 0;
 }
 
 /* Backs reserved pages: zeroed while still inaccessible to everyone else, then given prot. */
@@ -397,9 +399,9 @@ static int move_to_flexible( uintptr_t start, uintptr_t end, int prot )
         void *base = (void *)addr;
 
         if (state < PAGE_DIRECT) continue;
-        sceKernelMprotect( base, HOST_PAGE, PROT_READ | PROT_WRITE );
+        if (sceKernelMprotect( base, HOST_PAGE, PROT_READ | PROT_WRITE )) { errno = EACCES; return 0; }
         memcpy( copy, base, HOST_PAGE );
-        sceKernelMunmap( base, HOST_PAGE );
+        if (sceKernelMunmap( base, HOST_PAGE )) { errno = EINVAL; return 0; }
         give_direct( state - PAGE_DIRECT, 1 );
         backed_direct--;
         page_set( addr, PAGE_RESERVED );
@@ -411,9 +413,9 @@ static int move_to_flexible( uintptr_t start, uintptr_t end, int prot )
             return 0;
         }
         memcpy( base, copy, HOST_PAGE );
-        sceKernelMprotect( base, HOST_PAGE, prot & PROT_ALL );
         page_set( addr, PAGE_FLEXIBLE );
         backed_flexible++;
+        if (sceKernelMprotect( base, HOST_PAGE, prot & PROT_ALL )) { errno = EACCES; return 0; }
     }
     return 1;
 }
@@ -679,13 +681,19 @@ unsigned long long ps4_vm_direct_free( void )
     return size > direct_reserve ? size - direct_reserve : 0;
 }
 
+/* Check before rounding the end up or indexing the two-level page table. */
+static int valid_range( const void *addr, size_t len )
+{
+    return len && (uintptr_t)addr < ADDR_LIMIT && len <= ADDR_LIMIT - (uintptr_t)addr;
+}
+
 static void *vm_mmap( void *addr, size_t len, int prot, int flags, int fd, off_t offset )
 {
     uintptr_t start = (uintptr_t)addr & ~(uintptr_t)(HOST_PAGE - 1);
     size_t size = ((uintptr_t)addr + len - start + HOST_PAGE - 1) & ~(size_t)(HOST_PAGE - 1);
     void *ret = MAP_FAILED, *base;
 
-    if (!len) { errno = EINVAL; return MAP_FAILED; }
+    if (!len || ((flags & MAP_FIXED) && !valid_range( addr, len ))) { errno = EINVAL; return MAP_FAILED; }
     if (fd != -1 || !(flags & MAP_ANON))
     {
         if (!(flags & MAP_FIXED)) return __real_mmap( addr, len, prot, flags, fd, offset );
@@ -696,7 +704,7 @@ static void *vm_mmap( void *addr, size_t len, int prot, int flags, int fd, off_t
             return MAP_FAILED;
         }
         vm_enter();
-        release_range( start, start + size );
+        if (release_range( start, start + size )) goto done;
         ret = __real_mmap( addr, len, prot, flags, fd, offset );
         LOG( "file mapping %p-%p prot %d shared = %p\n", addr, (char *)addr + len, prot, ret );
         vm_leave();
@@ -707,7 +715,7 @@ static void *vm_mmap( void *addr, size_t len, int prot, int flags, int fd, off_t
     if (flags & MAP_FIXED)
     {
         if (start + size > ADDR_LIMIT) { errno = ENOMEM; goto done; }
-        release_range( start, start + size );
+        if (release_range( start, start + size )) goto done;
         base = (void *)start;
         if (!reserve_fixed( start, size ))
         {
@@ -768,7 +776,7 @@ static int vm_munmap( void *addr, size_t len )
     uintptr_t end = ((uintptr_t)addr + len + HOST_PAGE - 1) & ~(uintptr_t)(HOST_PAGE - 1);
     int ret;
 
-    if (!len) { errno = EINVAL; return -1; }
+    if (!valid_range( addr, len )) { errno = EINVAL; return -1; }
     vm_enter();
     ret = release_range( start, end );
     vm_leave();
@@ -783,6 +791,8 @@ static int vm_mprotect( void *addr, size_t len, int prot )
     uintptr_t run;
     int ret = 0;
 
+    if (len && !valid_range( addr, len )) { errno = EINVAL; return -1; }
+    if (!len) return 0;
     vm_enter();
     for (run = start; run < end && !ret; )
     {
@@ -1049,6 +1059,7 @@ int ps4_vm_map_section( void *addr, size_t len, int prot, unsigned long long off
     int ret;
 
     if (!sections_mappable) return section_refused();
+    if (!valid_range( addr, len )) { errno = EINVAL; return -1; }
     vm_enter();
     ret = sceKernelMapDirectMemory( &base, size, prot & (PROT_READ | PROT_WRITE), SCE_FIXED, (off_t)offset, HOST_PAGE );
     if (!ret && base == (void *)start) forget_range( start, start + size );

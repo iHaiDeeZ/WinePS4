@@ -70,6 +70,7 @@ struct ps4_frame_shm
 
 /* PIXELS: the pixels are R8G8B8A8 (a Vulkan frame), not Windows' B8G8R8X8 */
 #define PS4_PIXELS_RGBA         0x001
+#define PS4_PIXELS_FIT          0x002  /* complete smaller frame for a full-screen client */
 
 /* TEXT: a caret shown or moved in the window (Windows' edit boxes: left..bottom is it on the screen), or
  * the field Chromium's text services focus (msctf: none, a text field or a password field) */

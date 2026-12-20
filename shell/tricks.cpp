@@ -7,6 +7,7 @@
 #include <cstring>
 #include <ctime>
 #include <map>
+#include <sstream>
 
 #include <dirent.h>
 #include <sys/stat.h>
@@ -218,7 +219,7 @@ bool check_finds(const std::string &spec, bool &found_native) {
             continue;
         const size_t n = std::fread(head, 1, sizeof(head), f);
         std::fclose(f);
-        if (n < 80 || std::memcmp(head + 64, "Wine builtin DLL", 16))
+        if (n == sizeof(head) && std::memcmp(head + 64, "Wine builtin DLL", 16))
             found_native = true;
     }
     return !now.empty();
@@ -258,9 +259,50 @@ TrickCatalog tricks_catalog() {
     return c;
 }
 
+// Most recipes already name the DLLs in their override steps.
+std::string trick_imports(const Trick &t, const std::set<std::string> &imports) {
+    if (imports.empty())
+        return {};
+    std::set<std::string> modules;
+    for (const std::string &step : t.steps) {
+        if (step.rfind("override ", 0))
+            continue;
+        std::istringstream words(step);
+        std::string name;
+        words >> name >> name; // verb and load order
+        while (words >> name)
+            modules.insert(lower(name));
+    }
+    if (t.id == "openal")
+        modules.insert("openal32");
+    if (t.id == "physx")
+        modules.insert("physxloader");
+    if (t.id.rfind("vcrun", 0) == 0) {
+        static const std::map<std::string, std::string> versions = {
+            {"2005", "80"}, {"2008", "90"}, {"2010", "100"}, {"2012", "110"}, {"2013", "120"}, {"2022", "140"}};
+        const auto v = versions.find(t.id.substr(5));
+        if (v != versions.end()) {
+            modules.insert("mfc" + v->second);
+            modules.insert("mfc" + v->second + "u");
+        }
+    }
+    std::string result;
+    for (const auto &name : modules)
+        if (imports.count(name))
+            result += (result.empty() ? "" : ", ") + name + ".dll";
+    return result;
+}
+
 bool trick_installed(const Trick &t) {
+    // A DLL-only install can supply all the same markers without running MSI.
     if (t.installed.empty())
         return recorded(t.id);
+    if ((t.id == "vcrun2012" || t.id == "vcrun2013" || t.id == "vcrun2022") && !recorded(t.id))
+        return false;
+    return trick_files_present(t);
+}
+
+bool trick_files_present(const Trick &t) {
     for (const std::string &spec : t.installed) {
         bool native = false;
         if (!check_finds(spec, native) || !native)

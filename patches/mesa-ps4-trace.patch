@@ -1,0 +1,79 @@
+diff --git a/src/amd/common/ac_ps4_drm.c b/src/amd/common/ac_ps4_drm.c
+index 67981bc..8a70982 100644
+--- a/src/amd/common/ac_ps4_drm.c
++++ b/src/amd/common/ac_ps4_drm.c
+@@ -746,11 +746,30 @@ static volatile const uint32_t *ps4_trace_id;
+ static int ps4_progress_fd = -1;
+ #define PS4_FLIGHT_SLOTS 32
+ 
+-void ac_ps4_set_trace_va(uint64_t va);
++/* The recorder lives for the process, a trace allocation only for its
++ * Vulkan device. Serialize the read itself with detach before BO destruction.
++ * An older device going away must not detach a newer device's trace. */
++static simple_mtx_t ps4_trace_lock = SIMPLE_MTX_INITIALIZER;
++
++void ac_ps4_set_trace_id(volatile const uint32_t *id, bool attach);
+ void
+-ac_ps4_set_trace_va(uint64_t va)
++ac_ps4_set_trace_id(volatile const uint32_t *id, bool attach)
++{
++   simple_mtx_lock(&ps4_trace_lock);
++   if (attach)
++      ps4_trace_id = id;
++   else if (ps4_trace_id == id)
++      ps4_trace_id = NULL;
++   simple_mtx_unlock(&ps4_trace_lock);
++}
++
++static uint32_t
++ps4_read_trace_id(void)
+ {
+-   ps4_trace_id = (volatile const uint32_t *)(uintptr_t)va;
++   simple_mtx_lock(&ps4_trace_lock);
++   const uint32_t id = ps4_trace_id ? *ps4_trace_id : 0;
++   simple_mtx_unlock(&ps4_trace_lock);
++   return id;
+ }
+ 
+ static void
+@@ -779,7 +798,7 @@ ps4_progress_thread(void *arg)
+       sceKernelUsleep(500);
+       dev = ps4_fault_dev; /* the device in use (the last one created) */
+       const uint64_t done = ps4_completed(dev);
+-      const uint32_t trace = ps4_trace_id ? *ps4_trace_id : 0;
++      const uint32_t trace = ps4_read_trace_id();
+       const int64_t now = os_time_get_nano();
+       if (done == last_done && trace == last_trace)
+          continue;
+diff --git a/src/amd/vulkan/radv_debug.c b/src/amd/vulkan/radv_debug.c
+index 1171b9b..513b79e 100644
+--- a/src/amd/vulkan/radv_debug.c
++++ b/src/amd/vulkan/radv_debug.c
+@@ -218,6 +218,12 @@ radv_finish_trace(struct radv_device *device)
+       radv_finish_address_binding_report(device);
+ 
+    if (unlikely(device->trace_bo)) {
++#ifdef __PS4__
++      if (device->trace_data) {
++         extern void ac_ps4_set_trace_id(volatile const uint32_t *id, bool attach);
++         ac_ps4_set_trace_id(&device->trace_data->primary_id, false);
++      }
++#endif
+       ws->buffer_make_resident(ws, device->trace_bo, false);
+       radv_bo_destroy(device, NULL, device->trace_bo);
+    }
+diff --git a/src/amd/vulkan/radv_device.c b/src/amd/vulkan/radv_device.c
+index fc63006..33621ea 100644
+--- a/src/amd/vulkan/radv_device.c
++++ b/src/amd/vulkan/radv_device.c
+@@ -674,8 +674,8 @@ radv_device_init_device_fault_detection(struct radv_device *device)
+          if (!radv_init_trace(device))
+             return VK_ERROR_INITIALIZATION_FAILED;
+          /* The PS4 layer's flight recorder follows the GPU's progress through these ids. */
+-         extern void ac_ps4_set_trace_va(uint64_t va);
+-         ac_ps4_set_trace_va(radv_buffer_get_va(device->trace_bo) + offsetof(struct radv_trace_data, primary_id));
++         extern void ac_ps4_set_trace_id(volatile const uint32_t *id, bool attach);
++         ac_ps4_set_trace_id(&device->trace_data->primary_id, true);
+       }
+ #endif
+       return VK_SUCCESS;

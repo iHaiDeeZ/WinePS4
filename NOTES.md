@@ -2348,3 +2348,84 @@ never closed the app; the user restarted it. The logs were fetched first (wine.l
   closed USM ~60 s after its GPU hang; this time it never closed the app. Fixing the hang avoids it.
 - scripts/gcn7-outline.py <code.bin> [va...]: the outline of a PS4 shader from the hang recorder's code.bin (formats,
   memory, waits, exports, jumps, backward branches; LLVM 18-22 disassemble only GFX8+). No va: the recorded addresses.
+
+## After v01.48 (2026-12-20) - smaller full-screen frames and shared frame slots
+
+- #49 (Unreal Tournament, Hitman 2). When a top-level client covers the 1920 x 1080 display and
+  Vulkan or OpenGL presents a smaller frame, the desktop now centers it at the largest size that
+  keeps its aspect ratio. A 640 x 480 frame should occupy 1440 x 1080 with 240 pixels on each side.
+  A small window stays small. A game that already sends black borders inside a 1920 x 1080 frame
+  needs a separate diagnosis. Check the two games on hardware with shared frames on and off.
+- Two full-screen windows in one process could each hold a slot, leaving none for the next frame.
+  Keep only the latest window's slot and save the other's pixels before giving its slot back.
+  A partial update also retires the held frame so direct display cannot show stale pixels.
+- Serialize producers through frame notification. Otherwise a second presenter could unmap the
+  first one's slots during a resize or write the same queued socket buffer.
+- tests/display.cpp exercises both transports on the host. Rebuild with the updated wineps4.drv
+  overlay and matching port/include/ps4_display.h.
+
+## Kernel stability review (2026-12-20)
+
+- logs/v00.42/klog-now.txt:532 records a kernel-mode page fault. Lines 644-662 show the
+  sandbox still in use at unmount. The old forked children could outlive the app. Keep direct
+  memory out of processes outside the app. WINEPS4_OUTSIDE=0 disables the extra processes at
+  the cost of fewer Windows programs running together.
+- logs/v00.81/klog.txt:179,662,838 records two Game Close events and a kernel-mode fault.
+  The launcher-to-game GPU handover is suspect. The current wait is 5 seconds by default,
+  with two submit-done calls separated by 2 seconds on the next open. Neither proves reset
+  completion. end_gpu treats both idle and timeout from ac_ps4_quiesce(1500) as GPU use.
+  Check the RADV process-end line for queued work and submitted/completed counts. A timeout
+  warrants investigation. A frozen picture alone does not establish a kernel fault (v01.48).
+- port/ps4_wine_vm.c now returns direct pages to the free list only after a successful unmap,
+  stops fixed replacements on unmap failure, checks protection changes during code migration
+  and rejects invalid ranges before page table access. Previously a failed unmap could leave
+  a live mapping of memory offered for reuse or release at exit. No archived trap establishes
+  that this happened. tests/vm-release.c simulates failures on the host.
+
+## v01.50: Pro .137, PROClient and Ultimate Spider-Man (2026-12-20)
+
+- v01.49 crash.log: SIGSEGV at 0x6123b587 (ps4_progress_thread, reading the trace ID).
+  The fault address 0x43fb274000 matches PROClient's BO 18 at 20.17 s. The desktop
+  recorded no exit code at 121.08 s. Unity may have already started shutting down.
+  The flight recorder kept a pointer for the process lifetime even when the device
+  owning it was destroyed. patches/mesa-ps4-trace.patch uses the mapped CPU pointer,
+  locks through each read, and detaches the matching pointer before freeing the BO.
+  scripts/build-mesa-gl.sh applies the patch. tests/trace-lifetime.py checks simultaneous
+  sampling and teardown, including destroying an older device after a newer one starts.
+- USM.exe used WineD3D over OpenGL/Zink. 803 GL_INVALID_OPERATION messages, then
+  GPU completed 2025, submitted 2071. ib-10.bin holds submission 2026, trace 23
+  after a 32x32 draw, before the next 4x4 draw's marker. The PS uses a buffer load
+  (0x44fffe7600). This does not identify a faulty instruction.
+- .137 profiles: unset RADV_PS4_TRACE for both games. For USM also unset WINEPS4_DXVK
+  to use the selected DXVK 3.2.1 and set RADV_DEBUG=nogpl. Retest past the first
+  S01_FaPr_IGC1.dat sequence. This bypasses the observed WineD3D path. The underlying
+  GPU hang remains unconfirmed until a console run. Retest PROClient past two minutes
+  and through exit, then enable tracing to exercise the fixed path on v01.50.
+
+## v01.51: Pro .137, texture uploads and Windows components (2026-12-21)
+
+- The new v01.50 session started USM.exe with DXVK 3.2.1. At 45.08 s it read
+  S01_FaPr_IGC1.dat. At 54.41 s RADV reported 2852 completed and 2865 submitted.
+  DXVK timed out at 57.41 s. gpu-hang.txt for 2853 contains graphics copies
+  through a mip chain (256 down to 1), including CB_COLOR0_INFO 0x70430 as
+  in the v01.49 WineD3D hang. The saved flight trace still describes 2026,
+  so it cannot identify the exact draw in 2853. crash.log was byte-identical
+  to the v01.49 one. No PROClient run in this log.
+- The per-game switch Compute texture uploads (RADV_PS4_COMPUTE_UPLOAD=1)
+  routes single-sample color buffer-to-image uploads on the general queue
+  through RADV's compute implementation. Off by default. Enabled in the
+  USM.exe profile on .137 for testing. Check that the game gets through
+  that first movie and into play. Verify textures and frame times.
+- Keep previous wine, crash and hang logs with a -prev suffix. A crash file
+  from another session could otherwise look like a new fault.
+- Game settings > Windows components reads PE32/PE32+ imports including
+  delay loads, then shows matching recipes first. tests/components.cpp
+  covers both architectures, delay imports, the catalog and invalid input.
+- On a new host Wine prefix the bundled VC setup wrappers failed. Extract
+  their MSI packages and cabinets and use msiexec directly. VC 2008 uses
+  USING_EXUIH_SILENT=1 and 2012 onward NOVSUI=1. Verified all six versions
+  from 2005 to 2015-2022 and D3DCompiler 42 using tricks.exe under host Wine.
+  Also tested DLL-only alternatives for 2012, 2013 and 2015-2022 in a fresh
+  prefix. Full setup and DLL-only have different registration behavior.
+  Recheck both architectures before reporting successful installation.
+  Console installer behavior and the GPU workaround still need hardware tests.

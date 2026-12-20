@@ -217,7 +217,7 @@ static struct
     unsigned int number, count, next;
     char name[64];
 } shm_frames;
-static pthread_mutex_t shm_frames_lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_mutex_t present_lock = PTHREAD_MUTEX_INITIALIZER;
 
 static BOOL shm_frames_make( size_t frame_size )
 {
@@ -291,11 +291,9 @@ static BOOL shm_frame( const struct ps4_display_header *msg, const void *pixels,
     }
     if (shm_frames.state < 0) return FALSE;
 
-    pthread_mutex_lock( &shm_frames_lock );
     if ((!shm_frames.head || shm_frames.head->slot_size < size) && !shm_frames_make( size ))
     {
         shm_frames.state = -1;
-        pthread_mutex_unlock( &shm_frames_lock );
         return FALSE;
     }
     h = shm_frames.head;
@@ -306,7 +304,6 @@ static BOOL shm_frame( const struct ps4_display_header *msg, const void *pixels,
     }
     if (k == 2)  /* both still unread: the desktop had no time for this one */
     {
-        pthread_mutex_unlock( &shm_frames_lock );
         return TRUE;
     }
     shm_frames_copy( (uint32_t *)((char *)h + PS4_FRAME_SHM_HEAD + (size_t)i * h->slot_size), pixels, row_bytes,
@@ -318,7 +315,6 @@ static BOOL shm_frame( const struct ps4_display_header *msg, const void *pixels,
     note.client_left = (int)i;
     note.client_top = (int)shm_frames.number;
     note.client_right = (int)shm_frames.count;
-    pthread_mutex_unlock( &shm_frames_lock );
     if (!ps4drv_send( &note, NULL, 0 ))
     {
         h->done[i] = h->sent[i];  /* (no desktop: nobody will read it) */
@@ -350,8 +346,21 @@ void ps4drv_present_pixels( HWND hwnd, const void *pixels, unsigned width, unsig
     msg.bottom = min( msg.top + (int)height, msg.height );
     if (!bgra) msg.flags = PS4_PIXELS_RGBA;
     if (msg.right <= msg.left || msg.bottom <= msg.top) return;
-    if (shm_frame( &msg, pixels, row_bytes )) return;
-    if (!queue_frame( &msg, pixels, row_bytes )) ps4drv_send_frame( &msg, pixels, row_bytes );
+    /* Only a complete top-level presentation. Child surfaces and GDI dirty rectangles
+     * must keep their original position and size. */
+    if (hwnd == top && !window.left && !window.top && window.right == PS4_DISPLAY_WIDTH &&
+        window.bottom == PS4_DISPLAY_HEIGHT && !client.left && !client.top &&
+        client.right == window.right && client.bottom == window.bottom &&
+        width <= PS4_DISPLAY_WIDTH && height <= PS4_DISPLAY_HEIGHT &&
+        (width < PS4_DISPLAY_WIDTH || height < PS4_DISPLAY_HEIGHT))
+        msg.flags |= PS4_PIXELS_FIT;
+
+    /* Multiple swapchains share the mapping and socket queue. Keep the mapping alive
+     * through notification (including send failure) and reserve one producer at a time. */
+    pthread_mutex_lock( &present_lock );
+    if (!shm_frame( &msg, pixels, row_bytes ) && !queue_frame( &msg, pixels, row_bytes ))
+        ps4drv_send_frame( &msg, pixels, row_bytes );
+    pthread_mutex_unlock( &present_lock );
 }
 
 static VkResult PS4DRV_vulkan_surface_create( HWND hwnd, const struct vulkan_instance *instance, VkSurfaceKHR *handle,

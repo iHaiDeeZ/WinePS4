@@ -174,6 +174,54 @@ __attribute__((target("ssse3"))) void to_canvas(uint32_t *p, size_t n, bool rgba
     }
 }
 
+// Both transports supply packed rows in canvas order. A smaller swapchain can
+// present to a desktop-sized client even though Wine reports only one video mode.
+void copy_pixels(WinWindow &w, const ps4_display_header &m, const uint32_t *src, size_t bytes) {
+    if (m.left < 0 || m.top < 0 || m.right > w.bw || m.bottom > w.bh || m.right <= m.left || m.bottom <= m.top)
+        return;
+    const int cols = m.right - m.left, rows = m.bottom - m.top;
+    if (static_cast<size_t>(cols) * rows > bytes / sizeof(*src))
+        return;
+
+    if ((m.flags & PS4_PIXELS_FIT) && !m.left && !m.top &&
+        w.bw == PS4_DISPLAY_WIDTH && w.bh == PS4_DISPLAY_HEIGHT) {
+        shm_release(w);
+        // Nearest neighbour with centered black bars. Precompute the horizontal
+        // samples once per frame so the inner loop needs no division.
+        const int width = std::min(w.bw, w.bh * cols / rows);
+        const int height = std::clamp(w.bw * rows / cols, 1, w.bh);
+        const int left = (w.bw - width) / 2, top = (w.bh - height) / 2;
+        int sample[PS4_DISPLAY_WIDTH];
+        for (int x = 0; x < width; ++x)
+            sample[x] = x * cols / width;
+        auto dst = w.pixels.data();
+        std::fill_n(dst, top * w.bw, 0xff000000u);
+        dst += top * w.bw;
+        for (int y = 0; y < height; ++y, dst += w.bw) {
+            auto row = src + (y * rows / height) * cols;
+            std::fill_n(dst, left, 0xff000000u);
+            for (int x = 0; x < width; ++x)
+                dst[left + x] = row[sample[x]];
+            std::fill(dst + left + width, dst + w.bw, 0xff000000u);
+        }
+        std::fill(dst, w.pixels.data() + w.pixels.size(), 0xff000000u);
+        w.dx0 = w.dy0 = 0;
+        w.dx1 = w.bw;
+        w.dy1 = w.bh;
+    } else {
+        shm_materialize(w);
+        shm_release(w);
+        if (w.dx1 <= w.dx0)
+            w.dx0 = m.left, w.dy0 = m.top, w.dx1 = m.right, w.dy1 = m.bottom;
+        else
+            w.dx0 = std::min(w.dx0, m.left), w.dy0 = std::min(w.dy0, m.top), w.dx1 = std::max(w.dx1, m.right),
+            w.dy1 = std::max(w.dy1, m.bottom);
+        for (int y = m.top; y < m.bottom; y++, src += cols)
+            std::memcpy(&w.pixels[static_cast<size_t>(y) * w.bw + m.left], src, static_cast<size_t>(cols) * 4);
+    }
+    changed = true;
+}
+
 void handle(const ps4_display_header &m, std::vector<uint8_t> &data) {
     if (m.type == PS4_DISPLAY_PIXELS)
         to_canvas(reinterpret_cast<uint32_t *>(data.data()), data.size() / 4, m.flags & PS4_PIXELS_RGBA);
@@ -199,20 +247,7 @@ void handle(const ps4_display_header &m, std::vector<uint8_t> &data) {
         WinWindow &w = windows[m.hwnd];
         w.pid = m.pid;
         resize_pixels(w, m.width, m.height);
-        shm_materialize(w);
-        const int cols = m.right - m.left;
-        if (m.left < 0 || m.top < 0 || m.right > w.bw || m.bottom > w.bh || cols <= 0)
-            break;
-        if (w.dx1 <= w.dx0)
-            w.dx0 = m.left, w.dy0 = m.top, w.dx1 = m.right, w.dy1 = m.bottom;
-        else
-            w.dx0 = std::min(w.dx0, m.left), w.dy0 = std::min(w.dy0, m.top), w.dx1 = std::max(w.dx1, m.right),
-            w.dy1 = std::max(w.dy1, m.bottom);
-        if (data.size() < static_cast<size_t>(cols) * (m.bottom - m.top) * 4)
-            break;
-        const uint32_t *src = reinterpret_cast<const uint32_t *>(data.data());  // (the canvas's order: to_canvas)
-        for (int y = m.top; y < m.bottom; y++, src += cols)
-            std::memcpy(&w.pixels[static_cast<size_t>(y) * w.bw + m.left], src, static_cast<size_t>(cols) * 4);
+        copy_pixels(w, m, reinterpret_cast<const uint32_t *>(data.data()), data.size());
         break;
     }
     case PS4_DISPLAY_TITLE:
@@ -339,6 +374,13 @@ void handle_frame_shm(const ps4_display_header &m, FrameShm &shm) {
             m.width == PS4_DISPLAY_WIDTH && m.height == PS4_DISPLAY_HEIGHT &&
             static_cast<size_t>(m.width) * m.height * 4 <= h->slot_size) {
             // a whole-screen frame: held (the one held before given back), shown from where it is
+            // Two slots per process. Holding one in each of two windows would leave
+            // the producer dropping every subsequent frame, even after a focus change.
+            for (auto &[hwnd, other] : windows)
+                if (&other != &w && other.shm == h) {
+                    shm_materialize(other);
+                    shm_release(other);
+                }
             shm_release(w);
             w.shm = h;
             w.shm_slot = slot;
@@ -347,20 +389,7 @@ void handle_frame_shm(const ps4_display_header &m, FrameShm &shm) {
             changed = true;
             return;
         }
-        shm_materialize(w);
-        shm_release(w);
-        const int cols = m.right - m.left;
-        if (m.left >= 0 && m.top >= 0 && m.right <= w.bw && m.bottom <= w.bh && cols > 0 && m.bottom > m.top &&
-            static_cast<size_t>(cols) * (m.bottom - m.top) * 4 <= h->slot_size) {
-            if (w.dx1 <= w.dx0)
-                w.dx0 = m.left, w.dy0 = m.top, w.dx1 = m.right, w.dy1 = m.bottom;
-            else
-                w.dx0 = std::min(w.dx0, m.left), w.dy0 = std::min(w.dy0, m.top), w.dx1 = std::max(w.dx1, m.right),
-                w.dy1 = std::max(w.dy1, m.bottom);
-            for (int y = m.top; y < m.bottom; y++, src += cols)
-                std::memcpy(&w.pixels[static_cast<size_t>(y) * w.bw + m.left], src, static_cast<size_t>(cols) * 4);
-            changed = true;
-        }
+        copy_pixels(w, m, src, h->slot_size);
     }
     __sync_synchronize();
     h->done[slot] = static_cast<uint32_t>(m.client_right);  // (the program may write it again)
