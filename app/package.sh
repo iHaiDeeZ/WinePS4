@@ -153,8 +153,13 @@ mkdir -p "$STAGE/wallpapers"
 cp "$ROOT"/app/wallpapers/*.jpg "$STAGE/wallpapers/"   # the default photos (scripts/make-wallpapers.py)
 echo "staged $(wc -l < "$STAGE/wine/system32-from-lib.txt") system32/syswow64 DLLs from lib, $(du -sh "$STAGE" | cut -f1) in all"
 
-# 0x800002: Cross confirms in system dialogs, and NEO mode: a PS4 Pro runs WinePS4 at its own clocks
-PKG="$(NO_RIGHT_SPRX=1 SFO_ATTRIBUTE=0x800002 bash "$PS4_KIT/scripts/make-pkg.sh" "$STAGE" WINE00002 "WinePS4" "$VERSION" WINEPS4 "$PSB/out" | tail -1)"
+# 0x2: Cross confirms in system dialogs. Not 0x800000 ("supports NEO mode") any more (v01.52): it hands a PS4 Pro
+# program the Pro's own GPU (4 shader engines, 36 CUs, its own setup registers), which the GPU driver doesn't
+# describe (2 engines, 18 CUs: ac_ps4_info.h), and games hung it (NOTES.md v01.52). Without it a Pro gives the
+# app a base PS4's GPU, and its faster CPU through the system's Boost Mode. WINEPS4_NEO=1: with it, for tests.
+ATTRIBUTE=0x2
+[ "${WINEPS4_NEO:-0}" = 1 ] && ATTRIBUTE=0x800002
+PKG="$(NO_RIGHT_SPRX=1 SFO_ATTRIBUTE=$ATTRIBUTE bash "$PS4_KIT/scripts/make-pkg.sh" "$STAGE" WINE00002 "WinePS4" "$VERSION" WINEPS4 "$PSB/out" | tail -1)"
 mkdir -p "$ROOT/out"
 NAME="WinePS4-v$VERSION.pkg"
 cp "$PKG" "$ROOT/out/$NAME"

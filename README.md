@@ -312,6 +312,9 @@ or media player.
 | Wine debug messages | Off | Exceptions and DLL loading in `wine.log` |
 | Memory log | Off | Every mapping of WinePS4's memory layer (slow) |
 | Direct shared memory | Off | A test: programs' shared memory in the PS4's direct memory |
+| End a program that hangs the GPU | On | When the GPU stops at a program's work for 2 s, that program is closed so the PS4 can get its GPU back |
+| All of the GPU's pixel units | On | Games draw with all 8 of the PS4's render backends (half of them before v01.52) |
+| Draws counted by the GPU | On | Direct3D 12 and OpenGL games may let the GPU say how many draws to make |
 | Threads take turns | On | Programs' threads get Windows-like time slices (round robin), so a game's busy threads don't keep a core from the others |
 | Starvation guard | On | A thread of the app left without a core for a second runs at a higher priority for a moment |
 
@@ -378,8 +381,9 @@ Close it from the PS4's home screen, then [open an issue](https://github.com/iHa
 firmware. Never attach game files.
 
 **Does it run on a PS4 Pro?**
-It hasn't been tried on one. The package asks a Pro for its own mode and faster CPU, but WinePS4's GPU driver is
-set up for the base PS4's GPU, so games' 3D may not draw right there. Reports are welcome.
+Yes, as a base PS4 since v01.52. Up to v01.51 the package asked a Pro for its own GPU mode, which WinePS4's GPU driver
+isn't set up for, and games could freeze the graphics. For the Pro's faster CPU, turn on Boost Mode in the PS4's own
+Settings > System. WinePS4's Settings > System shows the CPU's speed.
 
 ## Good to know
 

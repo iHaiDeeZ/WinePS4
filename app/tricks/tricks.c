@@ -921,6 +921,7 @@ int WINAPI wWinMain( HINSTANCE instance, HINSTANCE prev, WCHAR *cmdline, int sho
     snprintf( line, sizeof(line), "%s\\tricks.log", job_dir );
     wide( line, w, PATHLEN );
     log_file = _wfopen( w, L"ab" );
+    say( "tricks.exe started: %s", job );
     wide( job, w, PATHLEN );
     if (!(f = _wfopen( w, L"rb" )))
     {

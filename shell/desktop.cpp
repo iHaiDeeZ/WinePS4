@@ -63,6 +63,8 @@ size_t sceKernelGetDirectMemorySize(void);
 int32_t sceKernelAvailableDirectMemorySize(off_t start, off_t end, size_t align, off_t *start_out, size_t *size_out);
 int32_t sceKernelAvailableFlexibleMemorySize(size_t *size);
 int32_t sceKernelIsNeoMode(void);
+int32_t sceKernelHasNeoMode(void);  // the console is a PS4 Pro
+unsigned ps4_kit_cpu_mhz(void);     // (ps4-kit: measured once)
 int ps4_memory_census(uint64_t *flexible, uint64_t *shared);  // (port/ps4_kstate.c)
 unsigned long long ps4_sections_direct(unsigned long long *bytes);  // (port/ps4_wine_vm.c)
 unsigned long long ps4_vm_direct_total_free(void);                  // (port/ps4_wine_vm.c: all of it, not its largest run)
@@ -301,6 +303,12 @@ std::map<int, std::string> programs_running;  // pid -> name
 std::atomic<int> tricks_pid{0};
 std::atomic<bool> tricks_ended{false};
 std::atomic<int> tricks_code{0};
+// (v01.52, #59: every component stood at "installing") the last program that ended, for a tricks.exe that ended
+// before launch() gave its pid; when it was started, whether it was in the process list, and since when
+// it has been out of the list or its result.txt there without its end having come
+std::atomic<int> last_exit_pid{0}, last_exit_code{0};
+double tricks_started = 0, tricks_ended_since = 0;
+bool tricks_seen = false;
 std::string tricks_running_id, tricks_running_title;
 std::string last_ended;                        // "<name> ended (exit code N)"
 int last_ended_code = 0;
@@ -1325,6 +1333,9 @@ const Toggle TOGGLES[] = {
     {"OpenGL buffer storage for 32-bit games", "Lets 32-bit games on Wine's own Direct3D keep GPU buffers mapped (the PS4's driver can't share that memory: Ultimate Spider-Man crashed); off: they map buffers the ordinary way", "WINEPS4_GL_BUFFER_STORAGE", "1", ""},
     {"Light OpenGL buffer maps for 32-bit games", "A 32-bit game's write-only buffer map copies only the parts it hands to the GPU, not the whole buffer both ways (Ultimate Spider-Man on Wine's own Direct3D drew one frame in 4 s without it)", "WINEPS4_GL_LITE_MAPS", "", "0"},
     {"Wine's Direct3D flushes on query tests", "When a game asks whether the GPU got through its work, Wine's own Direct3D sends it to the GPU first (Ultimate Spider-Man's loading screen drew one frame in 4 s without it)", "WINEPS4_WINED3D_FENCE_FLUSH", "", "0"},
+    {"End a program that hangs the GPU", "When the GPU stops at a program's work for 2 s, the program is closed so the PS4 gets its GPU back (it used to stand still until it was restarted); off: it is left running", "RADV_PS4_HANG_END", "", "0"},
+    {"All of the GPU's pixel units", "Games draw with all 8 of the PS4's render backends; off: with half of them, as before v01.52 (a test if a game's picture is wrong); applies to programs started after", "RADV_PS4_RASTER", "", "0"},
+    {"Draws counted by the GPU", "Direct3D 12 and OpenGL games may let the GPU say how many draws to make; off: it is not offered (a test if a game's graphics freeze)", "RADV_PS4_DRAW_COUNT", "", "0"},
     {"GPU hang trace","The GPU marks each draw as it reaches it: after a GPU hang, /data/Crema/gpu/gpu-hang.txt shows the draw it stopped on (costs some speed; for finding a game's hang)", "RADV_PS4_TRACE", "1", ""},
     {"GPU hang trace waits for each draw", "With the GPU hang trace on, the GPU finishes each draw before it marks it, so a hang's report names the last draw that FINISHED (slower still); off: it marks each draw as it reaches it", "RADV_PS4_TRACE_WAIT", "", "0"},
     {"Safe pixel shader inputs", "A pixel shader that reads no interpolated value gets a barycentric pair as its required input, as the PS4's own compiler and older Mesa give it, not the line stipple one Mesa 26 tested only on newer AMD GPUs (Ultimate Spider-Man froze the GPU at a pass of such shaders); applies to programs started after", "RADV_PS4_SAFE_PS_INPUT", "", "0"},
@@ -3963,7 +3974,7 @@ struct PageRow {
 
 // Settings > Diagnostics' switches that act in a program's own process (the rest are the desktop's, or
 // apply when WinePS4 starts again)
-const char *const PAGE_TOGGLES[] = {"WINEPS4_REAL_RAM", "WINEPS4_SYSCALL_PROFILE", "RADV_PS4_TRACE", "RADV_PS4_TRACE_WAIT", "RADV_PS4_SAFE_PS_INPUT", "RADV_PS4_PRIM_ID_SAFE", "RADV_PS4_COMPUTE_UPLOAD", "RADV_DEBUG", "WINEPS4_HANG_DUMP", "WINEDEBUG", "WINEPS4_VM_LOG", "WINEPS4_FILE_READ_LOG", "WINEPS4_SOCKET_LOG",
+const char *const PAGE_TOGGLES[] = {"WINEPS4_REAL_RAM", "WINEPS4_SYSCALL_PROFILE", "RADV_PS4_TRACE", "RADV_PS4_TRACE_WAIT", "RADV_PS4_SAFE_PS_INPUT", "RADV_PS4_PRIM_ID_SAFE", "RADV_PS4_COMPUTE_UPLOAD", "RADV_PS4_HANG_END", "RADV_PS4_RASTER", "RADV_PS4_DRAW_COUNT", "RADV_DEBUG", "WINEPS4_HANG_DUMP", "WINEDEBUG", "WINEPS4_VM_LOG", "WINEPS4_FILE_READ_LOG", "WINEPS4_SOCKET_LOG",
                                     "WINEPS4_VULKAN_LOG", "WINEPS4_AUDIO_LOG", "WINEPS4_CODE_PROFILE", "WINEPS4_SOUND_FIR",
                                     "WINEPS4_CRASH_TRACE", "WINEPS4_THREADS_RR", "WINEPS4_GPU_WAIT", "WINEPS4_FRAMES_SHM",
                                     "WINEPS4_FRAMES_DIRECT", "WINEPS4_FRAMES_ASYNC", "WINEPS4_FAST_SYNC_32", "WINEPS4_FAST_QPC",
@@ -4737,7 +4748,10 @@ std::vector<PageRow> tricks_page_rows() {
     if (tricks_pid.load() > 0) {
         heading("Working", "");
         const std::string step = trick_status_line();
-        action("busy", "Installing " + tricks_running_title, step.empty() ? "Starting tricks.exe in Windows" : step);
+        const long s = static_cast<long>(now_seconds() - tricks_started);
+        char time[48];
+        std::snprintf(time, sizeof time, " (%ld:%02ld; Cross twice: stop it)", s / 60, s % 60);
+        action("busy", "Installing " + tricks_running_title, (step.empty() ? "Starting tricks.exe in Windows" : step) + time);
     } else if (s.running) {
         heading("Working", "");
         std::string detail = s.step;
@@ -4818,8 +4832,42 @@ void tricks_install(const std::string &id) {
     }
     tricks_running_id = id;
     tricks_running_title = it->title;
+    tricks_started = now_seconds();
+    tricks_ended_since = 0;
+    tricks_seen = false;
     tricks_pid = pid;
+    if (last_exit_pid.load() == pid) {  // (it ended already)
+        tricks_code = last_exit_code.load();
+        tricks_ended = true;
+    }
     toast = Toast{"Installing " + it->title, now_seconds() + 3};
+}
+
+// (v01.52) Once a second while tricks.exe runs: its end may not come (a process that stands in its own exit, a
+// message lost). Its result.txt there for 5 s, or its process gone from the list for 5 s, is its end too.
+void tricks_watch(double t) {
+    static double last = 0;
+    const int pid = tricks_pid.load();
+    if (pid <= 0 || t - last < 1)
+        return;
+    last = t;
+    const bool listed = std::any_of(process_views.begin(), process_views.end(), [&](const ProcessView &v) { return v.pid == pid; });
+    tricks_seen |= listed;
+    const bool finished = is_file(std::string(TRICKS_DIR) + "/result.txt");
+    if (!finished && (listed || !tricks_seen)) {
+        tricks_ended_since = 0;
+        return;
+    }
+    if (tricks_ended_since == 0)
+        tricks_ended_since = t;
+    if (t - tricks_ended_since < 5)
+        return;
+    std::fprintf(stderr, "shell: components: tricks.exe (process %d): %s, but its end never came: taken as ended\n", pid,
+                 finished ? "its result is there" : "it is gone from the process list");
+    if (listed)
+        ps4_local_kill(pid);
+    tricks_code = 0;
+    tricks_ended = true;
 }
 
 // tricks.exe ended: what result.txt says
@@ -4871,6 +4919,13 @@ bool tricks_activate(const std::string &id) {
         toast = Toast{what, t + 4};
         return false;
     };
+    if (id == "busy") {
+        if (const int pid = tricks_pid.load(); pid > 0 && confirmed("Cross again to stop the install of " + tricks_running_title)) {
+            std::fprintf(stderr, "shell: components: the user stopped tricks.exe (process %d) at: %s\n", pid, trick_status_line().c_str());
+            ps4_local_kill(pid);
+        }
+        return true;
+    }
     if (id.rfind("trick:", 0) == 0) {
         const auto it = std::find_if(gpage.trick_list.begin(), gpage.trick_list.end(), [&](const Trick &k) { return "trick:" + k.id == id; });
         if (it == gpage.trick_list.end())
@@ -8580,16 +8635,29 @@ std::string gib_text(double bytes) {
     return text;
 }
 
+// The console, its CPU's clock (measured) and whether a Pro runs the app in its own mode (v01.52: the package
+// no longer asks for it; its Boost Mode, a setting of the PS4's, gives the faster CPU)
+std::string console_text() {
+    const unsigned mhz = ps4_kit_cpu_mhz();
+    char clock[32];
+    std::snprintf(clock, sizeof clock, "CPU at %.1f GHz", mhz / 1000.0);
+    if (sceKernelIsNeoMode() == 1)
+        return std::string("PlayStation 4 Pro, in its own (NEO) mode: ") + clock;
+    if (sceKernelHasNeoMode() == 1)
+        return std::string("PlayStation 4 Pro: ") + clock +
+               (mhz >= 1900 ? " (Boost Mode)" : ". Boost Mode in the PS4's Settings > System makes it faster");
+    return std::string("PlayStation 4: ") + clock;
+}
+
 // System: this console as Windows sees it, its memory and storage, and WinePS4
 void draw_system_page(Canvas &c, const Window &w) {
     const Rect a = settings_area(w);
     const char *name = std::getenv("WINEPS4_HOSTNAME");
-    const bool pro = sceKernelIsNeoMode() == 1;
     Rect r = card_at(w, 56, 96);
     panel(c, r.x, r.y, r.w, r.h, 6, CARD, CARD_BORDER);
     draw_icon(c, Icon::Computer, r.x + 48, r.y + r.h / 2.f, 48);
     c.text(r.x + 92, r.y + 38, name ? name : "PS4", 22, TEXT, Weight::Bold);
-    c.text(r.x + 92, r.y + 66, pro ? "PlayStation 4 Pro, in its own (NEO) mode: CPU at 2.1 GHz" : "PlayStation 4 (CPU at 1.6 GHz)", 14, TEXT3);
+    c.text(r.x + 92, r.y + 66, console_text(), 14, TEXT3);
     // memory (the direct memory programs get) and the PS4's storage (/data: the C: drive is in it)
     struct statvfs fs{};
     const double disk_total = statvfs("/data", &fs) == 0 ? static_cast<double>(fs.f_blocks) * fs.f_frsize : 0;
@@ -8945,7 +9013,9 @@ void draw_taskmgr(Canvas &c, Window &w) {
         const long up = static_cast<long>(now_seconds() - desktop_started);
         char up_text[32];
         std::snprintf(up_text, sizeof up_text, "%ld:%02ld:%02ld", up / 3600, up / 60 % 60, up % 60);
-        const bool pro = sceKernelIsNeoMode() == 1;
+        char speed[48];
+        std::snprintf(speed, sizeof speed, "%.2f GHz%s", ps4_kit_cpu_mhz() / 1000.0,
+                      sceKernelHasNeoMode() != 1 ? "" : ps4_kit_cpu_mhz() >= 1900 ? " (PS4 Pro, Boost Mode)" : " (PS4 Pro, Boost Mode off)");
         int outside = 0;
         for (const ProcessView &v : process_views)
             outside += v.outside;
@@ -8954,7 +9024,7 @@ void draw_taskmgr(Canvas &c, Window &w) {
             {"Windows processes", std::to_string(local) + " of the PS4's 7" +
                                       (outside ? ", " + std::to_string(outside) + " outside them" : std::string())},
             {"Cores", std::to_string(APP_CORES) + " for apps (AMD Jaguar)"},
-            {"CPU speed", pro ? "2.13 GHz (PS4 Pro, NEO mode)" : "1.6 GHz"},
+            {"CPU speed", speed},
             {"Up time", up_text},
         };
         int y = gy + gh + 64;
@@ -10002,6 +10072,8 @@ extern "C" void ps4_shell_status(const char *text) {
 }
 
 extern "C" void ps4_shell_program_exited(int pid, int code) {
+    last_exit_code = code;
+    last_exit_pid = pid;
     if (pid > 0 && pid == tricks_pid.load()) {
         tricks_code = code;
         tricks_ended = true;
@@ -10011,7 +10083,11 @@ extern "C" void ps4_shell_program_exited(int pid, int code) {
         auto it = programs_running.find(pid);
         if (it == programs_running.end())
             return;  // (not one the desktop started)
-        last_ended = it->second + " ended (exit code " + std::to_string(code) + ")";
+        // (v01.52) DXGI_ERROR_DEVICE_HUNG: port/ps4_wine_port.c's ac_ps4_gpu_hung ended it
+        if (static_cast<uint32_t>(code) == 0x887a0006u)
+            last_ended = it->second + " stopped the GPU, so WinePS4 closed it";
+        else
+            last_ended = it->second + " ended (exit code " + std::to_string(code) + ")";
         last_ended_code = code;
         ended_toasts.push_back(last_ended);
         programs_running.erase(it);
@@ -10183,6 +10259,7 @@ extern "C" void ps4_shell_run(const char *) {
                     game_page_keep_in_view();
                 dirty = true;
             }
+            tricks_watch(t);
             if (tricks_ended.exchange(false)) {
                 tricks_pid = 0;
                 tricks_installed(tricks_code.load());

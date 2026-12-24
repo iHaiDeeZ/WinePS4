@@ -2429,3 +2429,51 @@ never closed the app; the user restarted it. The logs were fetched first (wine.l
   prefix. Full setup and DLL-only have different registration behavior.
   Recheck both architectures before reporting successful installation.
   Console installer behavior and the GPU workaround still need hardware tests.
+
+## v01.52: audit of the GPU hangs, the console freeze and games that don't run (2026-12-23, untested on a console)
+
+**The Pro's hangs: the package's NEO flag (strongly supported, not confirmed yet).** param.sfo's ATTRIBUTE was
+0x800002: a Pro gave the app its own GPU (4 shader engines, 36 CUs), while the winsys describes and programs a base
+PS4's (2 engines, 18 CUs, GB_ADDR_CONFIG 0x00011003). Sony's Pro start-up sequences write registers (0xEB/0xEC, 0x258)
+that RADV never does.
+- Every GPU hang in our logs since v00.93 is on the Pro in that mode (USM on DXVK and WineD3D, PROClient). The older
+  ones (v00.88, v00.90, v00.91) were on the base PS4: DRAW_INDIRECT_MULTI, fixed in v00.93.
+- GTA IV: 128,036 submissions without a hang on the base PS4 (v01.12b); #42 and #45 are the same game hanging on a Pro.
+- Now 0x2: a Pro runs WinePS4 as a base PS4. Cost: 640 MiB less direct memory (5248, not 5888), and the 2.13 GHz CPU only
+  with the PS4's own Boost Mode. `WINEPS4_NEO=1 app/package.sh`: with the flag, for a comparison.
+- `**** Base Mode ****` in wine.log names the Gnm module that was loaded. It doesn't say which mode the app is in; the new
+  "wineps4: console:" line does.
+- Not explained by it: #54 (base PS4, UE5, hangs at ~5,800 submissions). Draws with a count buffer, below, may be it.
+
+**Why a hang took the console with it.** The PS4's interface draws with the same GPU. klog: "GPU failed to become idle
+within 500 ms", "Hp3d time out", "Killing Shell UI since HP3D has timed out". The hung program lived on (USM.exe never
+exited on v01.51), so nothing got the GPU back; when the system ended the app itself (v00.91), the next GPU open logged
+"reinitilize primary rings" and the console went on.
+- mesa-ps4-hang.patch, ps4_hang_thread: the GPU at the same submission for 20 turns of 100 ms (2 s, as Windows' TDR): the
+  report, then ac_ps4_gpu_hung (port/ps4_wine_port.c) ends the program with 0x887A0006 and the desktop says so.
+  RADV_PS4_HANG_END: seconds, 0 off. Counted in turns: rest mode isn't a hang. That this is enough for the PS4 to get
+  its GPU back is NOT tested.
+- The desktop stood too: its main loop called sceImeUpdate, which never returned once the interface was gone. libSceIme's
+  calls are on a thread of their own now (shell/hwkeyboard.cpp, ime_do), 250 ms at most. Its mutex and condition variables
+  are never destroyed: a destructor waits for the worker at exit (tests/ime-worker.py found that).
+
+**Draws with a count buffer** (Direct3D 12's ExecuteIndirect, OpenGL's indirect count). The PS4's 0x2C/0x38 are an older,
+shorter packet than Mesa's (6 dwords, no count address), which is why Mesa's hung it in v00.91. Sony's
+sceGnmDraw(Index)IndirectCountMulti have opcodes of their own, 0x9C and 0x9D, with Mesa's 9 dwords (read in shadPS4's
+gnmdriver.cpp and pm4_opcodes.h). Used now; RADV_PS4_DRAW_COUNT=0 doesn't offer them. Not tested on a console.
+
+**Performance.** PA_SC_RASTER_CONFIG was Bonaire's 0x16000012: PKR_MAP 0 reaches 4 of the PS4's 8 render backends. Now
+0x2a00161a, as fail0verflow's PS4 Linux patches and the forks after them have it (tests/gpu-hang.py decodes both).
+RADV_PS4_RASTER=0: the old one. The gain isn't measured. ps4-kit's other ports likely have the same value: not checked.
+
+**Games that don't run**
+- NFS Most Wanted 2012 (#43): found. A 32-bit program's CONTEXT with reserved MXCSR bits was copied into the syscall frame
+  and the dispatcher's xrstor faulted (rip 0x6003004A in v01.31), then in a loop on the kernel stack. Masked in both
+  context setters, and such a loop ends the process. Whether the game then runs is unknown.
+- Windows components stuck at "installing" (#59): cause not found. The page waited for an exit that never came. It now
+  takes result.txt or the process's absence as the end, shows the time, and Cross twice stops it.
+- Terraria (#52): not determined. Faults inside a Unix call are an ERR in every wine.log now: ask for one from v01.52.
+- Unity's second Direct3D 11 device (#50, maybe #47) and small full-screen frames (#49): fixed in v01.46 and v01.51, no
+  retest from the reporters yet.
+- #35, #37, #48, #51, #56, #57, #58: the attached logs don't say.
+- Latent: ps4-kit/gpu/ps4_vk_wsi.cpp's g_instance is the newest VkInstance and isn't cleared when that one is destroyed.

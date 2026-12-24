@@ -1,0 +1,235 @@
+diff --git a/src/amd/common/ac_gpu_info.c b/src/amd/common/ac_gpu_info.c
+index 965a623..c3ece22 100644
+--- a/src/amd/common/ac_gpu_info.c
++++ b/src/amd/common/ac_gpu_info.c
+@@ -2179,6 +2179,20 @@ void ac_get_raster_config(const struct radeon_info *info, uint32_t *raster_confi
+       break;
+    }
+ 
++#ifdef __PS4__
++   /* WinePS4 v01.52: the PS4 (Liverpool) is described as a Bonaire, but has 4 render backends per
++    * shader engine, not 2. Bonaire's map (PKR_MAP 0) sends every tile of an engine to its first
++    * packer: half the render backends never drew. This is the value the PS4 Linux drivers use
++    * (fail0verflow's, and the Mesa forks after it). RADV_PS4_RASTER=0: Bonaire's, as before. */
++   {
++      const char *mode = getenv("RADV_PS4_RASTER");
++      if (info->family == CHIP_BONAIRE && !(mode && !strcmp(mode, "0"))) {
++         raster_config = 0x2a00161a;
++         raster_config_1 = 0x00000000;
++      }
++   }
++#endif
++
+    /* drm/radeon on Kaveri is buggy, so disable 1 RB to work around it.
+     * This decreases performance by up to 50% when the RB is the bottleneck.
+     */
+diff --git a/src/amd/common/ac_ps4_drm.c b/src/amd/common/ac_ps4_drm.c
+index 8a70982..e3c300b 100644
+--- a/src/amd/common/ac_ps4_drm.c
++++ b/src/amd/common/ac_ps4_drm.c
+@@ -174,6 +174,7 @@ struct ac_drm_device {
+    uint32_t *ts_ibs;
+    uint64_t ts_accounted, ts_prev_end, ts_busy, ts_span_first, ts_span_last;
+    uint64_t last_seq; /* last submitted */
++   uint64_t handed_seq; /* last one the kernel took (ps4_run_job), for the hang watch */
+ 
+    /* The last submissions' command buffers, for the GPU hang report. */
+    struct {
+@@ -182,7 +183,7 @@ struct ac_drm_device {
+       uint64_t va[8];
+       uint32_t bytes[8];
+    } recent[16];
+-   bool hang_reported;
++   bool hang_reported, hang_report_done;
+ 
+    /* Unmaps, frees and address-range frees wait here until the GPU has finished every submission
+     * made before them: the amdgpu kernel driver keeps a buffer alive while submissions use it,
+@@ -466,8 +467,10 @@ ps4_report_hang(ac_drm_device *dev, uint64_t waited_seq)
+            (unsigned long long)waited_seq, (unsigned long long)completed,
+            (unsigned long long)dev->last_seq);
+    FILE *f = fopen("/data/Crema/gpu/gpu-hang.txt", "w");
+-   if (!f)
++   if (!f) {
++      __atomic_store_n(&dev->hang_report_done, true, __ATOMIC_RELEASE);
+       return;
++   }
+    fprintf(f, "waiting for %llu, GPU completed %llu, submitted %llu\n\n",
+            (unsigned long long)waited_seq, (unsigned long long)completed,
+            (unsigned long long)dev->last_seq);
+@@ -508,6 +511,88 @@ ps4_report_hang(ac_drm_device *dev, uint64_t waited_seq)
+    }
+    fclose(f);
+    ps4_log("radv/ps4: hang report written\n");
++   __atomic_store_n(&dev->hang_report_done, true, __ATOMIC_RELEASE);
++}
++
++/* (WinePS4 v01.52) The hang watch. The PS4's own interface draws with the same GPU: once a program's
++ * work hangs it, the interface's pipe times out after 1 to 2 s and the PS4 ends its interface, and
++ * nothing gets the GPU back while the hung program lives (v00.88 and v01.51: the console stood until
++ * it was restarted; when the PS4 ended the app itself, v00.91, the next GPU open logged "reinitilize
++ * primary rings and micro codes" and the console went on). A game waiting for a fence, or one that
++ * gave up on its device, doesn't end by itself. So a thread looks 10 times a second whether the GPU
++ * got further; when the submission it is at hasn't finished for RADV_PS4_HANG_END seconds (2, as
++ * Windows' own limit; 0: no watch), the report is written and the embedder told (ac_ps4_gpu_hung),
++ * which ends the program. It counts its own turns, not the clock: a console in rest mode, or a
++ * thread that got no core, isn't a hang. Only a submission the kernel has taken counts. */
++void ac_ps4_gpu_hung(uint64_t completed, uint64_t submitted) __attribute__((weak));
++
++struct ps4_hang_state {
++   uint64_t head;  /* the submission the GPU is at */
++   unsigned turns; /* how many turns in a row it was at it */
++};
++
++/* One turn: true once the GPU has been at the same submission for `limit` turns. */
++static bool
++ps4_hang_turn(struct ps4_hang_state *s, uint64_t completed, uint64_t handed, unsigned limit)
++{
++   if (completed >= handed || completed + 1 != s->head) {
++      s->head = completed + 1;
++      s->turns = 0;
++      return false;
++   }
++   return ++s->turns >= limit;
++}
++
++static void *
++ps4_hang_report_thread(void *arg)
++{
++   ac_drm_device *dev = arg;
++   ps4_report_hang(dev, ps4_completed(dev) + 1);
++   return NULL;
++}
++
++static void *
++ps4_hang_thread(void *arg)
++{
++   ac_drm_device *dev = arg; /* (never freed: ac_drm_device_deinitialize) */
++   const char *v = getenv("RADV_PS4_HANG_END");
++   const unsigned limit = (v && *v ? CLAMP(atoi(v), 1, 60) : 2) * 10;
++   struct ps4_hang_state state = {0};
++   void ps4_boost_thread(void);
++   ps4_boost_thread();
++   for (;;) {
++      sceKernelUsleep(100000);
++      if (ps4_hang_turn(&state, ps4_completed(dev), __atomic_load_n(&dev->handed_seq, __ATOMIC_ACQUIRE), limit))
++         break;
++   }
++   /* the report on a thread of its own: it takes the device's lock, which a thread that waits for the
++    * GPU may hold for good. A waiting thread may be writing it already. */
++   pthread_attr_t attr;
++   pthread_attr_init(&attr);
++   pthread_attr_setstacksize(&attr, (size_t)1 << 20);
++   pthread_t thread;
++   if (pthread_create(&thread, &attr, ps4_hang_report_thread, dev) == 0)
++      for (int i = 0; i < 60 && !__atomic_load_n(&dev->hang_report_done, __ATOMIC_ACQUIRE); i++)
++         sceKernelUsleep(10000);
++   pthread_attr_destroy(&attr);
++   ac_ps4_gpu_hung(ps4_completed(dev), __atomic_load_n(&dev->last_seq, __ATOMIC_ACQUIRE));
++   return NULL;
++}
++
++static void
++ps4_start_hang_watch(ac_drm_device *dev)
++{
++   const char *v = getenv("RADV_PS4_HANG_END");
++   if (!ac_ps4_gpu_hung || (v && !strcmp(v, "0")))
++      return;
++   pthread_attr_t attr;
++   pthread_attr_init(&attr);
++   pthread_attr_setstacksize(&attr, (size_t)128 << 10);
++   pthread_t thread;
++   const int r = pthread_create(&thread, &attr, ps4_hang_thread, dev);
++   pthread_attr_destroy(&attr);
++   if (r)
++      ps4_log("radv/ps4: the hang watch did not start (%d)\n", r);
+ }
+ 
+ /* Crema: how the CPU waits for the GPU, every 5 s in the boot trace (waits per second, their
+@@ -1380,6 +1465,7 @@ ps4_device_create(int fd, bool is_virtio, uint32_t *major_version, uint32_t *min
+       ps4_install_fault_capture(dev, dev->gnm_module);
+    ps4_fault_dev = dev; /* the last device created is the one in use */
+    ps4_start_flight_recorder(dev);
++   ps4_start_hang_watch(dev);
+    /* (the tessellation factor ring: mapped at the first tessellated draw, ac_ps4_tess_factor_ring) */
+    ps4_log("radv/ps4: device initialized\n");
+    return 0;
+@@ -2589,6 +2675,8 @@ ps4_scan_dispatches(ac_drm_device *dev, uint32_t *ib, unsigned num_dw, uint64_t
+          case 0x25: /* DRAW_INDEX_INDIRECT */
+          case 0x2c: /* DRAW_INDIRECT_MULTI */
+          case 0x38: /* DRAW_INDEX_INDIRECT_MULTI */
++         case 0x9c: /* the PS4's DRAW_INDIRECT_COUNT_MULTI */
++         case 0x9d: /* the PS4's DRAW_INDEX_INDIRECT_COUNT_MULTI */
+             for (unsigned s = 0; s < 6; s++) {
+                unsigned where = 0;
+                uint64_t addr = 0;
+@@ -2989,6 +3077,8 @@ ps4_run_job(struct ps4_job *job, bool every)
+                                job->buffer, job->mode, job->arg);
+    else
+       r = dev->submit(job->num_ibs, job->dcb, job->dcb_sizes, ccb, ccb_sizes);
++   if (!r)
++      __atomic_store_n(&dev->handed_seq, job->seq, __ATOMIC_RELEASE);
+    /* sceGnmSubmitDone tells the system the frame's work is in (it wants one at least every
+     * frame): after every flip, else at most every 4 ms */
+    const int64_t now = os_time_get_nano();
+diff --git a/src/amd/vulkan/radv_cmd_buffer.c b/src/amd/vulkan/radv_cmd_buffer.c
+index b1c2075..9368b1d 100644
+--- a/src/amd/vulkan/radv_cmd_buffer.c
++++ b/src/amd/vulkan/radv_cmd_buffer.c
+@@ -10707,7 +10707,15 @@ radv_cs_emit_indirect_draw_packet(struct radv_cmd_buffer *cmd_buffer, bool index
+       radeon_emit(start_instance_reg);
+       radeon_emit(di_src_sel);
+    } else {
+-      radeon_emit(PKT3(indexed ? PKT3_DRAW_INDEX_INDIRECT_MULTI : PKT3_DRAW_INDIRECT_MULTI, 8, predicating));
++      unsigned multi_op = indexed ? PKT3_DRAW_INDEX_INDIRECT_MULTI : PKT3_DRAW_INDIRECT_MULTI;
++#ifdef __PS4__
++      /* (WinePS4 v01.52) Only a draw with a count buffer comes here on the PS4. Its CP's 0x2C and 0x38 are an
++       * older, shorter packet (6 dwords, no count address: this one's 9 hang it); the one with a count address
++       * has opcodes of its own, 0x9C and 0x9D, and this body (Sony's sceGnmDrawIndirectCountMulti and
++       * sceGnmDrawIndexIndirectCountMulti, as shadPS4's gnmdriver.cpp writes them). */
++      multi_op = indexed ? 0x9D : 0x9C;
++#endif
++      radeon_emit(PKT3(multi_op, 8, predicating));
+       radeon_emit(0);
+       radeon_emit(vertex_offset_reg);
+       radeon_emit(start_instance_reg);
+diff --git a/src/amd/vulkan/radv_physical_device.c b/src/amd/vulkan/radv_physical_device.c
+index 9401aab..16a0827 100644
+--- a/src/amd/vulkan/radv_physical_device.c
++++ b/src/amd/vulkan/radv_physical_device.c
+@@ -631,6 +631,18 @@ radv_get_binning_settings(const struct radv_physical_device *pdev, struct radv_b
+    settings->fpovs_per_batch = 63;
+ }
+ 
++/* (WinePS4 v01.52) Draws whose number is in a buffer; RADV_PS4_DRAW_COUNT=0: not offered (programs do without) */
++static bool
++radv_ps4_draw_count(void)
++{
++#ifdef __PS4__
++   const char *v = getenv("RADV_PS4_DRAW_COUNT");
++   return !(v && !strcmp(v, "0"));
++#else
++   return true;
++#endif
++}
++
+ static void
+ radv_physical_device_get_supported_extensions(const struct radv_physical_device *pdev,
+                                               struct vk_device_extension_table *out_ext)
+@@ -653,7 +665,7 @@ radv_physical_device_get_supported_extensions(const struct radv_physical_device
+       .KHR_depth_stencil_resolve = true,
+       .KHR_descriptor_update_template = true,
+       .KHR_device_group = true,
+-      .KHR_draw_indirect_count = true,
++      .KHR_draw_indirect_count = radv_ps4_draw_count(),
+       .KHR_driver_properties = true,
+       .KHR_dynamic_rendering = true,
+       .KHR_dynamic_rendering_local_read = true,
+@@ -985,7 +997,7 @@ radv_physical_device_get_features(const struct radv_physical_device *pdev, struc
+ 
+       /* Vulkan 1.2 */
+       .samplerMirrorClampToEdge = true,
+-      .drawIndirectCount = true,
++      .drawIndirectCount = radv_ps4_draw_count(),
+       .storageBuffer8BitAccess = true,
+       .uniformAndStorageBuffer8BitAccess = true,
+       .storagePushConstant8 = true,

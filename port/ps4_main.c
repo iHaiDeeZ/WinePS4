@@ -48,6 +48,9 @@
 #include "include/ps4_line.h"
 #include "include/ps4_prio.h"
 
+int32_t sceKernelIsNeoMode( void );   /* libkernel: a PS4 Pro that runs the app in its own mode */
+int32_t sceKernelHasNeoMode( void );  /* a PS4 Pro */
+
 #define DESKTOP_LOCK_FILE "/data/WinePS4/.desktop-lock"  /* locked by the desktop while it runs */
 #define DESKTOP_PID_FILE  "/data/WinePS4/.desktop-pid"   /* the desktop's pid, written as it starts */
 
@@ -2534,6 +2537,9 @@ int main( int argc, char **argv )
     ps4_kstate_log = kstate_log;
     ps4_dirs_reset();  /* (the processes' shared folder paths: none from the last session) */
     logf_( "wineps4: WinePS4 v" WINEPS4_VERSION " (Wine 11.0)\n" );
+    logf_( "wineps4: console: %s, CPU %u MHz\n", sceKernelHasNeoMode() != 1 ? "PS4" :
+           sceKernelIsNeoMode() == 1 ? "PS4 Pro in its own (NEO) mode, which the GPU driver doesn't describe" : "PS4 Pro as a base PS4",
+           ps4_kit_cpu_mhz() );
     probe_fsgsbase();
     logf_( "wineps4: threads' priorities (256 highest, 767 lowest; the desktop started at %d): the freeze report %d, "
            "audio %d, wineserver %d, the desktop %d, programs %d, launchers' web helpers %d\n", started_priority,

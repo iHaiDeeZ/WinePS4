@@ -8,14 +8,21 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
+#include <condition_variable>
 #include <cstddef>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <functional>
+#include <mutex>
+#include <thread>
+#include <vector>
 
 #include <orbis/UserService.h>
 
 extern "C" {
+void ps4_kit_set_thread_priority(int priority);
 void ps4_boot_trace(const char *line);
 int32_t sceSysmoduleLoadModule(uint16_t id);
 }
@@ -356,6 +363,74 @@ void ime_event(void *, const ImeEvent *e) {
     }
 }
 
+// (v01.52) libSceIme's calls are made on a thread of their own. They ask the PS4's interface, and when that
+// was ended by the system (a game had hung the GPU: v01.51), sceImeUpdate never came back: the desktop's loop
+// stood in it, and with it all of WinePS4. ime_do hands the thread one call and waits for it; a call not back
+// in time leaves the keyboard out (as if none were connected) until it comes back, and the loop goes on. The
+// ime_* variables are the thread's while a call is out, else the loop's.
+// (Never destroyed: the thread still waits on them when WinePS4 ends, and a destructor would wait for it.)
+std::mutex &ime_mutex = *new std::mutex;
+std::condition_variable &ime_wake = *new std::condition_variable, &ime_back = *new std::condition_variable;
+std::function<int()> &ime_call = *new std::function<int()>;  // the call that is out (guarded by ime_mutex, as the next two)
+bool ime_out = false;
+int ime_result = 0;
+bool ime_late = false;           // the loop's: the last call didn't come back in time
+bool ime_restart = false;        // the next opening closes the old session first (it may be a dead one)
+
+void ime_worker() {
+    ps4_kit_set_thread_priority(600);  // (above the desktop's loop, which waits for it, and every game)
+    std::unique_lock lock(ime_mutex);
+    for (;;) {
+        ime_wake.wait(lock, [] { return ime_out && ime_call; });
+        const std::function<int()> call = std::move(ime_call);
+        ime_call = nullptr;
+        lock.unlock();
+        const int result = call();
+        lock.lock();
+        ime_result = result;
+        ime_out = false;
+        ime_back.notify_all();
+    }
+}
+
+// The call that was late has come back, or none is out: the ime_* variables are the loop's
+bool ime_ready() {
+    std::lock_guard lock(ime_mutex);
+    if (ime_out)
+        return false;
+    if (ime_late) {
+        ime_late = false;
+        ime_forget();
+        ime_open = false;
+        ime_restart = true;
+        ime_reopen = 2.f;
+        trace("libSceIme answers again (its keyboard is opened again in 2 s)", ime_result);
+    }
+    return true;
+}
+
+// Makes the call and waits for it, timeout_ms at most: false if it didn't come back (or one is out still)
+bool ime_do(std::function<int()> call, int timeout_ms, int &result) {
+    static bool started = false;
+    if (!started) {
+        started = true;
+        std::thread(ime_worker).detach();
+    }
+    if (!ime_ready())
+        return false;
+    std::unique_lock lock(ime_mutex);
+    ime_call = std::move(call);
+    ime_out = true;
+    ime_wake.notify_one();
+    if (!ime_back.wait_for(lock, std::chrono::milliseconds(timeout_ms), [] { return !ime_out; })) {
+        ime_late = true;
+        trace("libSceIme doesn't answer: no USB keyboard until it does", timeout_ms);
+        return false;
+    }
+    result = ime_result;
+    return true;
+}
+
 // Opens libSceIme's keyboard: every user's, else the first user's
 bool open_ime() {
     static bool tried = false;
@@ -377,15 +452,23 @@ bool open_ime() {
     param.option = 0;  // (no repeat of its own: Windows' is made here)
     param.handler = ime_event;
     static int last_answer = -1;
-    ime_user = USER_EVERYONE;
-    int result = sceImeKeyboardOpen(ime_user, &param);
-    if (result < 0 && user >= 0)
-        result = sceImeKeyboardOpen(ime_user = user, &param);
+    int result = -1;
+    if (!ime_do([param]() mutable {
+            if (ime_restart)
+                sceImeKeyboardClose(ime_user);
+            ime_restart = false;
+            ime_user = USER_EVERYONE;
+            int opened = sceImeKeyboardOpen(ime_user, &param);
+            if (opened < 0 && user >= 0)
+                opened = sceImeKeyboardOpen(ime_user = user, &param);
+            ime_open = opened >= 0;
+            return opened;
+        }, 2000, result))
+        return false;
     if (result != last_answer) {
         last_answer = result;
         trace(result >= 0 ? "libSceIme keyboard opened" : "sceImeKeyboardOpen failed", result);
     }
-    ime_open = result >= 0;
     ime_wanted |= ime_open;
     return ime_open;
 }
@@ -410,13 +493,23 @@ void ime_log(float dt) {
 
 // libSceIme's keyboard as a read of libSceKeyboard's (false: it isn't open)
 bool ime_read(KeyboardData &data, float dt) {
+    if (!ime_ready()) {
+        data = KeyboardData{};  // (not connected: the keys held are let go)
+        return true;
+    }
     if (!ime_open && ime_wanted && !ime_paused && (ime_reopen -= dt) <= 0) {
         ime_reopen = 2.f;
         open_ime();
     }
     if (!ime_open)
         return false;
-    const int updated = sceImeUpdate(ime_event);
+    int updated = 0;
+    if (!ime_do([] { return sceImeUpdate(ime_event); }, 250, updated)) {
+        data = KeyboardData{};
+        return true;
+    }
+    if (!ime_open)
+        return false;  // (it ended in that update: IME_ABORTED)
     static int last_error = 0;
     if (updated < 0 && updated != last_error) {
         last_error = updated;
@@ -635,8 +728,10 @@ void hwkeyboard_open() {
 }
 
 void hwkeyboard_dialog_closed() {
-    ime_forget();
-    ime_drop = true;
+    if (ime_ready()) {
+        ime_forget();
+        ime_drop = true;
+    }
     if (ime_paused) {
         ime_paused = false;
         ime_reopen = 0;  // (opened again at the next poll)
@@ -644,9 +739,9 @@ void hwkeyboard_dialog_closed() {
 }
 
 bool hwkeyboard_pause() {
-    if (!ime_open)
+    int closed = 0;
+    if (!ime_ready() || !ime_open || !ime_do([] { return sceImeKeyboardClose(ime_user); }, 1000, closed))
         return false;
-    const int closed = sceImeKeyboardClose(ime_user);
     trace("libSceIme keyboard closed for the system's keyboard dialog", closed);
     ime_open = false;
     ime_paused = true;

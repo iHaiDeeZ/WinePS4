@@ -334,6 +334,9 @@ static int gpu_used;  /* end_gpu found a GPU device in this process */
  * handover wait, 0: off) have passed since. Raw system calls at the end, as end_by_the_system. */
 #define GPU_ENDED "/data/WinePS4/gpu-ended"
 
+/* the exit code of a program that hung the GPU (DXGI_ERROR_DEVICE_HUNG; shell/desktop.cpp has it too) */
+#define PS4_EXIT_GPU_HUNG 0x887a0006
+
 static void record_gpu_end( void )
 {
     struct timespec now;
@@ -414,7 +417,7 @@ static void end_gpu( void )
  * the launcher had ended by itself first (the desktop kills a local process only once its socket closes). So
  * a local process that used the GPU asks the desktop to have the system end it ("NDME", with its exit code:
  * port/ps4_spawn_desk.c) and waits for that, 5 s at most, then ends itself. Raw system calls only. */
-static void end_by_the_system( int status )
+static void end_by_the_system( int status, int tenths )
 {
     const struct { uint32_t magic; int32_t code; } msg = { 0x454d444e /* "NDME" */, status };
     const struct timespec tenth = { 0, 100000000 };
@@ -422,8 +425,36 @@ static void end_by_the_system( int status )
 
     if (!gpu_used || ps4_control_fd < 0 || ps4_outside_process) return;
     if (raw_syscall3( 4 /* SYS_write */, ps4_control_fd, (long)&msg, sizeof(msg) ) != (long)sizeof(msg)) return;
-    for (i = 0; i < 50; i++) raw_syscall3( 240 /* SYS_nanosleep */, (long)&tenth, 0, 0 );
+    for (i = 0; i < tenths; i++) raw_syscall3( 240 /* SYS_nanosleep */, (long)&tenth, 0, 0 );
 }
+
+/* (v01.52) The GPU has been at the same submission of this program for 2 s (Mesa's PS4 winsys, its hang watch;
+ * Settings > Diagnostics > End a program that hangs the GPU, RADV_PS4_HANG_END=0: off). It never finishes, and
+ * while the program lives nothing gets the GPU back: the PS4's own interface draws with the same GPU, times
+ * out and is ended by the system, and the console stands until it is restarted (v00.88, v01.51). So the
+ * program ends here and now, without waiting for its GPU work (end_gpu does), by the system's hand if that
+ * comes within a second. The exit code is Direct3D's DXGI_ERROR_DEVICE_HUNG: the desktop says what happened
+ * (shell/desktop.cpp, ps4_shell_program_exited). Raw system calls only: other threads may hold any lock. */
+#ifndef WINEPS4_LITE
+void ac_ps4_gpu_hung( uint64_t completed, uint64_t submitted )
+{
+    const int status = (int)PS4_EXIT_GPU_HUNG;
+    char line[256];
+    int len;
+
+    __atomic_store_n( &program_ended, 1, __ATOMIC_SEQ_CST );
+    len = snprintf( line, sizeof(line), "wineps4: process %d: the GPU stopped at its submission %llu of %llu: the program "
+                    "ends, so the PS4 can take the GPU back (Settings > Diagnostics > End a program that hangs the GPU)\n",
+                    (int)getpid(), (unsigned long long)completed + 1, (unsigned long long)submitted );
+    if (len > 0) raw_syscall3( 4 /* SYS_write */, 2, (long)line, len < (int)sizeof(line) ? len : (int)sizeof(line) - 1 );
+    gpu_used = 1;
+    record_gpu_end();
+    give_back_memory();
+    tell_exit( status );
+    end_by_the_system( status, 10 );
+    for (;;) raw_syscall3( 1 /* SYS_exit */, status, 0, 0 );
+}
+#endif
 
 /* ends this process now, with no flush and no lock (a program process only) */
 void ps4_process_exit_now( int status )
@@ -443,7 +474,7 @@ void ps4_wine_exit( int status )
         end_gpu();
         give_back_memory();
         tell_exit( status );
-        end_by_the_system( status );
+        end_by_the_system( status, 50 );
         for (;;) raw_syscall3( 1 /* SYS_exit */, status, 0, 0 );
     }
     fprintf( stderr, "wineps4: wineserver ended (%d), exit from %p\n", status, __builtin_return_address( 0 ));
