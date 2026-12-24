@@ -3,6 +3,8 @@
 // it; the program's process reads it as it starts (port/ps4_main.c program_profile):
 //   [env]   KEY=VALUE environment variables over the desktop's ones (KEY= alone: taken away)
 //   [dxvk]  dxvk.conf lines, given to DXVK as DXVK_CONFIG
+//   [args]  (v01.53) launch options, one per line (-d3d11), after the program's own: the desktop adds them as it
+//           starts the program (Library, Files, run.txt; Steam has launch options of its own)
 //   [dlls]  (v01.33) name=mode DLL overrides, Wine's letters (n,b native then builtin; n; b; b,n; d off),
 //           put in WINEDLLOVERRIDES over the desktop's entries for the same DLLs
 // A line starting with '#' or ';' is a comment (kept where it was). An empty profile is no file.
@@ -20,6 +22,7 @@ struct GameProfile {
     std::string name;                                       // the program's file name, lower case (gtaiv.exe)
     std::vector<std::pair<std::string, std::string>> env;   // [env], in the file's order
     std::vector<std::string> dxvk;                          // [dxvk] lines (key = value)
+    std::vector<std::string> args;                          // [args]: launch options, in order
     std::vector<std::pair<std::string, std::string>> dlls;  // [dlls]: DLL name (lower case, no .dll), Wine's mode
     std::vector<std::string> comments;                      // other lines kept as they were (at the top)
 
@@ -34,7 +37,7 @@ struct GameProfile {
     std::string dll_mode(const std::string &name) const;
     bool has_dll(const std::string &name) const;
     void set_dll(const std::string &name, const std::string &mode);
-    bool empty() const { return env.empty() && dxvk.empty() && dlls.empty(); }
+    bool empty() const { return env.empty() && dxvk.empty() && args.empty() && dlls.empty(); }
 };
 
 // A DLL's name as overrides go by: lower case, without ".dll" (an .exe keeps its extension)

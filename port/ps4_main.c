@@ -2233,6 +2233,7 @@ static void add_dll_overrides( const char *dlls, const char *program )
  *           WINEPS4_DXVK and Settings > Diagnostics' per-program switches here
  *   [dxvk]  dxvk.conf lines (d3d9.maxFrameRate = 30), given to DXVK as DXVK_CONFIG ("; " between them)
  *   [dlls]  (v01.33) DLL overrides, name=mode (dinput8=n,b), put in WINEDLLOVERRIDES last (add_dll_overrides)
+ *   [args]  (v01.53) launch options: the desktop's to read (shell/desktop.cpp launch), nothing here
  * Lines starting with '#' or ';' are comments. Settings > Apps > Per-game settings off (WINEPS4_PROFILES=0):
  * none is read. */
 /* the game's [dlls], kept for after gpu_environment (whose Direct3D entries they go over) */

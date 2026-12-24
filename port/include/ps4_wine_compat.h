@@ -104,7 +104,13 @@ int sigaltstack( const stack_t *ss, stack_t *old );
 
 /* --- Signal context ------------------------------------------------------------------------------
  * FreeBSD amd64's mcontext, at offset 0x40 of the PS4's ucontext (ps4-kit's crash handler reads
- * the same offsets; checked on the console by WinePS4's probe). */
+ * the same offsets; checked on the console by WinePS4's probe).
+ *
+ * (v01.53) The FP state is at 0x100, not right behind mc_ownedfp: the PS4's kernel has four more longs there
+ * (the last branch's from and to, and two more; get_mcontext copies 0x340 bytes, FXSAVE, the XSAVE header and
+ * the YMM upper halves, to +0x100, and the whole is 0x480 long). Up to v01.52 Wine read and wrote it 32 bytes
+ * early: every hardware exception came with MXCSR 0 and XMM registers shifted by two, and a program that
+ * handled one went on with those. */
 typedef struct ps4_mcontext
 {
     long mc_onstack;
@@ -117,10 +123,10 @@ typedef struct ps4_mcontext
     unsigned short mc_es, mc_ds;
     long mc_err, mc_rip, mc_cs, mc_rflags, mc_rsp, mc_ss;
     long mc_len, mc_fpformat, mc_ownedfp;
-    long mc_fpstate[64] __attribute__((aligned(16)));
+    long mc_lbrfrom, mc_lbrto, mc_aux1, mc_aux2;
+    long mc_fpstate[104] __attribute__((aligned(16)));  /* FXSAVE (512), XSAVE header (64), YMM upper halves (256) */
     long mc_fsbase, mc_gsbase;
-    long mc_xfpustate, mc_xfpustate_len;
-    long mc_spare[4];
+    long mc_spare[6];
 } ps4_mcontext_t;
 
 typedef struct ps4_ucontext
@@ -131,7 +137,9 @@ typedef struct ps4_ucontext
 } ps4_ucontext_t;
 _Static_assert( offsetof(ps4_ucontext_t, uc_mcontext) == 0x40, "PS4 mcontext offset" );
 _Static_assert( offsetof(ps4_mcontext_t, mc_rip) == 20 * 8, "PS4 mcontext rip" );
-_Static_assert( offsetof(ps4_mcontext_t, mc_fpstate) == 28 * 8, "PS4 mcontext fpstate" );
+_Static_assert( offsetof(ps4_mcontext_t, mc_fpstate) == 0x100, "PS4 mcontext fpstate" );
+_Static_assert( offsetof(ps4_mcontext_t, mc_gsbase) == 0x448, "PS4 mcontext gsbase" );
+_Static_assert( sizeof(ps4_mcontext_t) == 0x480, "PS4 mcontext size" );
 
 #define ucontext_t ps4_ucontext_t
 #define mcontext_t ps4_mcontext_t

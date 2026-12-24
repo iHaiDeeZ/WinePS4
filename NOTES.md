@@ -22,7 +22,8 @@ Problems:
   Wine must use the union of the section protections per 16 KiB page (host page size handling).
 - **No exec from file mappings** (PROT_EXEC file map succeeds but faults with err 0x15): copy PE images
   into anonymous memory (Wine already can).
-- **GS inside a signal handler is not the TEB** (reads 0 at gs:[0x30]; mcontext slot 93 is 0); it is
+- **GS inside a signal handler is not the TEB** (reads 0 at gs:[0x30]; the mcontext has the thread's, at +0x448: slot
+  137, not the slot 93 that was read here, v01.53); it is
   back after the handler returns. Wine's handlers must get the TEB another way (pthread TLS) and
   re-set GS if they need it.
 - No LDT (i386_get_ldt EINVAL): no 16-bit programs.
@@ -2443,7 +2444,8 @@ that RADV never does.
   with the PS4's own Boost Mode. `WINEPS4_NEO=1 app/package.sh`: with the flag, for a comparison.
 - `**** Base Mode ****` in wine.log names the Gnm module that was loaded. It doesn't say which mode the app is in; the new
   "wineps4: console:" line does.
-- Not explained by it: #54 (base PS4, UE5, hangs at ~5,800 submissions). Draws with a count buffer, below, may be it.
+- Not explained by it: #54 (base PS4, UE5, hangs at ~5,800 submissions). (Draws with a count buffer, below, can't be it:
+  Direct3D 11 has none and DXVK records none for it, v01.53.)
 
 **Why a hang took the console with it.** The PS4's interface draws with the same GPU. klog: "GPU failed to become idle
 within 500 ms", "Hp3d time out", "Killing Shell UI since HP3D has timed out". The hung program lived on (USM.exe never
@@ -2477,3 +2479,27 @@ RADV_PS4_RASTER=0: the old one. The gain isn't measured. ps4-kit's other ports l
   retest from the reporters yet.
 - #35, #37, #48, #51, #56, #57, #58: the attached logs don't say.
 - Latent: ps4-kit/gpu/ps4_vk_wsi.cpp's g_instance is the newest VkInstance and isn't cleared when that one is destroyed.
+
+## v01.53: memory for Unreal Engine 5, floating-point state in signals, launch options (2026-12-25, untested on a console)
+
+Found while working out what Granny Remake (UE 5.6, Direct3D 11 through DXVK) needs. On a PC, with host Wine, DXVK and a
+software Vulkan driver, it runs from its menu into the game with this setup; its need is close to what the PS4 has.
+
+- **The mcontext's floating-point state is at +0x100, not +0xE0** (port/include/ps4_wine_compat.h; the kernel's
+  get_mcontext and sendsig, the same from 5.05 to 14.04). Up to v01.52 every CONTEXT Wine made in a signal handler had
+  its FP state read 32 bytes too early (MXCSR 0, XMM registers shifted by two), and one written back went there too.
+  Exceptions and SuspendThread/GetThreadContext are affected; which games it broke isn't known.
+- **Freed memory goes back while a program runs** (port/ps4_wine_vm.c). Freed pages stayed the program's until it ended, so
+  a loading peak was lost to the GPU's buffers, which come from the same pool. Over 128 MiB of them, all but half of that
+  goes back; when the GPU driver finds no memory, it asks (ac_ps4_reclaim_memory, mesa-ps4-reclaim.patch, ps4-kit's Mesa
+  patch 0037) and gets all but 16 MiB. What a program gave back it may take again without leaving the app
+  WINEPS4_DIRECT_RESERVE_MB. Chunks go down to 4 MiB when no 64 MiB run is left. WINEPS4_VM_TRIM_MB: the 128, 0 off
+  (Diagnostics > Freed memory goes back). tests/vm-trim.c.
+- **WINEPS4_THREAD_STACK_KB** (ntdll thread.c): the stack of a thread made without a size, in place of the program's. The
+  game's 24 such threads at 2 MiB, not 11.5: about 230 MiB less. Off by default.
+- **map_view reserves first and backs what is kept**: the alignment's slack was backed and cleared, then freed.
+- **Launch options** ([args] in a game's profile, its Game settings page), and the Library finds an Unreal Engine game's
+  program in <Project>/Binaries/Win64.
+- #54's hang: geometry shaders are the next suspect (UE5 draws with them in its first frames; no other game of ours is
+  known to). r.PostProcessing.PreferCompute=1, r.TranslucentLightingVolume=0 and r.AllowPointLightCubemapShadows=0 in
+  Engine.ini leave none in this game's menu and first room, for a comparison on a console.

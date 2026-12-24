@@ -335,14 +335,14 @@ void find_programs(const std::string &dir, int depth, std::vector<std::pair<long
             const long long size = file_size(path);
             if (size > 0)
                 found.emplace_back(size, path);
-        } else if (depth > 0 && is_dir(path) && lower(name) != "_commonredist" && lower(name) != "redist" &&
+        } else if ((depth > 0 || lower(name) == "binaries" || lower(name) == "win64" || lower(name) == "win32") && is_dir(path) && lower(name) != "_commonredist" && lower(name) != "redist" &&
                    lower(name) != "directx" && lower(name) != "support") {
             subdirs.push_back(path);
         }
     }
     closedir(d);
     for (const std::string &s : subdirs)
-        find_programs(s, depth - 1, found);
+        find_programs(s, depth > 0 ? depth - 1 : 0, found);
 }
 
 std::string steam_root(NoSteamResolver resolve) { return resolve("C:\\Program Files (x86)\\Steam"); }
@@ -435,7 +435,8 @@ std::vector<SteamProgram> steam_programs(NoSteamResolver resolve, const std::str
     for (const auto &[rank, p] : ranked)
         if (!(known(p.exe) && p.args.empty()))
             list.push_back(p);
-    // then the folder's programs, the largest first (two folders deep)
+    // then the folder's programs, the largest first (two folders deep, and an Unreal Engine game's
+    // <Project>/Binaries/Win64 below them: v01.53)
     std::vector<std::pair<long long, std::string>> found;
     find_programs(folder, 2, found);
     std::sort(found.begin(), found.end(), [](const auto &a, const auto &b) { return a.first > b.first; });

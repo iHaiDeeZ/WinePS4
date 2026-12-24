@@ -201,7 +201,8 @@ to the program, Steam's own library pictures, or else the program's icon. Nothin
 **Game settings** (Triangle > Game settings) are a game's own: the Windows version it sees, its processor cores,
 DXVK or Wine's Direct3D, DXVK's frame counter, a frame cap, vertical sync, anisotropic filtering, any `dxvk.conf` line,
 **DLL overrides** (the game's own copy of a DLL or Wine's: the DLLs next to the game that Wine also has are listed,
-others can be added by name), the Diagnostics switches that act in a program, and any environment variable. They
+others can be added by name), the Diagnostics switches that act in a program, **launch options** (`-windowed`,
+`-d3d11`; for a Steam game, when it starts without Steam), and any environment variable. They
 apply the next time it starts. For every program at once, **Start > Wine config** opens Wine's own configuration.
 
 **Game settings > Windows components** reads the selected EXE's import and delay-load tables and puts matching
@@ -216,6 +217,10 @@ Windows Installer registration may still require full setup. DirectX choices inc
 
 **Game settings > Switches > Compute texture uploads** tries a different GPU path for color texture copies.
 It is off by default. For a hang during loading, enable it for that program and restart the game.
+
+**Memory.** The PS4 backs everything a program reserves for its threads' stacks. An Unreal Engine game asks for 11.5 MiB
+for each of 25 or more threads and uses little of it: the environment variable `WINEPS4_THREAD_STACK_KB` = `2048` in its
+Game settings gives those threads 2 MiB each (1024 is the least; a thread that asks for a size keeps it).
 
 ### The quick menu
 
@@ -315,6 +320,7 @@ or media player.
 | End a program that hangs the GPU | On | When the GPU stops at a program's work for 2 s, that program is closed so the PS4 can get its GPU back |
 | All of the GPU's pixel units | On | Games draw with all 8 of the PS4's render backends (half of them before v01.52) |
 | Draws counted by the GPU | On | Direct3D 12 and OpenGL games may let the GPU say how many draws to make |
+| Freed memory goes back | On | Memory a program has freed goes back to the app while it runs, where its graphics can use it |
 | Threads take turns | On | Programs' threads get Windows-like time slices (round robin), so a game's busy threads don't keep a core from the others |
 | Starvation guard | On | A thread of the app left without a core for a second runs at a higher priority for a moment |
 

@@ -141,7 +141,7 @@ GameProfile profile_load(const std::string &program) {
     if (!f)
         return p;
     char buffer[2048];
-    int section = 0;  // 1 [env], 2 [dxvk], 3 [dlls]
+    int section = 0;  // 1 [env], 2 [dxvk], 3 [dlls], 4 [args]
     while (std::fgets(buffer, sizeof buffer, f)) {
         const std::string line = trim(buffer);
         if (line.empty())
@@ -153,10 +153,13 @@ GameProfile profile_load(const std::string &program) {
         }
         if (line[0] == '[') {
             const std::string s = lower(line);
-            section = s.rfind("[env]", 0) == 0 ? 1 : s.rfind("[dxvk]", 0) == 0 ? 2 : s.rfind("[dlls]", 0) == 0 ? 3 : 0;
+            section = s.rfind("[env]", 0) == 0 ? 1 : s.rfind("[dxvk]", 0) == 0 ? 2 : s.rfind("[dlls]", 0) == 0 ? 3 :
+                      s.rfind("[args]", 0) == 0 ? 4 : 0;
             continue;
         }
-        if (section == 3) {
+        if (section == 4) {
+            p.args.push_back(line);
+        } else if (section == 3) {
             const size_t eq = line.find('=');
             if (eq != std::string::npos && eq > 0 && !dll_override_name(line.substr(0, eq)).empty())
                 p.set_dll(line.substr(0, eq), lower(trim(line.substr(eq + 1))));
@@ -195,6 +198,11 @@ bool profile_save(const GameProfile &p) {
     if (!p.dxvk.empty()) {
         std::fprintf(f, "[dxvk]\n");
         for (const std::string &line : p.dxvk)
+            std::fprintf(f, "%s\n", line.c_str());
+    }
+    if (!p.args.empty()) {
+        std::fprintf(f, "[args]\n");
+        for (const std::string &line : p.args)
             std::fprintf(f, "%s\n", line.c_str());
     }
     if (!p.dlls.empty()) {

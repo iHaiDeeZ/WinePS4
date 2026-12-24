@@ -22,7 +22,7 @@ export PATH="$PSB/host-tools/bin:$PSB/mesa-venv/bin:$PATH"
 [ -d "$SRC" ] || { echo "no $SRC (see the top of this script)" >&2; exit 1; }
 
 PATCH_DIR="$(cd "$(dirname "$0")" && pwd)/../patches"
-PATCHES=("$PATCH_DIR/mesa-ps4-trace.patch" "$PATCH_DIR/mesa-ps4-upload.patch" "$PATCH_DIR/mesa-ps4-hang.patch")
+PATCHES=("$PATCH_DIR/mesa-ps4-trace.patch" "$PATCH_DIR/mesa-ps4-upload.patch" "$PATCH_DIR/mesa-ps4-hang.patch" "$PATCH_DIR/mesa-ps4-reclaim.patch")
 for patch in "${PATCHES[@]}"; do
     if ! git -C "$SRC" apply --reverse --check "$patch" 2>/dev/null; then
         git -C "$SRC" apply "$patch"

@@ -1,0 +1,35 @@
+diff --git a/src/amd/common/ac_ps4_drm.c b/src/amd/common/ac_ps4_drm.c
+index e3c300b..502c8d9 100644
+--- a/src/amd/common/ac_ps4_drm.c
++++ b/src/amd/common/ac_ps4_drm.c
+@@ -1545,6 +1545,20 @@ ps4_bo(ac_drm_device *dev, uint32_t handle)
+  * range nothing was mapped into, which ac_drm_va_range_free then releases at once. */
+ static __thread bool ps4_bo_alloc_failed;
+ 
++/* PS4: the app's hook for when there is no direct memory for a buffer of size bytes. An app with a
++ * memory manager of its own on the same pool gives back what it holds and doesn't use, and says how
++ * many bytes that was; more than 0, and the allocation is tried again. Called on whatever thread
++ * makes the buffer, maybe with a lock of RADV's held: it must not call Vulkan. This one, for an app
++ * without a hook: none. */
++uint64_t ac_ps4_reclaim_memory(uint64_t size);
++
++__attribute__((weak)) uint64_t
++ac_ps4_reclaim_memory(uint64_t size)
++{
++   (void)size;
++   return 0;
++}
++
+ int
+ ac_drm_bo_alloc(ac_drm_device *dev, struct amdgpu_bo_alloc_request *req, ac_drm_bo *out)
+ {
+@@ -1587,6 +1601,9 @@ ac_drm_bo_alloc(ac_drm_device *dev, struct amdgpu_bo_alloc_request *req, ac_drm_
+          ps4_log("radv/ps4: %llu bytes did not fit: quarantine released (%s)\n",
+                  (unsigned long long)bo->size, r ? "still no memory" : "fits now");
+    }
++   if (r && ac_ps4_reclaim_memory(bo->size + PS4_TAIL))
++      r = sceKernelAllocateDirectMemory(0, sceKernelGetDirectMemorySize(), bo->size + PS4_TAIL,
++                                        align, type, &bo->phys);
+    if (r) {
+       ps4_log("radv/ps4: allocating %llu bytes of direct memory failed (%#x)\n",
+               (unsigned long long)bo->size, r);

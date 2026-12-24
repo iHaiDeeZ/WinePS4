@@ -9,6 +9,10 @@ int32_t sceKernelMunmap(void *addr, size_t size)
     assert(size && size <= 4 * GIB);
     return ++calls == fail_at ? -1 : 0;
 }
+int32_t sceKernelReleaseDirectMemory(off_t start, size_t len)
+{
+    abort(); /* Two freed pages: nothing goes back yet. */
+}
 int32_t sceKernelMprotect(const void *addr, size_t size, int32_t prot)
 {
     return deny_read;

@@ -180,6 +180,7 @@ struct GamePage {
     bool open = false;
     std::string key, title, appid, folder, manifest;
     std::string program;                  // the program its profile goes by (a console path)
+    bool shortcut_args = false;           // (v01.53) a shortcut with arguments: start.exe opens it, not launch()
     std::vector<SteamProgram> programs;   // a Steam game's (steam_programs)
     GameProfile profile;
     std::vector<std::string> folder_dlls; // (v01.33) DLLs next to its program that Wine has its own of
@@ -1336,6 +1337,7 @@ const Toggle TOGGLES[] = {
     {"End a program that hangs the GPU", "When the GPU stops at a program's work for 2 s, the program is closed so the PS4 gets its GPU back (it used to stand still until it was restarted); off: it is left running", "RADV_PS4_HANG_END", "", "0"},
     {"All of the GPU's pixel units", "Games draw with all 8 of the PS4's render backends; off: with half of them, as before v01.52 (a test if a game's picture is wrong); applies to programs started after", "RADV_PS4_RASTER", "", "0"},
     {"Draws counted by the GPU", "Direct3D 12 and OpenGL games may let the GPU say how many draws to make; off: it is not offered (a test if a game's graphics freeze)", "RADV_PS4_DRAW_COUNT", "", "0"},
+    {"Freed memory goes back", "Memory a program has freed goes back to the app while it runs, where its graphics can use it; off: it stays the program's until it ends, as before v01.53; applies to programs started after", "WINEPS4_VM_TRIM_MB", "", "0"},
     {"GPU hang trace","The GPU marks each draw as it reaches it: after a GPU hang, /data/Crema/gpu/gpu-hang.txt shows the draw it stopped on (costs some speed; for finding a game's hang)", "RADV_PS4_TRACE", "1", ""},
     {"GPU hang trace waits for each draw", "With the GPU hang trace on, the GPU finishes each draw before it marks it, so a hang's report names the last draw that FINISHED (slower still); off: it marks each draw as it reaches it", "RADV_PS4_TRACE_WAIT", "", "0"},
     {"Safe pixel shader inputs", "A pixel shader that reads no interpolated value gets a barycentric pair as its required input, as the PS4's own compiler and older Mesa give it, not the line stipple one Mesa 26 tested only on newer AMD GPUs (Ultimate Spider-Man froze the GPU at a pass of such shaders); applies to programs started after", "RADV_PS4_SAFE_PS_INPUT", "", "0"},
@@ -1544,7 +1546,7 @@ std::string text_clipboard;
 
 // What the keyboard's text is for (Wine: typed into the program window with the focus; Address and
 // Search: a Files window's bars; NoteText: typed into Notepad; HexGoto, HexBytes: the hex editor's)
-enum class TextFor { None, Rename, Color, Wine, Address, Search, NoteText, NoteFind, HexGoto, HexBytes, LibraryName, GameEnv, GameDxvk, GameDll };
+enum class TextFor { None, Rename, Color, Wine, Address, Search, NoteText, NoteFind, HexGoto, HexBytes, LibraryName, GameEnv, GameDxvk, GameDll, GameArg };
 struct TextRequest {
     TextFor what = TextFor::None;
     std::string path;  // the entry to rename
@@ -2321,10 +2323,30 @@ void add_one_process_switches(std::vector<std::string> &args) {
                                  "--disable-gpu-shader-disk-cache", "--enable-low-end-device-mode"});
 }
 
+// (v01.53) A program's launch options from its settings ([args], gameprofile.h), after what it was started with.
+// All of them or, when it was started with that very list, none: one alone can be another's value ("+r_shadows 0").
+// Not for Windows' own programs (start.exe, msiexec.exe): a game's file can have the same name.
+void add_profile_args(std::vector<std::string> &args) {
+    if (args.empty() || env_get("WINEPS4_PROFILES") == "0" || !ends_with(lower(args[0]), ".exe") ||
+        lower(args[0]).rfind("c:\\windows\\", 0) == 0)
+        return;
+    const std::vector<std::string> own = profile_load(args[0]).args;
+    if (std::search(args.begin() + 1, args.end(), own.begin(), own.end()) == args.end())
+        args.insert(args.end(), own.begin(), own.end());
+}
+
 // Starts a program as a process of its own (port/ps4_main.c); "" when it started, else why not. env:
-// KEY=VALUE for its process only (v01.23, the Library's Start without Steam); pid_out: its process
-std::string launch(std::vector<std::string> args, const std::vector<std::string> &env = {}, int *pid_out = nullptr) {
+// KEY=VALUE for its process only (v01.23, the Library's Start without Steam); pid_out: its process;
+// own_args: with the launch options from its settings (not for an uninstaller, which can be the game's own exe)
+std::string launch(std::vector<std::string> args, const std::vector<std::string> &env = {}, int *pid_out = nullptr,
+                   bool own_args = true) {
+    // its name: the program's, or the installer's for msiexec /i <file>, the script's for cmd /c
+    const bool helper = args.size() > 2 && (args[0].find("msiexec") != std::string::npos || args[0].find("cmd.exe") != std::string::npos ||
+                                            args[0].find("start.exe") != std::string::npos);
+    const std::string name = args.empty() ? std::string() : base_name(helper ? args[2] : args[0]);
     add_one_process_switches(args);
+    if (own_args)
+        add_profile_args(args);
     std::vector<char *> argv, envp;
     for (const std::string &a : args)
         argv.push_back(const_cast<char *>(a.c_str()));
@@ -2337,10 +2359,7 @@ std::string launch(std::vector<std::string> args, const std::vector<std::string>
         return errno == EAGAIN ? "Windows is still being set up: try again in a moment." : std::string("It could not start: ") + std::strerror(errno);
     {
         std::lock_guard lock(program_lock);
-        // its name: the program's, or the installer's for msiexec /i <file>, the script's for cmd /c
-        const bool helper = args.size() > 2 && (args[0].find("msiexec") != std::string::npos || args[0].find("cmd.exe") != std::string::npos ||
-                                                args[0].find("start.exe") != std::string::npos);
-        programs_running[pid] = base_name(helper ? args[2] : args[0]);
+        programs_running[pid] = name;
     }
     if (pid_out)
         *pid_out = pid;
@@ -3964,7 +3983,7 @@ bool library_hover(const std::string &key) {
 // program's process, and any other environment variable or dxvk.conf line. A Steam game's page also says
 // whether Cross starts it with Steam or without, and which of its programs runs without Steam.
 
-enum class RowKind { Heading, Choice, Action, EnvLine, DxvkLine, Installed };
+enum class RowKind { Heading, Choice, Action, EnvLine, DxvkLine, ArgLine, Installed };
 struct PageRow {
     RowKind kind = RowKind::Heading;
     std::string id, label, detail;
@@ -3974,7 +3993,7 @@ struct PageRow {
 
 // Settings > Diagnostics' switches that act in a program's own process (the rest are the desktop's, or
 // apply when WinePS4 starts again)
-const char *const PAGE_TOGGLES[] = {"WINEPS4_REAL_RAM", "WINEPS4_SYSCALL_PROFILE", "RADV_PS4_TRACE", "RADV_PS4_TRACE_WAIT", "RADV_PS4_SAFE_PS_INPUT", "RADV_PS4_PRIM_ID_SAFE", "RADV_PS4_COMPUTE_UPLOAD", "RADV_PS4_HANG_END", "RADV_PS4_RASTER", "RADV_PS4_DRAW_COUNT", "RADV_DEBUG", "WINEPS4_HANG_DUMP", "WINEDEBUG", "WINEPS4_VM_LOG", "WINEPS4_FILE_READ_LOG", "WINEPS4_SOCKET_LOG",
+const char *const PAGE_TOGGLES[] = {"WINEPS4_REAL_RAM", "WINEPS4_SYSCALL_PROFILE", "RADV_PS4_TRACE", "RADV_PS4_TRACE_WAIT", "RADV_PS4_SAFE_PS_INPUT", "RADV_PS4_PRIM_ID_SAFE", "RADV_PS4_COMPUTE_UPLOAD", "RADV_PS4_HANG_END", "RADV_PS4_RASTER", "RADV_PS4_DRAW_COUNT", "WINEPS4_VM_TRIM_MB", "RADV_DEBUG", "WINEPS4_HANG_DUMP", "WINEDEBUG", "WINEPS4_VM_LOG", "WINEPS4_FILE_READ_LOG", "WINEPS4_SOCKET_LOG",
                                     "WINEPS4_VULKAN_LOG", "WINEPS4_AUDIO_LOG", "WINEPS4_CODE_PROFILE", "WINEPS4_SOUND_FIR",
                                     "WINEPS4_CRASH_TRACE", "WINEPS4_THREADS_RR", "WINEPS4_GPU_WAIT", "WINEPS4_FRAMES_SHM",
                                     "WINEPS4_FRAMES_DIRECT", "WINEPS4_FRAMES_ASYNC", "WINEPS4_FAST_SYNC_32", "WINEPS4_FAST_QPC",
@@ -4388,6 +4407,13 @@ std::vector<PageRow> game_page_rows() {
         const int state = !p.has_env(key) ? 0 : (*t->on_value ? v == t->on_value : v != t->off_value) ? 1 : 2;
         choice(std::string("t:") + key, t->title, t->detail, {std::string("Default (") + (toggle_on(*t) ? "on)" : "off)"), "On", "Off"}, state);
     }
+    // (v01.53) what the program is started with (Steam's own launch options are for its games started with Steam)
+    heading("Launch options", gpage.shortcut_args ? "Not used by this shortcut, which has its own: add the program itself to the Library for them"
+                              : gpage.appid.empty() ? "Given to the program when it is started from here or Files, in this order"
+                                                  : "Given to the program when it starts without Steam (with Steam: the game's properties there)");
+    for (size_t i = 0; i < p.args.size(); i++)
+        action(RowKind::ArgLine, "arg:" + std::to_string(i), p.args[i], "A launch option of yours (Square: take it away)");
+    action(RowKind::Action, "add-arg", "Add a launch option", "As the game wants it, e.g. -windowed or -d3d11; several with spaces between");
     heading("Environment variables", "For this game's process and the programs it starts");
     for (size_t i = 0; i < p.env.size(); i++)
         if (!page_env_key(p.env[i].first))
@@ -4444,9 +4470,11 @@ void game_page_open(int i) {
     } else {
         gpage.program = it.path;
         if (ends_with(lower(it.path), ".lnk")) {  // (a shortcut: the program it starts, whose process reads it)
-            const std::string target = lnk_target(it.path);
+            std::string own;
+            const std::string target = lnk_target(it.path, &own);
             if (!target.empty())
                 gpage.program = target;
+            gpage.shortcut_args = !own.empty();
         }
     }
     gpage.profile = profile_load(gpage.program);
@@ -4684,6 +4712,27 @@ void game_page_add_dll(std::string text) {
         if (mode == m.value)
             how = m.label;
     toast = Toast{name + (name.find('.') == std::string::npos ? ".dll" : "") + " for " + gpage.title + ": " + how, now_seconds() + 3};
+}
+
+std::vector<std::string> split_command_line(const std::string &cmd);  // (below, with the installed apps)
+
+// (v01.53) "Add a launch option": one or more, as typed on a command line (quotes keep a value's spaces in it). A
+// line of the settings file that starts with '#', ';' or '[' is a comment or a section, so an option can't.
+void game_page_add_arg(std::string text) {
+    while (!text.empty() && (text.back() == ' ' || text.back() == '\t'))
+        text.pop_back();
+    while (!text.empty() && (text.front() == ' ' || text.front() == '\t'))
+        text.erase(text.begin());
+    const std::vector<std::string> words = split_command_line(text);
+    if (words.empty() || !gpage.open)
+        return;
+    for (const std::string &w : words)
+        if (w.empty() || w[0] == '#' || w[0] == ';' || w[0] == '[' || w[0] == ' ' || w.back() == ' ') {
+            show_message("Add a launch option", "One can't be empty, start with #, ; or [, or begin or end with a space.");
+            return;
+        }
+    gpage.profile.args.insert(gpage.profile.args.end(), words.begin(), words.end());
+    game_page_save();
 }
 
 void game_page_add(bool dxvk, std::string text) {
@@ -4989,6 +5038,10 @@ void game_page_activate(int i) {
         text_request = TextRequest{TextFor::GameDll, gpage.key, 0};
         if (!keyboard_open("DLL for " + gpage.profile.name + " (dinput8, or name=mode: n,b / n / b / b,n / d)", ""))
             text_request = TextRequest{};
+    } else if (row.id == "add-arg") {
+        text_request = TextRequest{TextFor::GameArg, gpage.key, 0};
+        if (!keyboard_open("Launch option for " + gpage.profile.name + " (one)", ""))
+            text_request = TextRequest{};
     } else if (row.id == "add-env" || row.id == "add-dxvk") {
         const bool dxvk = row.id == "add-dxvk";
         text_request = TextRequest{dxvk ? TextFor::GameDxvk : TextFor::GameEnv, gpage.key, 0};
@@ -5032,6 +5085,8 @@ void game_page_remove(int i) {
         gpage.profile.env.erase(gpage.profile.env.begin() + static_cast<long>(at));
     else if (row.kind == RowKind::DxvkLine && at < gpage.profile.dxvk.size())
         gpage.profile.dxvk.erase(gpage.profile.dxvk.begin() + static_cast<long>(at));
+    else if (row.kind == RowKind::ArgLine && at < gpage.profile.args.size())
+        gpage.profile.args.erase(gpage.profile.args.begin() + static_cast<long>(at));
     else
         return;
     game_page_save();
@@ -6649,6 +6704,7 @@ void finish_text(const std::string &text) {
     case TextFor::GameEnv: game_page_add(false, text); return;
     case TextFor::GameDxvk: game_page_add(true, text); return;
     case TextFor::GameDll: game_page_add_dll(text); return;
+    case TextFor::GameArg: game_page_add_arg(text); return;
     case TextFor::Address:
         if (w)
             go_to_address(*w, text);
@@ -7671,7 +7727,7 @@ void settings_click(Window &w, const std::string &part) {
         if (i < 0 || i >= static_cast<int>(apps.size()))
             return;
         std::vector<std::string> args = split_command_line(apps[i].uninstall);
-        const std::string error = args.empty() ? "It has no uninstaller." : launch(args);
+        const std::string error = args.empty() ? "It has no uninstaller." : launch(args, {}, nullptr, false);
         if (!error.empty())
             show_message("Uninstall " + apps[i].name, error);
         else
