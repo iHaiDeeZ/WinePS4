@@ -2440,7 +2440,7 @@ that RADV never does.
 - Every GPU hang in our logs since v00.93 is on the Pro in that mode (USM on DXVK and WineD3D, PROClient). The older
   ones (v00.88, v00.90, v00.91) were on the base PS4: DRAW_INDIRECT_MULTI, fixed in v00.93.
 - GTA IV: 128,036 submissions without a hang on the base PS4 (v01.12b); #42 and #45 are the same game hanging on a Pro.
-- Now 0x2: a Pro runs WinePS4 as a base PS4. Cost: 640 MiB less direct memory (5248, not 5888), and the 2.13 GHz CPU only
+- Now 0x2: a Pro runs WinePS4 as a base PS4. Cost: 640 MiB less direct memory (5248, not 5888, was expected; v01.56 in base mode still reported 5888), and the 2.13 GHz CPU only
   with the PS4's own Boost Mode. `WINEPS4_NEO=1 app/package.sh`: with the flag, for a comparison.
 - `**** Base Mode ****` in wine.log names the Gnm module that was loaded. It doesn't say which mode the app is in; the new
   "wineps4: console:" line does.
@@ -2487,7 +2487,7 @@ software Vulkan driver, it runs from its menu into the game with this setup; its
 
 - **The mcontext's floating-point state is at +0x100, not +0xE0** (port/include/ps4_wine_compat.h; the kernel's
   get_mcontext and sendsig, the same from 5.05 to 14.04). Up to v01.52 every CONTEXT Wine made in a signal handler had
-  its FP state read 32 bytes too early (MXCSR 0, XMM registers shifted by two), and one written back went there too.
+  its FP state read 32 bytes too early (MXCSR 0, or after a page fault the low half of its address; XMM registers shifted by two), and one written back went there too.
   Exceptions and SuspendThread/GetThreadContext are affected; which games it broke isn't known.
 - **Freed memory goes back while a program runs** (port/ps4_wine_vm.c). Freed pages stayed the program's until it ended, so
   a loading peak was lost to the GPU's buffers, which come from the same pool. Over 128 MiB of them, all but half of that
@@ -2597,3 +2597,321 @@ guard never had to raise a thread, so which of v01.54's and v01.55's changes end
 - The frame counter is the desktop's own (desktop.ini, frame_counter and frame_counter_corner): the frames the program in
   front presents, also those the desktop never drew (the driver's messages say how many were dropped), the time of one,
   and the GPU's time. Settings' global DXVK_HUD switch is gone; an env.txt with DXVK_HUD=fps turns the counter on instead.
+
+## v01.57: freezes, memory, engines, low resolutions, newer Wine fixes, shared speed (2026-12-25, untested on a console)
+
+Everything here was built and tested on a PC only. Each part was made by one and checked by another; the parts:
+
+### Logs of the reported issues, read again (v00.71 to v01.52)
+
+- **A program was refused memory with 347 MiB free** (#36, Dispatch without DXVK; any large game can meet it): a new
+  overflow heap needed one free run that held it and the 256 MiB reserve, and the largest run was 136 MiB. malloc returned
+  NULL in the shader compiler. The reserve is counted over all of the free memory now, and before an allocation fails a heap
+  of 16 MiB may take it down to 128 (ps4-kit: overflow_direct_last; runtime/ps4_overflow_plan.h). A refusal is asked again
+  after 2 s. tests/heap in ps4-kit: with the log's figures none before, 208 MiB in ten heaps now (up to 16 heaps a program, 8 before). The same game's freeze in
+  a cutscene isn't explained by it.
+- #43: most likely WinePS4's own signal context fault, mended in v01.52 and v01.53 (page faults: the low half of the fault's
+  address was taken for MXCSR). #50's first part (Schedule I): probably v01.46. #9: v00.72.
+- #40 and #50's second part (Unity, base PS4, not a Pro): the GPU stood still at the first map. v01.46, v01.48, v01.52 and
+  v01.54 changed what may matter; needs gpu-hang.txt of a new version with GPU hang trace on.
+- #12: the main thread turns in the game's own code; #37: the game gives RtlInitializeCriticalSectionEx the address 0x2C;
+  #51: perhaps v01.53's floating-point state. #10, #15, #33: the threads stand in the kernel's wait for a free page.
+- Can't be told from their logs: #28, #35, #47, #48, #54, #57, #58.
+
+### Freezes
+
+**Freezes: what could leave a thread or every program standing** (found by reading; each has a host test that fails on
+v01.56's source and passes now; which of them players' freezes were isn't known)
+- **The fast waits' lock could stay held by a dead process.** Who holds it was in two fields: a process killed between
+  the two writes (a game closed in the Task Manager, a crash, the memory guard) left a lock without a known holder, and
+  wineserver, the desktop's Windows side and every program waited for good. The holder's process is in the lock word itself
+  now; the next one that waits for it 0.5 s asks the kernel whether that process lives, takes the lock over and makes the
+  list of waiting threads again from its blocks (ps4_fastsync.h: ps4fs_repair). The kernel also says "no such process" of
+  one in another jail, so only a process that sees the desktop's believes it; the others leave the lock to wineserver,
+  which asks for it as the dead one's threads go. tests/fastsync.c: 1500 processes killed in the middle of their work,
+  25 to 50 of them with the lock: v01.56's list of waits came out wrong. An object the dead one was just handing over
+  (a few instructions) can still be lost.
+- **A dying thread's wait block** was given back twice (the second time under its next owner, whose wait and all behind it
+  fell out of the list) or never (its wait had just been met; at 2048 lost ones no thread could wait). Blocks have a serial.
+- A wait that has slept for a second looks whether it is still in the list and whether what it waits for is there.
+  wine.log: "had missed a wake-up, and goes on": **such a line means a fault still to be found**.
+- **Direct thread alerts** (WINEPS4_ALERT_FUTEX=0 off): what critical sections, SRW locks, condition variables and
+  WaitOnAddress sleep on was an event with a handle in the program's own table. A program that closes a handle of its own
+  twice (Windows only says no) could close it, and that thread never woke again. It is a word of memory and the kernel's
+  _umtx_op now (WAIT_UINT and WAKE, the ones the fast waits use). Each process asks the kernel once whether it takes that
+  memory's words; if not, events as before, and wine.log: "thread alerts: the kernel refuses to wait on their memory". Two
+  threads waking each other on the PC: four times the rate. tests/alert.c.
+- **Freed memory stays reserved** (WINEPS4_VM_REPLACE=0 off): memory a program gave back (MEM_DECOMMIT) or laid a shared
+  file over was unmapped, then reserved again. In between, a mapping the kernel places by itself on another thread (the
+  heap, a stack, the GPU driver's memory) could land there and was then taken away under its owner: a crash somewhere else,
+  later. It is replaced in one call now. Each process tests at its start that the PS4 does that; if not, wine.log says "a
+  reservation does not take the place of mapped memory" and all is as before. tests/vm-hole.c.
+- **Threads stopped outside the heap** (WINEPS4_HOLD_SIGNALS=0 off): a thread ended by TerminateThread or the program's exit,
+  or suspended by a garbage collector (Mono, .NET), inside the Unix side's malloc or stdio kept the lock of the whole
+  process: a program that stays after its window closed, a collector that never comes back. ps4-kit keeps such a signal
+  until the thread leaves (ps4_hold_signal, tests/signals). pthread_exit may unwind the stack through the place the signal
+  is sent from, so those destructors are noexcept(false): without it the whole program ended there. Other locks of the
+  Unix side (the GPU driver's, wineps4.drv's socket) are not covered.
+- **Files put away** (more than PARK_HIGH open): LockFile looked at the closed descriptor first. A shared lock was refused
+  (STATUS_ACCESS_DENIED: SQLite's reads, some saves), an exclusive one became a shared one. server/fd.c, set_unix_lock.
+  (Checked with the function by itself; no test in the repository.)
+
+**The controller "stops working" in GTA IV after 10-20 minutes and only moves the pointer** (#30, #32): L1+L2+R1+R2 for half
+a second takes the controller from a game, and is remembered; in a car they are shooting, brake, handbrake and gas. Taking
+it back needs a whole second with both sticks let go now (padowner.h: PadChord); giving it is half a second as before. A
+game that lost it that way before the update: hold the four, or the quick menu, once. (Likely, not proven: no log.)
+
+Read and found in order: the server's event loop and message queues, thread start and exit, the timeouts, the audio mixer,
+the 32-bit fast path. Issues #12, #33, #36, #40, #50 (its second part) and #51 are from v00.71 to v01.31 and their logs
+don't show which fault they had: they need a run of this version.
+
+- **Merged by hand**: the fast waits' table is asked for with class 0x5035 and the timer below with 0x5036. ntdll's Unix
+  side had the old numbers written out: 32-bit programs would have lost their fast waits without a word, or read the timer
+  as their table. It uses the header's names now, so two equal ones don't compile.
+
+### Engines, low resolutions, installers
+
+**Game engines** (untested on a console)
+- **Unreal Engine 4 and 5 and Unity games are recognized** (port/ps4_engine.c) from the program and its folder: a few reads
+  of at most 64 KB, nothing kept, asked again by whoever needs it. Unreal: <Project>/Binaries/Win64 with
+  <Project>/Content and Engine beside it, the version from the program, its crash reporter, the prerequisites' installer or
+  the archives' .utoc. The engine's launcher names the game's program in its resource 201. Unity: <name>_Data, the version
+  and the list of graphics in globalgamemanagers.
+- What they get, where neither the game's settings, its command line nor env.txt says something:
+  - Unreal 4, 5: `-d3d11`, WINEPS4_THREAD_STACK_KB=2048 (when the program's own reserve is larger). Unreal 5 also
+    `-corelimit=5`. No -d3d11 when VKD3D-Proton is chosen, for the game or for every program, or its settings name another
+    renderer; no -corelimit when a number of cores is chosen, for either.
+  - Unity: `-force-d3d11` only when its list has Direct3D 11 and another first.
+  - Not defaults, on purpose: DXVK's memory limits (RADV here already says 2048 and 1024 MiB), reading ahead (256 MiB),
+    anything that changes the picture.
+  - Measured (Granny Remake 5.6.1): the stacks, 230 MiB less. **Not measured: -corelimit=5's own gain**; the console runs
+    had it only together with other options. If an Unreal 5 game got slower, try the switch first.
+- Unreal 5 refuses -d3d11 when the game's settings list no Direct3D 11 shaders. The line that allows it goes to the user's
+  own UserEngine.ini (AppData/Local/Unreal Engine/Engine/Config), which every Unreal game reads and none writes; no game's
+  file is touched, and one the user has already is left alone (without the line in it: no -d3d11 either).
+- The options are added by the desktop (launch) and, for a game Steam or a launcher starts, in ntdll's NtCreateUserProcess;
+  never twice. The stack size is set as the game's process begins (program_engine).
+- **Off**: WINEPS4_ENGINE_DEFAULTS=0, Settings > Diagnostics > Settings for known game engines; for one game, the first
+  heading of its settings page, which also says what the game gets. wine.log names the engine of every game that starts.
+- PC: Granny Remake with nothing exits, with -d3d11 alone stops in WindowsDynamicRHI.cpp:899, with what this adds comes to
+  its first screen on Direct3D 11 (one run; two earlier ones had no X display to draw on). tests/engine.c: made-up folders,
+  settings, damaged files.
+- **Unreal's launcher and the Visual C++ runtime** (#54's 9001): it wants 14.42.34438 or later (5.6), both in the registry
+  and in the versions of msvcp140_2.dll and vcruntime140_1.dll; Wine 11.0 says 14.42.34433. Now 14.51.36247, as upstream. A
+  prefix keeps its old keys, so ps4_main.c rewrites them at the start, only where all three values are still Wine's.
+  - **Side effect**: Microsoft's own 2015-2022 setup, run by a game (tried: 14.44.35211), no longer replaces Wine's
+    msvcp140, msvcp140_2 and vcruntime140_1, which now say they are newer; vcruntime140, concrt140 and mfc140 still become
+    Microsoft's. Setups older than 14.42 left that mix before too. A program that needs all of Microsoft's: Windows
+    components > Visual C++ 2015-2022, which takes them out of the packages itself (vcruntime140_1 with them now).
+- C:\users\Public and its Documents, Desktop, ... are made like the user's own folders (the package's prefix has no users).
+- ps4-kit: with several VkInstances, the newest one destroyed left ps4_vk_wsi asking RADV through freed memory at the next
+  vkCreateDevice (a host test with the address sanitizer: use after free before, ok now). Not seen on a console; found
+  reading the code for #52.
+
+**A game in a lower display mode was a small picture at the top left (#49)** (untested on a console). v01.51 mended only a
+small frame in a window that covers the screen in the screen's own mode. The other way: a game that sets 800x600
+(ChangeDisplaySettings, Direct3D full screen). The driver has one mode; win32u offers 15 sizes from 640x480 to 1920x1080 and
+goes on in the mode's coordinates, with the window's place on the screen worked out (800x600: 1440x1080 at 240, 0) and all of
+the screen as its visible rect. The driver sent a Vulkan or OpenGL frame in the mode's coordinates (800x600 at 0, 0), and
+win32u's scaled GDI picture at 0 instead of 240.
+- dlls/wineps4.drv/window.c keeps each top-level window's rects on the screen; GDI's pixels go to the middle, without the
+  padding win32u keeps past the window. vulkan.c frame_message/scaled_message: the frame's place on the screen; scale_frame:
+  made larger there (each point a mix of the four around it, SSSE3), straight into the shared slot, black at the sides. The
+  desktop gets an ordinary 1920x1080 frame, so the direct path and the VSync pacing work with it. The protocol and the
+  desktop's drawing are as they were.
+- A small frame for a full-screen window in the screen's own mode (v01.51's PS4_PIXELS_FIT) takes this way too: softer than
+  the desktop's nearest points. So does a program Wine scales because it doesn't know of the DPI.
+- Cost for each such frame, on the present's or the frame thread: on a PC 0.8 ms (800x600) to 1.2 ms (1600x900), five times
+  a plain copy. Perhaps 8 to 13 ms for 1280x720 on the PS4 (reckoned, **not measured**): the first thing to look at if such
+  a game got slower.
+- **Off**: Settings > Diagnostics > Low resolutions fill the screen (WINEPS4_SCREEN_SCALE=0: as before), also per game.
+- PC: tests/display-modes.c with tests/display-desk.py (a driver built for the PC, a stand-in for the desktop), old driver
+  against new: 640x480, 800x600, 1280x720 and 1280x1024 fill the screen; ordinary windows, child windows, programs that know
+  the DPI, a mode set back, and everything with the switch off give the same picture, point for point. tests/scale-frame.py
+  <wine>/dlls/wineps4.drv/vulkan.c: against floating point, with the sanitizers. Not tried: DXVK (the same function takes its
+  frames), the pointer in such a game (by the code the server turns the screen's coordinates into the mode's).
+
+**Windows Installer waited for ever for a helper that wasn't there** (dlls/msi/custom.c; Wine's own fault, not a fix from
+upstream). A setup's custom actions run in `msiexec -Embedding`. msi.dll didn't look whether that process started, and
+ConnectNamedPipe waits without end for one that ended before it opened the pipe. On the PS4 a start can fail (no memory
+outside the 7, no free process). Now the setup fails with 1603. PC, Visual C++ 2005 with a syswow64\msiexec.exe that ends at
+once: before, still waiting when stopped after 60 s; now 1603 within seconds; with the right msiexec.exe it installs. In the
+catalog only vcrun2005 starts that helper, so this is NOT shown to be #59's cause ("every component").
+- tricks.exe: after 30 s, 1 min, 2 min... of one setup the running processes and visible windows go to tricks.log; a setup is
+  in a job and ends with tricks.exe (Stop left msiexec.exe running) or after the 30 minutes.
+- The page: a tricks.exe that never got to its first step within a minute (it is ended then), or that Stop didn't end, counts
+  as ended.
+- New: Visual C++ 2010 (DLLs only), from the same two downloads.
+- The VC 2015-2022 bundle run by itself (as a game's own setup does) installs on the PC, both bitnesses, so its failure on a
+  console (#44, #46) isn't in Wine's common code.
+
+**What the other reports say**
+- NFS Carbon, Underground 2, Most Wanted (#35, #37; v01.31): ntdll+0x51eb8 is RtlInitializeCriticalSectionEx writing
+  DebugInfo, called with the address 0x2C: probably a structure of the game's file system that was never allocated. v01.31
+  told programs of 636 MiB of memory (until v01.36): a possible reason, not a proven one.
+- #29, #34 (signal 11 at 0xfffff, Pro): the address fits none of the ELFs kept (v01.31, v01.47 on). Pros run in base mode
+  since v01.52.
+- #9: fixed in v00.72 (TEMP pointed at a folder the console lacks). #11: Settings > System > Remove WinePS4's files, v00.72.
+- .NET Framework 4.8 (#55): not offered. Its setup sees Wine Mono's NDP\v4\Full key (Release 533320, newer than 4.8's
+  528049). It needs Mono's keys away, .NET 4.0 first, Windows 7 as the version and mscoree native, and changes the one prefix
+  all programs share. A separate prefix would come first.
+- #48, #56, #57: nothing in the code points at a cause; they need a log.
+
+### What every game uses, cheaper
+
+Measured on a PC with host builds of the port's own code (the driver, ntdll, shell/winwindows.cpp, FFmpeg's media build),
+and with run 3's and run 4's thread profiles. The numbers are the PC's.
+
+- **DXVK's frame rate limiter busy-waited** (WINEPS4_LIMITER_SLEEP=0: as before; Settings > Frame limit sleeps).
+  dxvk-queue's 28% of a core in run 4 with 70% of its time in select: the select is NtDelayExecution's and does block. The
+  CPU went after it: DXVK's util_sleep.cpp takes four timer periods (our NtQueryTimerResolution says 1 ms) and a sixth of the
+  frame off the sleep and reads the clock in a loop for that long: 9.5 of 33.3 ms, 28.5%. It means not to do so on Wine.
+  NtQueryTimerResolution now fails when a file named d3d8, d3d9, d3d10core, d3d11 or dxgi.dll calls it (the call's return
+  address, its mapped file's name); everyone else gets the answer as before. tests/pace.c with DXVK 3.1.1 (the cap set with
+  DXVK_CONFIG: this version doesn't read DXVK_FRAME_RATE), share of a core:
+
+  | cap | before | now | the frames |
+  |---|---|---|---|
+  | 30 (D3D11) | 28.4-28.8% | under 1% | 30.000 a second both ways, deviation 0.02-0.12 ms before, 0.04-0.12 now |
+  | 60 (D3D11, D3D9) | 40.2-40.6% | under 1% | 60.000 a second both ways, deviation 0.02-0.30 ms before, 0.07-0.37 now |
+  | 30, 60 (32-bit D3D9, D3D11) | 28.5%, 40.5% | under 1% | 30.000, 60.000 a second both ways |
+
+  The limiter counts from a fixed grid, so a late wake doesn't add up. How late the PS4's select wakes isn't measured; run 4's
+  28% itself says that it is well under a frame (a sleep that ends late leaves less to busy-wait), and the thread stood ready
+  without a core for 0-2% of the time there. wine.log says
+  "d3d11.dll sleeps until a frame is due with no busy wait" when it acts.
+- **A 64-bit program's QueryPerformanceCounter** without crossing (WINEPS4_FAST_QPC=0: off, the switch that 32-bit programs
+  have had since v01.17). Granny Remake (Unreal Engine 4) reads it 51,000-58,000 times a second. 88 ns a call before, 10 ns
+  now; the game's crossings 225,000 a second before, 164,000 now (what is left is mostly SwitchToThread). tests/qpc.c: never
+  goes back, in a thread or between threads, and stays inside NtQueryPerformanceCounter's readings around it. The line is
+  the closest of eight readings now, for 32-bit programs too: one reading could be cut in two by a switch of threads.
+- **GDI's pictures through shared memory** (WINEPS4_GDI_SHM=0: the socket; Settings > GDI pictures in shared memory). What a
+  program draws with GDI, or with DirectDraw or SDL where they end in GDI, went into the desktop's socket a row at a time
+  (1080 writes for a screen) and the program waited until the desktop had read it. Changes of 128 x 128 pixels or more take
+  the two slots Vulkan's frames have had since v01.10; never dropped: with both slots unread for 20 ms, or with a presented
+  frame under way, the socket. Smaller ones go in one write. tests/gdi.c, whole pictures:
+
+  | size | pictures a second | the program's time for one | the desktop's |
+  |---|---|---|---|
+  | 1920x1080 | 187 -> 490 | 5.3 -> 2.0 ms | 4.8 -> 1.2 ms |
+  | 1280x720 | 382 -> 1255 | 2.6 -> 0.8 ms | 2.4 -> 0.5 ms |
+  | 640x480 | 1463 -> 6116 | 0.7 -> 0.2 ms | 0.7 -> 0.1 ms |
+
+  The desktop's picture of each window is the same bit for bit with the switch on and off: after 2000 changes of all sizes, in
+  40 windows made one after the other with the memory made anew five times on the way, and from five threads at once, 64- and
+  32-bit, also with a desktop that stands still for 60 or 150 ms at a time (tests/gdi.c mix, grow, threads). For that:
+  - the driver leaves the memory's name to the desktop once it told it the number: it dropped it when it made larger memory,
+    and the desktop may not have opened the old one yet;
+  - GDI's first picture in each memory is waited for (half a second at most). A desktop that couldn't open the memory left the
+    window black: that picture and all later ones go by the socket then, and wine.log says so.
+
+  Each program that draws this way takes two slots of its window's size, 18 MiB for a full screen. A full-screen GDI window
+  isn't shown straight from them: Wine's surface for it is 1152 rows high. The desktop counts GDI's pixels as changes, not as
+  frames (tests/display.cpp). The gain on the PS4 should be larger: a Unix socket holds 8 KiB on
+  FreeBSD unless told otherwise, about one row. Whether this is Streets of Rage Remake's lag (#39) isn't known: no log of it.
+- **Videos (Media Foundation)**. The thread pool thread with 28-31% of a core in runs 3 and 4 is the game's movies (winegstreamer.so
+  is loaded just before it starts). Two of its costs are gone:
+  - mfplat keeps the memory of the last four media buffers of 512 KiB to 8 MiB until MFShutdown. Each picture took one or two
+    from the kernel and gave them back: a fault for every page. A 1080p picture's buffer made, filled and freed: 1.3 ms before,
+    0.3 now. They are cleared as before. 32 MiB at most are kept.
+  - winegstreamer writes a decoded picture straight into its reader's buffer, not by way of its own.
+  - tests/videobench.c: 1.1-1.5 ms of CPU a 720p picture besides decoding before, 0.5-0.6 now; 1.2-2.7 and 0.5-0.8 for 1080p.
+    The pictures are the same bit for bit in 64- and 32-bit programs, for five videos from 322x242 to 1920x1080, and
+    tests/mediatest.c passes in both. In the game's menu on the PC: these threads 27% of a core before, 10.5% now.
+  - WINEPS4_MEDIA_DIRECT=0 (Settings > Videos' pictures copied less): both off.
+- **swscale writes past the end of a picture** (fixed): 16 to 64 pixels at a time, so up to 32 bytes past the last row when the
+  width is no multiple. The stream's own buffer had room for that, the reader's has none: the first try at the change above
+  ended a 322x242 video's program. The decoder transforms (H.264, WMV) have written into their caller's buffer directly since
+  v01.24, so there it was a fault already: an 854 wide video could damage the program's heap. A flipped picture (RGB32, bottom
+  row first) of such a width also had the starts of its rows overwritten. Widths that are multiples of 64 (1920, 1280, 640) go
+  straight, all others by way of a buffer of ours. tests/pictures.c tries 130,760 pictures of all widths and formats.
+- Tried and left out: our own SSE2 loop for I420 to YUY2 (no faster than swscale's); calloc instead of malloc and memset in
+  mfplat (nothing: the faults cost, not the clearing).
+- Looked at, nothing to gain: audio (FAudio's and the audio client's threads about 1.5% of a core each), Mesa's wait for the
+  GPU (64 looks, then asleep). SwitchToThread, 100,000-200,000 a second in Granny Remake, is the game's own waiting: a
+  cheaper one would only turn faster.
+
+### Fixes from newer Wine
+
+Wine 11.1 to 11.23 were read for fixes that end crashes, deadlocks, races, leaks, missing functions or wrong results in
+what games, engines and installers use. 89 commits on the Wine tree, one per fix or small group; 82 name the upstream
+commit they come from ("From Wine: ..."), and each can be reverted alone if a game gets worse. Proton 11.0 has
+nothing newer than what v01.26 took. No setting was added: none of them trades one game for another.
+
+**A controller lost for good (our own find; Wine 11.23 has both faults)**
+- A controller taken away and made again within a fraction of a second could stay gone for games until WinePS4 was
+  started again. v01.55 did that whenever a controller didn't answer once (see v01.56), and the bus still does
+  it when its connection to the desktop drops.
+- hidclass, winexinput: a device removed before the PnP manager asked for its children left them behind. Their names are
+  made of addresses, and refused the next device at the same address ("Failed to create child PDO, status 0xc0000035").
+  The parent deletes children it never reported; ntoskrnl forgets a deleted device it still had to ask.
+- winebus took a removed device out of its list twice, the second time with old neighbours: a device added in between
+  fell out of the list.
+- PC test (the real bus_ps4.c on a made-up desktop, 30 quick goes and comes): the controller was lost in 28 of 30 runs
+  before, in none of 38 after; checked again with other timings: 16 of 16 before, none of 16 after. A possible cause of "the controller stops after 10-20 minutes" (issues 30 and 32), if
+  wine.log has that line; not proven.
+- xinput1_3: state is read without the controller's lock, a slot can't be lost or doubled when controllers come and go,
+  and an empty slot looks for a new controller twice a second at most.
+
+**What else changed, by part**
+- ntdll, kernelbase, kernel32: RtlBarrier with a wrapped count, an endless wait at exit with a thread pool, vectored
+  handlers with Windows' own structure (anti-tamper code walks it), a critical section whose semaphore was closed, a
+  folder can be renamed while FindFirstFile is open on it, quoted command lines, StrCmpN past the end,
+  SetThreadpoolTimerEx, Pss* stubs (crash reporters).
+- C++ runtimes: scanf sets with characters above 127, streams without a buffer, rethrow_exception, __ExceptionPtrSwap,
+  _Xregex_error, msvcp60's wide strings. msvcrt's time() took 1.7 us and takes 0.07 (32-bit 2.1 and 0.26).
+- wineserver, win32u, user32: windows left in lists, atoms and GDI handles leaked. **Each change of a window's icon
+  leaked GDI handles** on the PS4 (it uses win32u's own null driver there): the test's 40,000 changes ended the program.
+  GetRawInputDeviceInfo asked mountmgr for every device again when it didn't know one: 3 ms a call, now under 0.1.
+- **d3dx11_42/43: D3DX11CreateTextureFromFile/Memory/Resource, CreateShaderResourceViewFrom..., GetImageInfoFrom...**
+  A program that called one of the missing ones ended ("unimplemented function"). The four view functions from files and
+  resources aren't in Wine yet either.
+- Media: the last pictures of a video come out, a read after a seek waits for it, a failed ReadSample calls back, the
+  media engine loops and keeps the last picture; leaks in winegstreamer, qasf,
+  evr; amstream's flush no longer hangs. faudio: a wrong bitrate in an xWMA header.
+- dinput (a deadlock in DllMain, action maps), windows.gaming.input (every controller is found), d3dx9 (double frees in
+  effects and meshes), mmdevapi, winmm, dsound (denormals), opengl32 without a context.
+- Installers and the web: msi (overflows, missing manifests, failed cabinets, exceptions in custom actions), wusa, winhttp
+  (64 KB of headers, an overflow, WINHTTP_OPTION_DECOMPRESSION), wininet, crypt32 (signatures with attributes in
+  another order), gdiplus (GdipFlattenPath never ended on some curves), windowscodecs (GIFs), dwrite, d2d1, combase, evr.
+- wineps4.drv, audio.c: the time in an audio position overflowed after 25 hours of uptime (our own code).
+
+**Corrected in the picked fixes**
+- mfreadwrite: with the last pictures drained one by one, a source reader with a callback was never told that the
+  video ended when nothing was left in the decoder, and one without a callback that read sound and pictures to the end
+  refused to seek (MF_E_INVALIDREQUEST), so a video couldn't start again. Every read is answered and no request stays.
+- mf: Wine's "Discard end of presentation on IMFMediaSession_Stop" (bf8fec87a81c) was taken out: a program that starts
+  the video again at MEEndOfPresentation got no picture any more, and MESessionEnded stayed away after a Stop there.
+- server: a window property set by number and then by name (or the other way) kept the wrong count of its atom.
+- msi: a custom action that ends in an exception other than a page fault counts as failed, not as done.
+
+**Left out on purpose**: everything DXVK replaces (d3d8 to 11, dxgi, wined3d), the VC runtimes' version bumps, dsound's new
+resampler, the msxml3 and winhttp stream rewrites, opengl32's refactors, winegstreamer's new stream freeing (upstream
+redid it twice; it frees what isn't its own here).
+
+**Tests (PC)**: Wine's own tests of the parts changed, about 300 units in 64 and 32 bits with the DLLs before and after.
+None got worse. Went from crashing, hanging or failing to passing: ntdll exception (64-bit), threadpool and file; kernel32
+module (64-bit); msvcrt and ucrtbase scanf; msvcp60 string; msvcp90 ios; msvcp140; gdiplus image; win32u (64-bit); qasf
+asfreader; ws2_32 sock (closesocket of a duplicate); d3dx11 (all but 10 of 4138 checks, which DXVK answers
+differently); amstream ends (2 checks left).
+tests/winefixes.c checks 16 more things in one program (`winefixes.exe`, `winefixes32.exe`; "0 failed" at its end) and
+can run on the console. Media Foundation was tried with small programs on test.mp4 and test.wmv: the source reader to the
+end, seek and flush, with and without a callback, one stream and both; a media session started again at its end. All
+pass, some failed with v01.56. Four reads at once at the end of a video: one now and then stays unanswered, v01.56 does it too.
+A pad read by 12 threads of two programs while it comes and goes: no hang, one controller. XInputGetState takes 0.03 us
+(0.015 before), an empty slot 0.07 us, 1 to 2 us when several threads read the same empty slot.
+Not covered by a test, read only: the server's list and thread fixes, vcruntime140_1, 32-bit exception filters, combase,
+d2d1, evr, the media engine's loop (this PC has no sound for it), wusa, xWMA, the audio position.
+The whole app links for the PS4 ("segments OK", wineps4 and wineps4lite). Nothing ran on a console.
+
+**To rebuild**: the Unix parts (ntdll, server, win32u, crypt32, opengl32, ws2_32, winegstreamer, wineps4.drv) and every PE
+DLL: headers and the shared d3dx9, xinput, dinput, msvcrt, msvcp and faudio sources reach many DLLs. wineps4.drv/audio.c
+changed: remake wine-overlay's copy and patches/wine-ps4.patch.
+
+### The merged version, on a PC
+
+All host tests pass on the merged sources (alerts, fast waits in six parts, freed memory, scaling, engines, padowner, display,
+vm-trim, vm-release, gpu-hang, ime-worker; ps4-kit: heap, signals), and those that have an old way fail with it. winefixes:
+0 failed in 64 bits (it needs a display driver: without one "a window property set by number" fails, as no window is
+made). Granny Remake comes through its menus to a level's loading screen on DXVK. The package's Wine is built with
+`make -k`: three files of wineps4.drv's Unix side only compile for the PS4, and without -k everything after them stays old.

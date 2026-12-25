@@ -405,7 +405,7 @@ void handle_frame_shm(const ps4_display_header &m, FrameShm &shm) {
         std::lock_guard guard(lock);
         WinWindow &w = windows[m.hwnd];
         w.pid = m.pid;
-        count_frame(w, m, true);
+        count_frame(w, m, m.flags & (PS4_PIXELS_FRAME | PS4_PIXELS_RGBA));  // (v01.57: GDI's pixels come here too)
         resize_pixels(w, m.width, m.height);
         if (direct_frames && m.left == 0 && m.top == 0 && m.right == m.width && m.bottom == m.height &&
             m.width == PS4_DISPLAY_WIDTH && m.height == PS4_DISPLAY_HEIGHT &&

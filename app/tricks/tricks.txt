@@ -45,6 +45,37 @@ run = temp/x86/vc_red.msi /qn /norestart USING_EXUIH_SILENT=1
 extract = vcredist2008_x64.exe vc_red.msi,vc_red.cab temp/x64
 run = temp/x64/vc_red.msi /qn /norestart USING_EXUIH_SILENT=1
 
+[vcrun2010_dlls]
+title = Visual C++ 2010 (DLLs only)
+about = For games that need runtime DLLs when setup fails. Does not register an MSI installation.
+file = vcredist2010_x86.exe 5076456 31d32fa39d52cac9a765a43660431f7a127eee784b54b2f5e2af3e2b763a1af8 https://download.microsoft.com/download/5/B/C/5BC5DBB3-652D-4DCE-B14A-475AB85EEF6E/vcredist_x86.exe
+file = vcredist2010_x64.exe 5677032 2fddbc3aaaab784c16bc673c3bae5f80929d5b372810dbc28649283566d33255 https://download.microsoft.com/download/A/8/0/A80747C3-41BD-45DF-B505-E9710D2744E0/vcredist_x64.exe
+installed = syswow64/msvcp100.dll
+installed = syswow64/mfc100.dll
+extract = vcredist2010_x86.exe vc_red.cab temp/x86
+extract = temp/x86/vc_red.cab F_CENTRAL_*_x86 temp/x86
+copy = temp/x86/F_CENTRAL_atl100_x86 syswow64/atl100.dll
+copy = temp/x86/F_CENTRAL_msvcp100_x86 syswow64/msvcp100.dll
+copy = temp/x86/F_CENTRAL_msvcr100_x86 syswow64/msvcr100.dll
+copy = temp/x86/F_CENTRAL_vcomp100_x86 syswow64/vcomp100.dll
+copy = temp/x86/F_CENTRAL_mfc100_x86 syswow64/mfc100.dll
+copy = temp/x86/F_CENTRAL_mfc100u_x86 syswow64/mfc100u.dll
+copy = temp/x86/F_CENTRAL_mfcm100_x86 syswow64/mfcm100.dll
+copy = temp/x86/F_CENTRAL_mfcm100u_x86 syswow64/mfcm100u.dll
+installed = system32/msvcp100.dll
+installed = system32/mfc100.dll
+extract = vcredist2010_x64.exe vc_red.cab temp/x64
+extract = temp/x64/vc_red.cab F_CENTRAL_*_x64 temp/x64
+copy = temp/x64/F_CENTRAL_atl100_x64 system32/atl100.dll
+copy = temp/x64/F_CENTRAL_msvcp100_x64 system32/msvcp100.dll
+copy = temp/x64/F_CENTRAL_msvcr100_x64 system32/msvcr100.dll
+copy = temp/x64/F_CENTRAL_vcomp100_x64 system32/vcomp100.dll
+copy = temp/x64/F_CENTRAL_mfc100_x64 system32/mfc100.dll
+copy = temp/x64/F_CENTRAL_mfc100u_x64 system32/mfc100u.dll
+copy = temp/x64/F_CENTRAL_mfcm100_x64 system32/mfcm100.dll
+copy = temp/x64/F_CENTRAL_mfcm100u_x64 system32/mfcm100u.dll
+override = native,builtin atl100 msvcp100 msvcr100 vcomp100 mfc100 mfc100u mfcm100 mfcm100u
+
 [vcrun2010]
 title = Visual C++ 2010 libraries
 about = msvcp100, msvcr100, mfc100 and atl100, 32 and 64-bit
@@ -228,7 +259,7 @@ file = vc_redist2022_x64.exe 25635768 cc0ff0eb1dc3f5188ae6300faef32bf5beeba4bdd6
 installed = syswow64/mfc140u.dll
 installed = system32/mfc140u.dll
 override = native,builtin concrt140 msvcp140 msvcp140_1 msvcp140_2 msvcp140_atomic_wait msvcp140_codecvt_ids vcamp140 vccorlib140 vcomp140 vcruntime140 vcruntime140_1
-# (the installers leave Wine's msvcp140 and msvcp140_2 alone, theirs being older: put in by hand first)
+# (the installers leave Wine's msvcp140, msvcp140_2 and vcruntime140_1 alone, theirs being older: put in by hand first)
 extract = vc_redist2022_x86.exe a10 temp/x86
 extract = temp/x86/a10 msvcp140.dll_x86,msvcp140_2.dll_x86 temp/x86
 copy = temp/x86/msvcp140.dll_x86 syswow64/msvcp140.dll
@@ -241,9 +272,10 @@ copy = temp/x86/a9 temp/x86/additional/vc_runtimeadditional_x86.msi
 copy = temp/x86/a11 temp/x86/additional/cab1.cab
 run = temp/x86/additional/vc_runtimeadditional_x86.msi /qn /norestart NOVSUI=1
 extract = vc_redist2022_x64.exe a12 temp/x64
-extract = temp/x64/a12 msvcp140.dll_amd64,msvcp140_2.dll_amd64 temp/x64
+extract = temp/x64/a12 msvcp140.dll_amd64,msvcp140_2.dll_amd64,vcruntime140_1.dll_amd64 temp/x64
 copy = temp/x64/msvcp140.dll_amd64 system32/msvcp140.dll
 copy = temp/x64/msvcp140_2.dll_amd64 system32/msvcp140_2.dll
+copy = temp/x64/vcruntime140_1.dll_amd64 system32/vcruntime140_1.dll
 extract = vc_redist2022_x64.exe a9,a10,a12,a13 temp/x64
 copy = temp/x64/a9 temp/x64/minimum/vc_runtimeminimum_x64.msi
 copy = temp/x64/a12 temp/x64/minimum/cab1.cab

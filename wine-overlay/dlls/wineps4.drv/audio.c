@@ -106,6 +106,11 @@ static LONGLONG monotonic_100ns(void)
 
 static ULONG_PTR zero_bits = 0;
 static int audio_log = 1;  /* Settings > Diagnostics > Audio log: streams in wine.log (WINEPS4_AUDIO_LOG=0: off) */
+/* (v01.27) a shared stream's buffer holds this much at least (ms; WINEPS4_AUDIO_BUFFER_MS: 0 off, or a number):
+ * FAudio (XAudio2's and XACT's mixer in Wine) asks for 30 ms and fills it in 10 ms steps, so the desktop had
+ * 10-20 ms of a stream left when its thread came: Bully's sound ran dry about once a second (v01.25). Programs
+ * that fill the whole buffer keep 80 ms ahead; others write as they did, the buffer only has room. */
+static unsigned int min_buffer_ms = 80;
 static unsigned int stream_count;
 
 static NTSTATUS ps4audio_not_implemented( void *args )
@@ -164,6 +169,15 @@ static NTSTATUS ps4audio_process_attach( void *args )
     const char *log = getenv( "WINEPS4_AUDIO_LOG" );
 
     audio_log = !log || strcmp( log, "0" );
+    {
+        const char *ms = getenv( "WINEPS4_AUDIO_BUFFER_MS" );
+
+        if (ms && *ms)
+        {
+            min_buffer_ms = strtoul( ms, NULL, 10 );
+            if (min_buffer_ms > 500) min_buffer_ms = 500;
+        }
+    }
 #ifdef _WIN64
     if (NtCurrentTeb()->WowTebOffset)
     {
@@ -465,6 +479,8 @@ static NTSTATUS ps4audio_create_stream( void *args )
     stream->bufsize_frames = muldiv( params->duration, params->fmt->nSamplesPerSec, 10000000 );
     if (params->share == AUDCLNT_SHAREMODE_EXCLUSIVE)
         stream->bufsize_frames -= stream->bufsize_frames % stream->period_frames;
+    else if (stream->bufsize_frames < muldiv( params->fmt->nSamplesPerSec, min_buffer_ms, 1000 ))
+        stream->bufsize_frames = muldiv( params->fmt->nSamplesPerSec, min_buffer_ms, 1000 );
     size = stream->bufsize_frames * params->fmt->nBlockAlign;
     if (NtAllocateVirtualMemory( GetCurrentProcess(), (void **)&stream->local_buffer, zero_bits,
                                  &size, MEM_COMMIT, PAGE_READWRITE ))
@@ -1019,7 +1035,8 @@ static NTSTATUS ps4audio_get_position( void *args )
     {
         LARGE_INTEGER stamp, freq;
         NtQueryPerformanceCounter( &stamp, &freq );
-        *qpctime = (stamp.QuadPart * (INT64)10000000) / freq.QuadPart;
+        /* (the product of the two overflows after a day of uptime, v01.57) */
+        *qpctime = stamp.QuadPart / freq.QuadPart * 10000000 + stamp.QuadPart % freq.QuadPart * 10000000 / freq.QuadPart;
     }
 
     return ps4_unlock_result( stream, &params->result, S_OK );

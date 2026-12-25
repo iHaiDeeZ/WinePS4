@@ -60,6 +60,28 @@ struct LateButtons {
     }
 };
 
+// L1+L2+R1+R2 held: the controllers change owner, once a hold. Half a second gives them to a program; taking them
+// from one needs a whole second with the sticks let go (v01.57): in a car GTA IV's gas, brake, handbrake and
+// shooting are these four buttons, and half a second of them left the game without its controller, for good (the
+// choice is remembered).
+struct PadChord {
+    static constexpr float GIVE = 0.5f, TAKE = 1.f, REST = 0.4f;
+    float held = 0;
+    bool fired = false;
+    // all: the four are held; stick: how far the farthest stick is pushed (0-1); program: one has the controllers
+    bool update(bool all, float stick, bool program, float dt) {
+        if (!all)
+            held = 0, fired = false;
+        else if (program && stick > REST && !fired)
+            held = 0;
+        else
+            held += dt;
+        if (fired || held < (program ? TAKE : GIVE))
+            return false;
+        return fired = true;
+    }
+};
+
 // Who has the controllers now, and why (wine.log says it at each change)
 struct PadFacts {
     int pid = 0;                 // the program in front (0: none)

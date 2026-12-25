@@ -61,7 +61,8 @@ DLLs stand in for Windows'.
 - A full-screen game covers the taskbar. The display is 1920 x 1080 at 60 Hz, made smaller for TVs that cut its
   edges.
 - **The DualShock 4 in games**: up to four controllers reach games as Xbox controllers (XInput, DirectInput), by
-  themselves when a game reads them. Games without controller support get it as keys and the mouse.
+  themselves when a game reads them. Games without controller support get it as keys and the mouse. A controller that
+  drops out for a moment comes back by itself.
 - **The mouse in games**: a game that hides or locks the cursor gets the mouse's movement as on a PC, so the camera
   turns past the screen's edge. Programs' own cursors are shown.
 - A frame counter for every program: frames a second and the time of each, in a corner of the screen (the quick menu, or
@@ -171,7 +172,8 @@ front and the controller is the pointer again. Steam and other launchers keep th
 | Touch pad click | Back |
 | L3, R3, sticks, D-pad | The same |
 
-**Hold L1+L2+R1+R2 for half a second** to give the controller to the program in front, or back to the pointer.
+**Hold L1+L2+R1+R2 for half a second** to give the controller to the program in front. To take it back for the pointer,
+hold them for a whole second with both sticks let go (a game that uses all four at once keeps its controller).
 WinePS4 remembers that for the program (Settings > Bluetooth & devices lists it, with **Forget**). A game that has no
 controller support gets the controller **as keys and the mouse**: left stick W A S D, right stick the mouse, R2 / L2
 the left / right mouse button, R1 / L1 the wheel, Cross Space, Square E, Circle Ctrl, Triangle R, OPTIONS Esc, touch
@@ -215,7 +217,7 @@ components first. Wine or the game's own folder may already provide them. The li
 at run time or by a different EXE. Cross installs a component in the shared Windows prefix for all programs.
 Restart the game after installation. The Library menu also opens the complete component list.
 
-For a missing Visual C++ runtime, choose the matching version. **DLLs only** for 2012, 2013 and 2015-2022
+For a missing Visual C++ runtime, choose the matching version. **DLLs only** for 2010, 2012, 2013 and 2015-2022
 copies the runtime libraries for both architectures without running the setup program. A launcher that checks
 Windows Installer registration may still require full setup. DirectX choices include D3DX, shader compilers
 42, 43 and 47, and XACT audio. These are separate from the Direct3D renderer.
@@ -223,9 +225,17 @@ Windows Installer registration may still require full setup. DirectX choices inc
 **Game settings > Switches > Compute texture uploads** tries a different GPU path for color texture copies.
 It is off by default. For a hang during loading, enable it for that program and restart the game.
 
+**Unreal Engine and Unity games** are recognized. An Unreal Engine 4 or 5 game starts on Direct3D 11 and with smaller
+thread stacks (version 5 also with fewer worker threads), and a Unity game that would try Direct3D 12 or Vulkan first
+starts on Direct3D 11. The game's settings page shows its engine and what it gets. Whatever you set there yourself goes
+first, and **What this engine needs here** turns it off for that game. So that Unreal Engine 5 games accept Direct3D 11,
+WinePS4 writes one file of its own, `UserEngine.ini` in the Windows user's
+`AppData\Local\Unreal Engine\Engine\Config`; a game's own files stay as they are.
+
 **Memory.** The PS4 backs everything a program reserves for its threads' stacks. An Unreal Engine game asks for 11.5 MiB
-for each of 25 or more threads and uses little of it: the environment variable `WINEPS4_THREAD_STACK_KB` = `2048` in its
-Game settings gives those threads 2 MiB each (1024 is the least; a thread that asks for a size keeps it).
+for each of 25 or more threads and uses little of it. WinePS4 gives those threads 2 MiB each (v01.57); the environment
+variable `WINEPS4_THREAD_STACK_KB` in its Game settings sets another size, 1024 at least; a thread that asks for a size
+keeps it.
 
 ### The quick menu
 
@@ -335,6 +345,11 @@ or media player.
 | Starvation guard | On | A program's thread left without a core for a quarter second gets a share of one until its work is done |
 | Read big files ahead | Off | A game's reads of its big files are remembered and read into memory before it asks, the next time it runs |
 | Frames overlap | On | A game works on its next frame while the GPU finishes the last one, and one with VSync gives a frame for each refresh of the screen |
+| Low resolutions fill the screen | On | A game in a lower display mode (800x600, 1280x720) is made larger to fill the screen, its shape kept |
+| Settings for known game engines | On | Unreal Engine 4 and 5 and Unity games start with what those engines need here; a game's settings page has the same switch for that game |
+| GDI pictures in shared memory | On | Programs that draw without Direct3D, Vulkan or OpenGL (many older 2D games) hand their picture to the desktop in one copy instead of a row at a time |
+| Frame limit sleeps | On | With a frame rate cap, DXVK sleeps until a frame is due instead of keeping a core busy. Try it off if capped frames come unevenly |
+| Videos' pictures copied less | On | A game's video pictures go straight into its memory. Try it off if a video shows a broken picture or a game stops in one |
 | Touch pad moves a game's pointer | On | A finger drawn across the touch pad moves the pointer of a game that has the controller, and Cross clicks |
 | Controller log | On | A line in `wine.log` each time the controller goes to the pointer, a program or the quick menu, and why |
 

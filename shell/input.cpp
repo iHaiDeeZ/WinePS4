@@ -61,8 +61,7 @@ struct Pad {
     int32_t user = -1;  // the signed-in user it is for
     int handle = -1;
     uint8_t large = 0, small = 0;  // its motors as last set
-    float chord_held = 0;          // L1+L2+R1+R2 held this long
-    bool chord_fired = false;      // (once per hold)
+    PadChord chord;                // L1+L2+R1+R2
     float close_held = 0;          // OPTIONS + the touch pad's button held this long (v00.83)
     bool close_fired = false;
     bool quick_fired = false;      // (v01.31) the quick menu's buttons: once per press
@@ -362,7 +361,7 @@ const Input &input_poll(float dt) {
                               static_cast<unsigned>(read));
             else if (had && !state.pads[i].connected)
                 input_pad_log("controller %d still gone after %.0f s: taken from programs", i + 1, PadGap::KEEP);
-            p.chord_held = 0, p.chord_fired = false;
+            p.chord = PadChord{};
             p.close_held = 0, p.close_fired = false;
             p.quick_fired = false;
             p.held_back.all(), p.late = LateButtons{};  // (held all through: not a second click when it is back)
@@ -389,16 +388,11 @@ const Input &input_poll(float dt) {
         } else {
             p.quick_fired = false;
         }
-        // L1+L2+R1+R2 held half a second: game mode on or off (the PS button is the system's)
-        if ((b & CHORD) == CHORD) {
-            p.chord_held += dt;
-            if (p.chord_held >= 0.5f && !p.chord_fired) {
-                p.chord_fired = true;
-                state.pad_chord = true;
-            }
-        } else {
-            p.chord_held = 0, p.chord_fired = false;
-        }
+        // L1+L2+R1+R2 held: game mode on or off (the PS button is the system's)
+        const float stick = std::max({std::fabs(axis(data.leftStick.x)), std::fabs(axis(data.leftStick.y)),
+                                      std::fabs(axis(data.rightStick.x)), std::fabs(axis(data.rightStick.y))});
+        if (p.chord.update((b & CHORD) == CHORD, stick, game_mode, dt))
+            state.pad_chord = true;
         // OPTIONS + the touch pad's button held a second: the program in front is closed, as Alt+F4 (v00.83)
         if ((b & CLOSE) == CLOSE) {
             p.close_held += dt;
@@ -414,10 +408,8 @@ const Input &input_poll(float dt) {
             if (i == first) {
                 // (v01.56) the touch pad moves the pointer a program shows (padowner.h: TouchMouse)
                 constexpr uint32_t CLICKS = ORBIS_PAD_BUTTON_CROSS | ORBIS_PAD_BUTTON_TOUCH_PAD;
-                const bool stick = std::max({std::fabs(axis(data.leftStick.x)), std::fabs(axis(data.leftStick.y)),
-                                             std::fabs(axis(data.rightStick.x)), std::fabs(axis(data.rightStick.y))}) > 0.4f;
                 const TouchMouse::Out m = touch_mouse.update(touch_allowed, data.touch.fingers > 0, data.touch.touch[0].x,
-                                                             data.touch.touch[0].y, b, CLICKS, stick || (b & ~CLICKS) || to_quick,
+                                                             data.touch.touch[0].y, b, CLICKS, stick > 0.4f || (b & ~CLICKS) || to_quick,
                                                              touch_shown, now);
                 const float gain = 1.1f * (stick_speed / 1500.f);
                 dx += m.dx * gain + (m.nudge ? 1.f : 0.f);

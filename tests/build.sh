@@ -19,4 +19,8 @@ MEDIA_LIBS="-lmfplat -lmfreadwrite -lmfplay -lmfuuid -lstrmiids -lole32 -loleaut
 x86_64-w64-mingw32-gcc -O1 -Wall -o "$HERE/mediatest.exe" "$HERE/mediatest.c" $MEDIA_LIBS
 "$HOME/wine-ps4-build/install/wine-wow64/bin/winegcc" -b i686-windows -mconsole -o "$HERE/mediatest32.exe" \
     "$HERE/mediatest.c" $MEDIA_LIBS
+# the fixes taken from newer Wine (v01.57), 64-bit and its 32-bit twin
+x86_64-w64-mingw32-gcc -O1 -Wall -o "$HERE/winefixes.exe" "$HERE/winefixes.c" -lgdi32 -luser32
+"$HOME/wine-ps4-build/install/wine-wow64/bin/winegcc" -b i686-windows -mconsole -o "$HERE/winefixes32.exe" \
+    "$HERE/winefixes.c" -lgdi32 -luser32
 ls -la "$HERE/hello.exe" "$HERE/hello32.exe" "$HERE/window.exe"

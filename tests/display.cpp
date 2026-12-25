@@ -23,6 +23,7 @@ int main() {
     m.height = m.bottom = height;
     m.hwnd = 1;
     m.client_right = 1;
+    m.flags = PS4_PIXELS_FRAME;  // (as wineps4.drv marks a presented frame since v01.56)
     handle_frame_shm(m, shm);
     auto &first = windows.at(1);
     assert(first.shm && !shm.head->done[0]);
@@ -38,7 +39,7 @@ int main() {
     // Reuse the first slot for a 4:3 frame. Both slots can now be reused.
     m.client_left = 0;
     m.client_right = 3;
-    m.flags = PS4_PIXELS_FIT;
+    m.flags = PS4_PIXELS_FRAME | PS4_PIXELS_FIT;
     m.right = 640;
     m.bottom = 480;
     pixels[640 * 480 - 1] = 42;
@@ -50,6 +51,7 @@ int main() {
 
     // A socket frame fills the screen. A following dirty rectangle stays small.
     m.type = PS4_DISPLAY_PIXELS;
+    m.flags = PS4_PIXELS_FIT;
     m.right = 1280;
     m.bottom = 720;
     std::vector<uint8_t> data(1280 * 720 * 4, 255);
@@ -76,4 +78,30 @@ int main() {
     data.assign(4, 0);
     handle(m, data);
     assert(winwin_frames(3).count == 1 && !winwin_frames(3).presented && !winwin_frames(9).hwnd);
+
+    // (v01.57) GDI's changed pixels through shared memory: put where they belong and nowhere else, counted as a change
+    // and not as a frame, and their slot given back at once. The first ones of a new window, then a second change.
+    m.hwnd = 4;
+    m.width = 300;
+    m.height = 200;
+    m.left = 10, m.top = 20, m.right = 210, m.bottom = 120;
+    m.client_left = 1;
+    m.client_right = 8;
+    auto slot = pixels + width * height;
+    for (int i = 0; i < 200 * 100; i++)
+        slot[i] = 0xff000000u | (i + 1);
+    handle_frame_shm(m, shm);
+    auto &gdi = windows.at(4);
+    assert(!gdi.shm && shm.head->done[1] == 8 && gdi.changes == 1 && gdi.frames == 0);
+    assert(gdi.dx0 == 10 && gdi.dy0 == 20 && gdi.dx1 == 210 && gdi.dy1 == 120);
+    for (int y = 0; y < 200; y++)
+        for (int x = 0; x < 300; x++)
+            assert(gdi.pixels[y * 300 + x] == (x >= 10 && x < 210 && y >= 20 && y < 120 ? 0xff000000u | ((y - 20) * 200 + x - 10 + 1) : black));
+    m.left = m.top = 0, m.right = m.bottom = 11;
+    m.client_left = 0;
+    m.client_right = 9;
+    std::fill_n(pixels, 11 * 11, white);
+    handle_frame_shm(m, shm);
+    assert(shm.head->done[0] == 9 && gdi.changes == 2 && gdi.dx0 == 0 && gdi.dy1 == 120);
+    assert(gdi.pixels[10 * 300 + 10] == white && gdi.pixels[20 * 300 + 10] == (0xff000000u | 1));
 }

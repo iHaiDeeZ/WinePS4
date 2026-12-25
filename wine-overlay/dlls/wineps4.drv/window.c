@@ -32,6 +32,96 @@ static BOOL is_toplevel( HWND hwnd )
     return hwnd != desktop && NtUserGetAncestor( hwnd, GA_PARENT ) == desktop;
 }
 
+/* --- a game's display mode (v01.57) ----------------------------------------------------------------
+ *
+ * The driver has one display mode, the screen's; win32u offers the usual lower ones too (640x480 to 1680x1050). When a
+ * program sets one, win32u goes on in that mode's coordinates and gives the driver the window's place on the screen
+ * itself ("raw": 800x600 is 1440x1080 at 240, 0), with all of the screen as the visible rect of a window that covers
+ * the mode. The desktop's input is in the screen's coordinates and the server turns it into the mode's. Only the
+ * pictures were missing: a Vulkan or OpenGL frame was sent as it was drawn, 800x600 at the top left of the screen (#49),
+ * and GDI's, which win32u scales, stood at the left. WINEPS4_SCREEN_SCALE=0 (Settings > Diagnostics > Low resolutions
+ * fill the screen): as before. */
+
+BOOL ps4drv_scales(void)
+{
+    static int on = -1;
+
+    if (on < 0)
+    {
+        const char *setting = getenv( "WINEPS4_SCREEN_SCALE" );
+        on = !setting || strcmp( setting, "0" );
+    }
+    return on;
+}
+
+/* the top-level windows' places, for the frames' threads */
+struct window_place
+{
+    struct window_place *next;
+    HWND hwnd;
+    RECT visible, window;  /* on the screen */
+};
+static struct window_place *places;
+static pthread_mutex_t places_lock = PTHREAD_MUTEX_INITIALIZER;
+
+static void set_window_place( HWND hwnd, const struct window_rects *rects )
+{
+    struct window_place *place;
+
+    pthread_mutex_lock( &places_lock );
+    for (place = places; place && place->hwnd != hwnd; place = place->next) ;
+    if (!place && (place = calloc( 1, sizeof(*place) )))
+    {
+        place->hwnd = hwnd;
+        place->next = places;
+        places = place;
+    }
+    if (place)
+    {
+        place->visible = rects->visible;
+        place->window = rects->window;
+    }
+    pthread_mutex_unlock( &places_lock );
+}
+
+static void forget_window_place( HWND hwnd )
+{
+    struct window_place **link, *place;
+
+    pthread_mutex_lock( &places_lock );
+    for (link = &places; (place = *link); link = &place->next)
+    {
+        if (place->hwnd != hwnd) continue;
+        *link = place->next;
+        free( place );
+        break;
+    }
+    pthread_mutex_unlock( &places_lock );
+}
+
+/* FALSE: not this process's, or never shown */
+BOOL ps4drv_window_place( HWND hwnd, RECT *visible, RECT *window )
+{
+    struct window_place *place;
+
+    pthread_mutex_lock( &places_lock );
+    for (place = places; place && place->hwnd != hwnd; place = place->next) ;
+    if (place)
+    {
+        *visible = place->visible;
+        *window = place->window;
+    }
+    pthread_mutex_unlock( &places_lock );
+    return place != NULL;
+}
+
+/* a window win32u made larger than it is: one that covers the screen in a mode of another shape (black at its sides) */
+static BOOL has_borders( const RECT *visible, const RECT *window )
+{
+    return ps4drv_scales() && !IsRectEmpty( window ) && visible->left <= window->left && visible->top <= window->top &&
+           visible->right >= window->right && visible->bottom >= window->bottom && !EqualRect( visible, window );
+}
+
 /* --- surfaces ------------------------------------------------------------------------------------ */
 
 static BOOL ps4_surface_flush( struct window_surface *surface, const RECT *rect, const RECT *dirty,
@@ -40,6 +130,29 @@ static BOOL ps4_surface_flush( struct window_surface *surface, const RECT *rect,
 {
     struct ps4_display_header msg = { .type = PS4_DISPLAY_PIXELS, .hwnd = (UINT_PTR)surface->hwnd };
     int width = color_info->bmiHeader.biWidth, height = abs( color_info->bmiHeader.biHeight );
+    RECT visible, window;
+
+    if (ps4drv_window_place( surface->hwnd, &visible, &window ) && has_borders( &visible, &window ))
+    {
+        /* its pixels in the middle of the screen, without what win32u keeps past the window */
+        const int x = window.left - visible.left, y = window.top - visible.top;
+        const char *bits = color_bits;
+
+        msg.left   = max( rect->left + dirty->left, 0 );
+        msg.top    = max( rect->top + dirty->top, 0 );
+        msg.right  = min( min( rect->left + dirty->right, width ), window.right - window.left );
+        msg.bottom = min( min( rect->top + dirty->bottom, height ), window.bottom - window.top );
+        if (msg.left >= msg.right || msg.top >= msg.bottom) return TRUE;
+        bits += (size_t)msg.top * width * 4 + msg.left * 4;
+        msg.left += x;
+        msg.right += x;
+        msg.top += y;
+        msg.bottom += y;
+        msg.width  = visible.right - visible.left;
+        msg.height = visible.bottom - visible.top;
+        ps4drv_send_frame( &msg, bits, width * 4 );
+        return TRUE;
+    }
 
     msg.left   = max( rect->left + dirty->left, 0 );
     msg.top    = max( rect->top + dirty->top, 0 );
@@ -49,7 +162,7 @@ static BOOL ps4_surface_flush( struct window_surface *surface, const RECT *rect,
     msg.height = height;
     if (msg.left >= msg.right || msg.top >= msg.bottom) return TRUE;
     TRACE( "hwnd %p rows %d-%d cols %d-%d\n", surface->hwnd, msg.top, msg.bottom, msg.left, msg.right );
-    ps4drv_send_rows( &msg, color_bits, width * 4 );
+    if (!ps4drv_flush_pixels( &msg, color_bits, width * 4 )) ps4drv_send_rows( &msg, color_bits, width * 4 );
     return TRUE;
 }
 
@@ -123,6 +236,7 @@ void PS4DRV_WindowPosChanged( HWND hwnd, HWND insert_after, HWND owner_hint, UIN
 
     TRACE( "hwnd %p rects %s flags %08x surface %p\n", hwnd, debugstr_window_rects( new_rects ), swp_flags, surface );
     if (!is_toplevel( hwnd )) return;
+    set_window_place( hwnd, new_rects );
 
     style = NtUserGetWindowLongW( hwnd, GWL_STYLE );
     ex_style = NtUserGetWindowLongW( hwnd, GWL_EXSTYLE );
@@ -165,6 +279,11 @@ void PS4DRV_WindowPosChanged( HWND hwnd, HWND insert_after, HWND owner_hint, UIN
     {
         msg.width  = surface->rect.right - surface->rect.left;
         msg.height = surface->rect.bottom - surface->rect.top;
+        if (has_borders( &new_rects->visible, &new_rects->window ))
+        {
+            msg.width  = new_rects->visible.right - new_rects->visible.left;
+            msg.height = new_rects->visible.bottom - new_rects->visible.top;
+        }
     }
     if (swp_flags & SWP_SHOWWINDOW) send_title( hwnd, NULL );
     ps4drv_send( &msg, NULL, 0 );
@@ -235,5 +354,6 @@ void PS4DRV_NotifyIMEStatus( HWND hwnd, UINT status )
 void PS4DRV_DestroyWindow( HWND hwnd )
 {
     struct ps4_display_header msg = { .type = PS4_DISPLAY_DESTROY, .hwnd = (UINT_PTR)hwnd };
+    forget_window_place( hwnd );
     if (is_toplevel( hwnd )) ps4drv_send( &msg, NULL, 0 );
 }

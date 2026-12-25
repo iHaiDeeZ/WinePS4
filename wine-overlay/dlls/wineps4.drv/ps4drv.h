@@ -37,6 +37,8 @@ extern BOOL PS4DRV_CreateWindowSurface( HWND hwnd, BOOL layered, const RECT *sur
 extern void PS4DRV_WindowPosChanged( HWND hwnd, HWND insert_after, HWND owner_hint, UINT swp_flags,
                                      const struct window_rects *new_rects, struct window_surface *surface );
 extern void PS4DRV_DestroyWindow( HWND hwnd );
+extern BOOL ps4drv_scales(void);
+extern BOOL ps4drv_window_place( HWND hwnd, RECT *visible, RECT *window );
 extern void PS4DRV_SetWindowText( HWND hwnd, LPCWSTR text );
 extern void PS4DRV_ActivateWindow( HWND hwnd, HWND previous );
 extern LRESULT PS4DRV_SysCommand( HWND hwnd, WPARAM wparam, LPARAM lparam, const POINT *pos );
@@ -46,6 +48,7 @@ extern void PS4DRV_NotifyIMEStatus( HWND hwnd, UINT status );
 /* vulkan.c */
 struct vulkan_driver_funcs;
 extern UINT PS4DRV_VulkanInit( UINT version, void *vulkan_handle, const struct vulkan_driver_funcs **driver_funcs );
+extern BOOL ps4drv_flush_pixels( const struct ps4_display_header *msg, const void *bits, UINT stride );
 extern void ps4drv_present_pixels( HWND hwnd, const void *pixels, unsigned width, unsigned height, unsigned row_bytes,
                                    int bgra );
 

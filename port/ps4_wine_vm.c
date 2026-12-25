@@ -27,6 +27,7 @@
  *  WINEPS4_VM_LOG=1               log every operation (env.txt), off by default
  *  WINEPS4_DIRECT_RESERVE_MB=n    direct memory left to the rest of the app (default 256)
  *  WINEPS4_OUTSIDE_MAX_MB=n       the most a process outside the 7 backs (default 256)
+ *  WINEPS4_VM_REPLACE=0           memory given back is unmapped, then reserved again (as before v01.57)
  *  WINEPS4_VM_TRIM_MB=n           freed memory a program keeps for itself; past it, it goes back to the app
  *                                 (default 128; 0: kept until the program ends, as up to v01.52) */
 #include <errno.h>
@@ -136,6 +137,11 @@ static pthread_mutex_t vm_lock;
 static pthread_once_t vm_once = PTHREAD_ONCE_INIT;
 static int vm_log;
 static int direct_exec = 1;  /* direct memory runs code (tested at start) */
+/* (v01.57) A reservation goes straight over what is mapped (tested at start; WINEPS4_VM_REPLACE=0: off).
+ * Until v01.56 memory a program gave back (MEM_DECOMMIT) was unmapped first and reserved again after: in
+ * between, a mapping the kernel places by itself (a thread's stack, the heap's or the GPU driver's memory),
+ * made by another thread, could land in the hole, and the reservation then took it away under its owner. */
+static int replace_in_place;
 static unsigned long long backed_direct, backed_flexible;  /* pages */
 
 /* a process outside the PS4's 7: regular flexible memory for every page, flexible_max at most, and
@@ -561,6 +567,32 @@ static void test_direct_exec( void )
     release_range( (uintptr_t)base, (uintptr_t)base + HOST_PAGE );
 }
 
+/* (v01.57) does a fixed reservation take the place of memory that is mapped? Its pages may be mapped elsewhere
+ * after it, so nothing may be left there: the kernel, asked to read it (a write to a pipe), has to refuse */
+static int reserve_fixed( uintptr_t start, size_t size );
+
+static void test_replace( void )
+{
+    const char *env = getenv( "WINEPS4_VM_REPLACE" );
+    void *base = NULL;
+    int reserved = 0, gone = 0, before = 0, ends[2];
+
+    if (env && !strcmp( env, "0" )) return;
+    if (sceKernelReserveVirtualRange( &base, HOST_PAGE, 0, HOST_PAGE )) return;
+    page_set( (uintptr_t)base, PAGE_RESERVED );
+    if (!back_range( (uintptr_t)base, (uintptr_t)base + HOST_PAGE, PROT_READ | PROT_WRITE )) return;
+    if (pipe( ends )) ends[0] = ends[1] = -1;
+    before = write( ends[1], base, 1 ) == 1;
+    if (before && (reserved = reserve_fixed( (uintptr_t)base, HOST_PAGE )))
+        gone = write( ends[1], base, 1 ) == -1 && errno == EFAULT;
+    if (ends[0] != -1) close( ends[0] ), close( ends[1] );
+    replace_in_place = reserved && gone;
+    if (!replace_in_place)
+        fprintf( stderr, "wineps4 vm: a reservation does not take the place of mapped memory (%s): unmapped first, as before\n",
+                 !before ? "no pipe to test it with" : reserved ? "it was still there" : "refused" );
+    release_range( (uintptr_t)base, (uintptr_t)base + HOST_PAGE );
+}
+
 /* The top of the address space a reservation can have: the highest 1 GiB step below 1 TiB where a
  * reservation lands where it was asked for. Wine's own probe (an address hint, halving) finds 1 TiB,
  * and its top-down searches then try every 64 KiB below that, in vain. */
@@ -675,6 +707,7 @@ static void vm_init( void )
     }
     find_address_limit();
     test_direct_exec();
+    test_replace();
 }
 
 static void vm_enter( void )
@@ -844,8 +877,16 @@ static void *vm_mmap( void *addr, size_t len, int prot, int flags, int fd, off_t
             return MAP_FAILED;
         }
         vm_enter();
-        if (release_range( start, start + size )) goto done;
-        ret = __real_mmap( addr, len, prot, flags, fd, offset );
+        if (replace_in_place && (ret = __real_mmap( addr, len, prot, flags, fd, offset )) != MAP_FAILED)
+        {
+            forget_range( start, start + size );
+            trim_if_much();
+        }
+        else
+        {
+            if (release_range( start, start + size )) goto done;
+            ret = __real_mmap( addr, len, prot, flags, fd, offset );
+        }
         LOG( "file mapping %p-%p prot %d shared = %p\n", addr, (char *)addr + len, prot, ret );
         vm_leave();
         return ret;
@@ -855,9 +896,14 @@ static void *vm_mmap( void *addr, size_t len, int prot, int flags, int fd, off_t
     if (flags & MAP_FIXED)
     {
         if (start + size > ADDR_LIMIT) { errno = ENOMEM; goto done; }
-        if (release_range( start, start + size )) goto done;
         base = (void *)start;
-        if (!reserve_fixed( start, size ))
+        if (replace_in_place && reserve_fixed( start, size ))
+        {
+            forget_range( start, start + size );
+            trim_if_much();
+        }
+        else if (release_range( start, start + size )) goto done;
+        else if (!reserve_fixed( start, size ))
         {
             fprintf( stderr, "wineps4 vm: fixed reservation %p-%p failed\n", (void *)start, (void *)(start + size) );
             errno = ENOMEM;

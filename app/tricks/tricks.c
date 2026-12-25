@@ -36,6 +36,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <tlhelp32.h>
 #include "zlib.h"
 
 #define PATHLEN 1024
@@ -339,13 +340,63 @@ static int for_each_match( const char *spec, each_file fn, void *ctx )
 
 /* --- Running programs ------------------------------------------------------------------------------- */
 
+/* (v01.57) A setup that doesn't end, as #59's: what runs then and which windows it shows, in tricks.log. A setup that is
+ * stopped ends with all it started (a job: the page's Stop left msiexec.exe running, and the next try started a second
+ * one). */
+
+static BOOL CALLBACK add_window( HWND hwnd, LPARAM param )
+{
+    WCHAR title[128];
+    char text[384];
+    DWORD pid = 0;
+    RECT r;
+
+    GetWindowThreadProcessId( hwnd, &pid );
+    if (pid == (DWORD)param || !IsWindowVisible( hwnd ) || !GetWindowTextW( hwnd, title, 128 )) return TRUE;
+    if (!GetWindowRect( hwnd, &r ) || r.right - r.left < 8 || r.bottom - r.top < 8) return TRUE;
+    utf8( title, text, sizeof(text) );
+    say( "    window of process %lu: \"%s\" %ldx%ld%s", pid, text, r.right - r.left, r.bottom - r.top,
+         IsWindowEnabled( hwnd ) ? "" : " (disabled)" );
+    return TRUE;
+}
+
+static void log_what_runs( DWORD seconds )
+{
+    PROCESSENTRY32W entry;
+    HANDLE snapshot;
+
+    say( "  still running after %lu s; the processes:", seconds );
+    if ((snapshot = CreateToolhelp32Snapshot( TH32CS_SNAPPROCESS, 0 )) != INVALID_HANDLE_VALUE)
+    {
+        entry.dwSize = sizeof(entry);
+        if (Process32FirstW( snapshot, &entry )) do
+        {
+            char name[MAX_PATH * 3];
+            utf8( entry.szExeFile, name, sizeof(name) );
+            say( "    %lu (started by %lu) %s, %lu threads", entry.th32ProcessID, entry.th32ParentProcessID, name, entry.cntThreads );
+        } while (Process32NextW( snapshot, &entry ));
+        CloseHandle( snapshot );
+    }
+    EnumWindows( add_window, GetCurrentProcessId() );
+}
+
+static void job_kills( HANDLE job, BOOL kill )
+{
+    JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits;
+
+    memset( &limits, 0, sizeof(limits) );
+    if (kill) limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+    SetInformationJobObject( job, JobObjectExtendedLimitInformation, &limits, sizeof(limits) );
+}
+
 /* runs a command line, waits (up to 30 minutes); its exit code, or -1 */
 static long run_command( const char *command, const char *folder )
 {
     STARTUPINFOW si;
     PROCESS_INFORMATION pi;
     WCHAR *wcommand, wfolder[PATHLEN];
-    DWORD code = 0, n = (DWORD)strlen( command ) + 1;
+    DWORD code = 0, n = (DWORD)strlen( command ) + 1, waited = 0, next = 30;
+    HANDLE job;
 
     memset( &si, 0, sizeof(si) );
     si.cb = sizeof(si);
@@ -353,16 +404,27 @@ static long run_command( const char *command, const char *folder )
     MultiByteToWideChar( CP_UTF8, 0, command, -1, wcommand, n );
     wide( folder, wfolder, PATHLEN );
     say( "  %s", command );
+    if ((job = CreateJobObjectW( NULL, NULL ))) job_kills( job, TRUE );
     if (!CreateProcessW( NULL, wcommand, NULL, NULL, FALSE, 0, NULL, folder[0] ? wfolder : NULL, &si, &pi ))
     {
         fail( "could not start it (error %lu): %s", GetLastError(), command );
         free( wcommand );
+        if (job) CloseHandle( job );
         return -1;
     }
     free( wcommand );
-    if (WaitForSingleObject( pi.hProcess, 30 * 60 * 1000 ) != WAIT_OBJECT_0)
+    if (job && !AssignProcessToJobObject( job, pi.hProcess )) say( "  no job for it (error %lu)", GetLastError() );
+    while (waited < 30 * 60 && WaitForSingleObject( pi.hProcess, 5000 ) == WAIT_TIMEOUT)
+    {
+        if ((waited += 5) < next) continue;
+        log_what_runs( waited );
+        next *= 2;
+    }
+    if (WaitForSingleObject( pi.hProcess, 0 ) != WAIT_OBJECT_0)
     {
         fail( "it was still running after 30 minutes: %s", command );
+        if (job) CloseHandle( job );  /* (ends it) */
+        else TerminateProcess( pi.hProcess, 1 );
         CloseHandle( pi.hThread );
         CloseHandle( pi.hProcess );
         return -1;
@@ -370,6 +432,11 @@ static long run_command( const char *command, const char *folder )
     GetExitCodeProcess( pi.hProcess, &code );
     CloseHandle( pi.hThread );
     CloseHandle( pi.hProcess );
+    if (job)
+    {
+        job_kills( job, FALSE );  /* (what it leaves running may go on) */
+        CloseHandle( job );
+    }
     say( "  exit code %lu", code );
     return (long)code;
 }

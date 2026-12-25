@@ -142,8 +142,10 @@ void every_order(Desk &d, bool from_game, int gap, uint32_t extra, uint8_t stick
             const uint32_t desktop_before = d.to_desktop;
             if (from_game)
                 d.to_desktop = 0;
-            d.frames(60);  // (half a second for the swap, half a second more)
-            bad_swaps += d.swaps != 1 || d.give == from_game;
+            d.frames(75);  // (half a second for the swap, a whole one from a game, and a little more)
+            // (v01.57: a game that is played, a stick pushed, keeps its controller: they are its own four buttons)
+            const bool stays = from_game && stick != 128;
+            bad_swaps += stays ? d.swaps != 0 || !d.give : d.swaps != 1 || d.give == from_game;
             kept += d.give ? 0 : !d.program_has_none();  // (the owner before: nothing left down)
             for (int k = 0; k < 4; k++) {
                 b &= ~B[up[k]], set(0, b, stick), d.frames(gap);
@@ -173,6 +175,17 @@ void swap_with_the_chord() {
         every_order(d, from_game, 2, 0, 255, 0, false, "the left stick pushed");
         every_order(d, from_game, 2, 0, 128, ORBIS_PAD_BUTTON_TRIANGLE, false, "Triangle held on a second controller");
     }
+    // GTA IV in a car: gas, brake, handbrake and shooting are the four (v01.57)
+    set(1, 0), set(0, 0), d.give = true, d.frames(3), d.clear();
+    set(0, L1 | L2 | R1 | R2), d.frames(50), set(0, L2 | R2), d.frames(5);
+    check(!d.swaps && d.give, "a game's own four buttons for 0.8 s: it keeps the controller");
+    set(0, L1 | L2 | R1 | R2, 255), d.frames(600);
+    check(!d.swaps && d.give, "... and for ten seconds while it steers");
+    set(0, L1 | L2 | R1 | R2, 128), d.frames(50);
+    check(!d.swaps && d.give, "the stick let go: not at once");
+    d.frames(15);
+    check(d.swaps == 1 && !d.give, "... but a second later the controller is the pointer's");
+    set(0, 0), d.frames(3);
     set(1, 0), d.give = false, d.frames(3);
 
     set(0, R2), d.clear(), d.frames(3);

@@ -45,6 +45,7 @@
 #include "ps4_kit.h"
 #include "../shell/shell.h"
 #include "include/ps4_display.h"
+#include "include/ps4_engine.h"
 #include "include/ps4_line.h"
 #include "include/ps4_prio.h"
 
@@ -158,8 +159,11 @@ void ps4_kit_configure_heap( ps4_kit_heap_options *options )
      * processes, and Steam's web helper ran out) */
     options->direct_max = 64u << 20;
     options->overflow_direct_max = 64u << 20;
-    options->max_overflow_heaps = 8;
+    options->max_overflow_heaps = 16;  /* (8 before v01.57; small ones when memory is short) */
     options->overflow_direct_reserve = 256u << 20;  /* (what the memory layer keeps for the app too) */
+    /* (v01.57) ... of all that is free, and down to 128 MiB before an allocation fails: a shader compiler got none
+     * with 347 MiB free, because no one run held 16 + 256 MiB (issue #36) */
+    options->overflow_direct_last = 128u << 20;
     /* (the automatic arenas of threads that wait for the heap's lock come out of the main heap: a few small ones) */
     options->auto_arena_size = 2u << 20;
     options->max_auto_arenas = 6;
@@ -1272,8 +1276,52 @@ static int apply_reg_edit_all( char *text, size_t size, const struct reg_edit *e
     return count;
 }
 
+/* (v01.57) The version of Visual C++'s 14 runtime Wine says it has: 14.42.34433 in Wine 11.0, 14.51.36247 since. The
+ * launcher of an Unreal Engine 5.6 game asks for 14.42.34438 and stops with exit code 9001 below it. A prefix keeps the
+ * keys it was made with (disable_prefix_update), so the new ones are written here, but only over Wine's own old ones:
+ * the keys of a runtime the user installed stay. */
+static int update_vc_runtime( char **text, size_t *size )
+{
+    static const char *const keys[] =
+    {
+        "Software\\\\Microsoft\\\\VisualStudio\\\\14.0\\\\VC\\\\Runtimes\\\\x64",
+        "Software\\\\Wow6432Node\\\\Microsoft\\\\VisualStudio\\\\14.0\\\\VC\\\\Runtimes\\\\x64",
+        "Software\\\\Wow6432Node\\\\Microsoft\\\\VisualStudio\\\\14.0\\\\VC\\\\Runtimes\\\\x86",
+    };
+    static const char *const old[] = { "\n\"Bld\"=dword:00008681\n", "\n\"Minor\"=dword:0000002a\n", "\n\"Version\"=\"14.42.34433.0\"\n" };
+    static const char *const now[][2] =
+    {
+        { "\"Bld\"=", "\"Bld\"=dword:00008d97" },
+        { "\"Minor\"=", "\"Minor\"=dword:00000033" },
+        { "\"Version\"=", "\"Version\"=\"14.51.36247.00\"" },
+    };
+    unsigned int i, k;
+    int count = 0;
+
+    for (i = 0; i < sizeof(keys) / sizeof(keys[0]); i++)
+    {
+        char header[160], *key, *end, *line;
+        int wines = 1;
+
+        snprintf( header, sizeof(header), "\n[%s]", keys[i] );
+        if (!(key = strstr( *text, header ))) continue;
+        end = strstr( key + 1, "\n[" );
+        for (k = 0; k < 3; k++)
+            if (!(line = strstr( key, old[k] )) || (end && line > end)) wines = 0;
+        if (!wines) continue;
+        for (k = 0; k < 3; k++)
+        {
+            const struct reg_edit edit = { keys[i], now[k][0], now[k][1], NULL };
+            apply_reg_line( text, size, &edit );
+        }
+        count++;
+    }
+    return count;
+}
+
 static void trim_windows_startup( void )
 {
+    int vc = 0;
     char *text, demand[128] = "", off[128] = "", back[128] = "";
     unsigned int i;
     size_t len;
@@ -1336,7 +1384,8 @@ static void trim_windows_startup( void )
             strcat( back, group.name );
         }
     }
-    if ((demand[0] || off[0] || back[0]) && (f = fopen( PREFIX_DIR "/system.reg.new", "wb" )))
+    if (len) vc = update_vc_runtime( &text, &len );
+    if ((demand[0] || off[0] || back[0] || vc) && (f = fopen( PREFIX_DIR "/system.reg.new", "wb" )))
     {
         const int ok = fwrite( text, 1, len, f ) == len;
         if (!fclose( f ) && ok && !rename( PREFIX_DIR "/system.reg.new", PREFIX_DIR "/system.reg" ))
@@ -1344,6 +1393,7 @@ static void trim_windows_startup( void )
             if (demand[0]) logf_( "wineps4: Windows services that start only when asked for now:%s\n", demand );
             if (off[0]) logf_( "wineps4: no longer started with Windows:%s\n", off );
             if (back[0]) logf_( "wineps4: started with Windows again:%s\n", back );
+            if (vc) logf_( "wineps4: Visual C++'s runtime: %d registry keys say 14.51.36247 now (14.42.34433 before)\n", vc );
         }
     }
     free( text );
@@ -1708,6 +1758,8 @@ static void make_user_folders( void )
         "Contacts", "Desktop", "Documents", "Downloads", "Favorites", "Links", "Music", "Pictures",
         "Saved Games", "Searches", "Videos",
     };
+    /* (v01.57) every user's: a game can ask for them without having them made (CSIDL_COMMON_DOCUMENTS) */
+    static const char *const shared[] = { "", "/Desktop", "/Documents", "/Downloads", "/Music", "/Pictures", "/Videos" };
     const char *user = getenv( "USER" );
     char path[512];
     unsigned int i, made = 0, failed = 0;
@@ -1721,6 +1773,12 @@ static void make_user_folders( void )
     for (i = 0; i < sizeof(folders) / sizeof(folders[0]); i++)
     {
         snprintf( path, sizeof(path), PREFIX_DIR "/drive_c/users/%s/%s", user ? user : "ps4", folders[i] );
+        if (!mkdir( path, 0777 )) made++;
+        else if (errno != EEXIST) failed++;
+    }
+    for (i = 0; i < sizeof(shared) / sizeof(shared[0]); i++)
+    {
+        snprintf( path, sizeof(path), PREFIX_DIR "/drive_c/users/Public%s", shared[i] );
         if (!mkdir( path, 0777 )) made++;
         else if (errno != EEXIST) failed++;
     }
@@ -2261,6 +2319,7 @@ static void add_dll_overrides( const char *dlls, const char *program )
  * none is read. */
 /* the game's [dlls], kept for after gpu_environment (whose Direct3D entries they go over) */
 static char profile_dlls[2048], profile_program[256];
+static int profile_stack_kb;  /* (v01.57) its [env] has WINEPS4_THREAD_STACK_KB, also with nothing: program_engine leaves it */
 
 static void program_profile( const char *image )
 {
@@ -2319,6 +2378,7 @@ static void program_profile( const char *image )
         for (end = eq; end > p && (end[-1] == ' ' || end[-1] == '\t'); end--) end[-1] = 0;
         if (eq[1]) setenv( p, eq + 1, 1 );
         else unsetenv( p );
+        if (!strcmp( p, "WINEPS4_THREAD_STACK_KB" )) profile_stack_kb = 1;
         count++;
     }
     fclose( f );
@@ -2497,6 +2557,30 @@ static void program_folder( int argc, char **argv )
     }
 }
 
+/* (v01.57) What games of the program's engine need in its process (port/ps4_engine.c; its launch options are added where
+ * it is started: shell/desktop.cpp launch, ntdll's NtCreateUserProcess), after its own settings, which go first */
+static void program_engine( const char *image )
+{
+    struct ps4_engine engine;
+    const char *stack, *file;
+    char name[64];
+
+    if (!image || !ps4_engine_detect( image, &engine )) return;
+    ps4_engine_name( &engine, name, sizeof(name) );
+    file = strrchr( engine.program, '/' ) + 1;
+    if (engine.launcher)
+        logf_( "wineps4: process %d: %s: the launcher of %s\n", (int)getpid(), name, file );
+    else if (!ps4_engine_on( image, &engine ))
+        logf_( "wineps4: process %d: %s: %s, its engine's settings are off\n", (int)getpid(), file, name );
+    else if ((stack = ps4_engine_stack_kb( &engine )) && !profile_stack_kb && !getenv( "WINEPS4_THREAD_STACK_KB" ))
+    {
+        setenv( "WINEPS4_THREAD_STACK_KB", stack, 1 );
+        logf_( "wineps4: process %d: %s: %s: WINEPS4_THREAD_STACK_KB=%s (its settings say nothing about it)\n",
+               (int)getpid(), file, name, stack );
+    }
+    else logf_( "wineps4: process %d: %s: %s\n", (int)getpid(), file, name );
+}
+
 static int program_main( int argc, char **argv )
 {
     ps4_program_process = 1;
@@ -2513,6 +2597,7 @@ static int program_main( int argc, char **argv )
                (int)getpid(), argv[1], ps4_budget_id() );
     else logf_( "wineps4: process %d: %s\n", (int)getpid(), argv[1] );
     program_profile( argv[1] );  /* (before anything reads a switch: the hang watch, the GPU's) */
+    program_engine( argv[1] );
     ps4_thread_register();  /* for the hang dump; ntdll registers the threads it starts */
     ps4_start_hang_watch();
     gpu_environment();

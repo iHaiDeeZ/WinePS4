@@ -107,9 +107,11 @@ BOOL ps4drv_send( const struct ps4_display_header *header, const void *data, UIN
     return ret;
 }
 
-/* PIXELS: the rows of header->left..right, top..bottom from a top-down 32-bit bitmap */
+/* PIXELS: the rows of header->left..right, top..bottom from a top-down 32-bit bitmap. (v01.57: a small change, header
+ * and all, in one write.) */
 BOOL ps4drv_send_rows( const struct ps4_display_header *header, const void *bits, UINT stride )
 {
+    static char small[0x10000];  /* (with socket_mutex held) */
     struct ps4_display_header msg = *header;
     UINT row_size = (header->right - header->left) * 4;
     const char *row = (const char *)bits + header->top * stride + header->left * 4;
@@ -121,8 +123,20 @@ BOOL ps4drv_send_rows( const struct ps4_display_header *header, const void *bits
     pthread_mutex_lock( &socket_mutex );
     if (connect_display())
     {
-        ret = write_all( &msg, sizeof(msg) );
-        for (y = header->top; ret && y < header->bottom; y++, row += stride) ret = write_all( row, row_size );
+        if (msg.size <= sizeof(small))
+        {
+            char *ptr = small;
+
+            memcpy( ptr, &msg, sizeof(msg) );
+            ptr += sizeof(msg);
+            for (y = header->top; y < header->bottom; y++, row += stride, ptr += row_size) memcpy( ptr, row, row_size );
+            ret = write_all( small, msg.size );
+        }
+        else
+        {
+            ret = write_all( &msg, sizeof(msg) );
+            for (y = header->top; ret && y < header->bottom; y++, row += stride) ret = write_all( row, row_size );
+        }
         if (!ret) lost_display();
     }
     pthread_mutex_unlock( &socket_mutex );

@@ -297,7 +297,7 @@ bool trick_installed(const Trick &t) {
     // A DLL-only install can supply all the same markers without running MSI.
     if (t.installed.empty())
         return recorded(t.id);
-    if ((t.id == "vcrun2012" || t.id == "vcrun2013" || t.id == "vcrun2022") && !recorded(t.id))
+    if ((t.id == "vcrun2010" || t.id == "vcrun2012" || t.id == "vcrun2013" || t.id == "vcrun2022") && !recorded(t.id))
         return false;
     return trick_files_present(t);
 }

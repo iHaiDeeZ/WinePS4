@@ -50,7 +50,7 @@ struct Input {
     int wheel = 0;              // the mouse's wheel, in Windows' units (120 a notch; positive: up)
     // each controller as XInput has it (the first is the first signed-in user's), in game mode and out
     PadState pads[PAD_COUNT];
-    // L1+L2+R1+R2 held together for half a second on a controller (once per hold): game mode on or off
+    // L1+L2+R1+R2 held together on a controller (once per hold; padowner.h: PadChord): game mode on or off
     bool pad_chord = false;
     // OPTIONS and the touch pad's button held together for a second (once per hold): close the program in front
     bool pad_close = false;
