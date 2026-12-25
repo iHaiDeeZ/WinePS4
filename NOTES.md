@@ -2533,3 +2533,14 @@ Three runs of Granny Remake on the Pro (as a base PS4) with v01.53:
   the next time. On a PC with a disk model of 75 MB/s and 12 ms: the start about 2 s shorter, a level's reads 2.6 s in
   place of 5.4, 30% more read in all. Bigger requests and parallel reads made it slower or no better.
 - The GPU driver's log lines go to the kernel's log only with RADV_PS4_KLOG=1: they took about 10 ms each, 1 s of a start.
+
+## v01.55: a race in Wine's WaitOnAddress (2026-12-25, untested on a console)
+
+- **RtlWakeAddressAll and RtlWakeAddressSingle took a waiting thread's address before they took it out of the queue**
+  (dlls/ntdll/sync.c, the same in Wine 11.0). A thread whose wait had just timed out sees no address and returns without
+  the lock, and its entry is on its stack: a waker that lost its core between the two steps then unlinks whatever the
+  stack holds by then. Condition variables, SRW locks and WaitOnAddress all go through it, and Unreal waits with timeouts
+  everywhere. The address goes last now. Host test with the source's own code: with a pause between the two steps the
+  old order broke the list in 3 of 3 runs, the new one in none of 3; without a pause neither did in a million
+  operations. The PS4 can keep a thread from its cores for seconds, a PC hardly ever does. Whether Granny Remake's
+  freeze was this isn't known: threads that spin in a broken list would look like it.
