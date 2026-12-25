@@ -43,7 +43,7 @@ DLLs stand in for Windows'.
 ## Highlights
 
 **Wine on the PS4**
-- Wine 11.0 itself, with the PS4 changes in one patch: 64-bit programs, and 32-bit ones through WoW64 (large
+- Wine 11.0 itself, with the PS4 changes in one patch (or as commits: the [ps4 branch of iHaiDeeZ/wine](https://github.com/iHaiDeeZ/wine/tree/ps4)): 64-bit programs, and 32-bit ones through WoW64 (large
   address aware by default, as under Proton).
 - Windows' services and helpers start outside the PS4's seven processes for the app, which stay for programs and
   games.

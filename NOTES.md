@@ -2913,5 +2913,5 @@ changed: remake wine-overlay's copy and patches/wine-ps4.patch.
 All host tests pass on the merged sources (alerts, fast waits in six parts, freed memory, scaling, engines, padowner, display,
 vm-trim, vm-release, gpu-hang, ime-worker; ps4-kit: heap, signals), and those that have an old way fail with it. winefixes:
 0 failed in 64 bits (it needs a display driver: without one "a window property set by number" fails, as no window is
-made). Granny Remake comes through its menus to a level's loading screen on DXVK. The package's Wine is built with
+made). Granny Remake comes through its menus into a level on DXVK (5.5 minutes, no crash). The package's Wine is built with
 `make -k`: three files of wineps4.drv's Unix side only compile for the PS4, and without -k everything after them stays old.
