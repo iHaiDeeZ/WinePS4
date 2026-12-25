@@ -64,7 +64,8 @@ DLLs stand in for Windows'.
   themselves when a game reads them. Games without controller support get it as keys and the mouse.
 - **The mouse in games**: a game that hides or locks the cursor gets the mouse's movement as on a PC, so the camera
   turns past the screen's edge. Programs' own cursors are shown.
-- A frame counter for Direct3D games (Settings > Apps).
+- A frame counter for every program: frames a second and the time of each, in a corner of the screen (the quick menu, or
+  Settings > Apps).
 
 **The Library and the quick menu**
 - **The Library**: your Steam games and programs as a grid of covers (Steam's own pictures, or yours), the screen
@@ -73,7 +74,7 @@ DLLs stand in for Windows'.
 - **Start without Steam**: a Steam game you own and installed on the console can start without the Steam client
   (gbe_fork's Steam API), which leaves the PS4's processes and memory to the game.
 - **The quick menu**: **touch pad + L1 + R1**, in any game. Quit the game, give it the controller or take it back,
-  type into it, go to the Library, restart WinePS4 or exit.
+  type into it, go to the Library, show the frame counter, restart WinePS4 or exit.
 
 **Steam**
 - Start > Steam installs it from its own installer, then starts it. It signs in, and its store and library open in
@@ -127,7 +128,7 @@ Tab or arrow keys.
 **Updating WinePS4:** install the newer package on top of the old one. Your C: drive, programs and settings stay
 in `/data/WinePS4`.
 
-**Closing WinePS4:** **Start > Power > Exit to the PS4 menu**, or **Exit to the PS4 menu** in the quick menu. It ends
+**Closing WinePS4:** **Start > Power > Exit to the PS4 menu**, or **Exit to PS4 menu** in the quick menu. It ends
 every program first.
 
 ## Controls
@@ -175,6 +176,10 @@ WinePS4 remembers that for the program (Settings > Bluetooth & devices lists it,
 controller support gets the controller **as keys and the mouse**: left stick W A S D, right stick the mouse, R2 / L2
 the left / right mouse button, R1 / L1 the wheel, Cross Space, Square E, Circle Ctrl, Triangle R, OPTIONS Esc, touch
 pad Tab, L3 Shift, R3 V, the D-pad 1 to 4.
+
+After a change the buttons still held do nothing until all of them are let go, so none of them clicks or reaches the
+game. While a game has the controller and shows a pointer (a menu that needs a mouse), draw a finger across the **touch
+pad** to move the pointer and press Cross to click; any other button or a stick gives the pad back to the game.
 
 Each signed-in PS4 user's controller is another Xbox controller (up to four). Games' rumble reaches the DualShock 4.
 Settings > Bluetooth & devices > **Controller** sets who gets it: **Automatic**, always the **Pointer**, or whichever
@@ -224,15 +229,19 @@ Game settings gives those threads 2 MiB each (1024 is the least; a thread that a
 
 ### The quick menu
 
-Press **touch pad + L1 + R1** together, in a game or anywhere else. The same buttons, Circle or OPTIONS close it. The
-game keeps running behind it, but gets no buttons while it is open.
+Press **touch pad + L1 + R1** together, in a game or anywhere else. It opens at the right of the screen, with the game's
+cover and name at its top. The same buttons, Circle or OPTIONS close it. The game keeps running behind it, but gets no
+buttons while it is open.
 
 - **Resume**
-- **Quit (the game)**: Cross twice. The game is asked to close, as with Alt+F4, and ended if it still runs 6 seconds
-  later.
-- **Controller**: give it to the game, or back to the pointer (as L1+L2+R1+R2, and remembered).
-- **Type into (the game)**: the PS4's keyboard.
-- **Library**, **Restart WinePS4** and **Exit to the PS4 menu** (Cross twice).
+- **Quit game**: Cross twice. The game is asked to close, as with Alt+F4, and ended if it still runs 6 seconds later.
+- **Controller**: who has it now, **Game** or **Pointer**. Cross changes it (as L1+L2+R1+R2 does, and it is remembered).
+- **Keyboard**: the PS4's keyboard; what you type goes to the game.
+- **Library**
+- **Frame counter**: **On** or **Off**, at once. It shows how many frames a second the game makes and how long each one
+  takes, at the top left. Settings > Apps > **Frame counter** puts it in another corner. A program that draws without
+  Direct3D, Vulkan or OpenGL has the changes of its window counted.
+- **Restart WinePS4** and **Exit to PS4 menu**: Cross twice.
 
 Settings > System > **Quick menu** changes its buttons (**Change**, then hold the new ones together for 2 seconds),
 puts back the default, or turns it off.
@@ -285,7 +294,7 @@ or media player.
 | System | The console, the memory for Windows programs, the storage left on `/data`, the **screen area** (the PS4's own Display Area setting at first, or 100% to 85%, for TVs that cut the picture's edges), the **Start screen** (Library or Desktop), **Remove WinePS4's files**, the **Quick menu**'s buttons, and the credits |
 | Bluetooth & devices | **Mouse speed** and **Left stick and touch pad speed** (1 to 20, 10 at first), **Pointer size**, **Open the PS4's keyboard for a text field clicked** (on), and **Controller**: Automatic, Pointer or Programs, with the programs you gave the controller or the pointer |
 | Personalization | **Theme** (Dark or Light) and **Background**: a picture (WinePS4's own, or your photo) or a solid colour |
-| Apps | Seven switches for programs, then **Installed apps**, each with its Uninstall button |
+| Apps | Switches for programs and the frame counter, then **Installed apps**, each with its Uninstall button |
 | Diagnostics | Logs and reports, each with its own switch |
 
 **Apps** (all on at first):
@@ -298,8 +307,9 @@ or media player.
   programs and games.
 - **3D games on the PS4's GPU (DXVK)**: Direct3D 8 to 11 through DXVK and Vulkan. Off, Wine's own Direct3D draws
   without the GPU.
-- **Frame counter in games** (off at first): frames per second in the corner of Direct3D 8 to 11 games, from the
-  next game started.
+- **Frame counter** (off at first): the frames a second of the program in front and the time of each, in a corner of the
+  screen, at once. The quick menu turns it on and off too. DXVK's own counter, with more figures, is in a game's
+  settings.
 - **Steam games without Steam**: the Library's **Start without Steam** for Steam games (gbe_fork).
 - **Per-game settings**: each game's own settings from the Library; off, all of them are left unread.
 
@@ -324,6 +334,9 @@ or media player.
 | Threads take turns | On | Programs' threads get Windows-like time slices (round robin), so a game's busy threads don't keep a core from the others |
 | Starvation guard | On | A program's thread left without a core for a quarter second gets a share of one until its work is done |
 | Read big files ahead | Off | A game's reads of its big files are remembered and read into memory before it asks, the next time it runs |
+| Frames overlap | On | A game works on its next frame while the GPU finishes the last one, and one with VSync gives a frame for each refresh of the screen |
+| Touch pad moves a game's pointer | On | A finger drawn across the touch pad moves the pointer of a game that has the controller, and Cross clicks |
+| Controller log | On | A line in `wine.log` each time the controller goes to the pointer, a program or the quick menu, and why |
 
 Below them, each of WinePS4's speed-ups and fixes has its own off switch, in case a program misbehaves with it: fast
 waits, frames in shared memory, full-screen games shown directly, DXVK's call batching, the sound buffer and XACT's
@@ -342,7 +355,7 @@ Everything lives in **`/data/WinePS4/`**:
 - `run.txt`: a program to start every time WinePS4 starts, one argument per line (lines starting with `#` are
   skipped).
 - `env.txt`: the Settings switches, and any environment variable as `NAME=value`.
-- `desktop.ini`, `recent.txt`: the theme, background, pointer speed, start screen and quick menu buttons, and your
+- `desktop.ini`, `recent.txt`: the theme, background, pointer speed, start screen, quick menu buttons and frame counter, and your
   recent programs.
 - `library.txt`, `covers/`, `profiles/`: the Library's list (programs added, removed, renamed), your cover pictures,
   and each game's own settings.
@@ -364,7 +377,7 @@ don't run yet: see [Good to know](#good-to-know) for what's missing. Reports of 
 welcome.
 
 **How do I quit a game with the controller?**
-Press **touch pad + L1 + R1** for the quick menu, then **Quit**, Cross twice (see [The quick menu](#the-quick-menu)).
+Press **touch pad + L1 + R1** for the quick menu, then **Quit game**, Cross twice (see [The quick menu](#the-quick-menu)).
 
 **Can I play games with the controller?**
 Yes, since v00.72: games that read controllers get the DualShock 4 as an Xbox controller, and others get it as keys

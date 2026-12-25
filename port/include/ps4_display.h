@@ -50,6 +50,10 @@ struct ps4_frame_shm
     uint32_t slot_size;              /* bytes; slot i at PS4_FRAME_SHM_HEAD + i * slot_size */
     volatile uint32_t sent[2];       /* the program: the count of the frame in it */
     volatile uint32_t done[2];       /* the desktop: the count of the frame it took from it */
+    volatile uint32_t shown;         /* (v01.56) the desktop: the count of the newest frame it put on the screen, or
+                                      * into its own picture; a program that draws with VSync sends the next one then */
+    volatile uint32_t gpu_frame_us;  /* (v01.56) the program: the GPU's busy time for a frame, in us, and its share of */
+    volatile uint32_t gpu_permille;  /* the time, in thousandths, over the last half second (0: not known) */
 };
 
 /* CURSOR: none (SetCursor(NULL), ShowCursor(FALSE): games hide it), one of Windows' own (right = its
@@ -71,6 +75,9 @@ struct ps4_frame_shm
 /* PIXELS: the pixels are R8G8B8A8 (a Vulkan frame), not Windows' B8G8R8X8 */
 #define PS4_PIXELS_RGBA         0x001
 #define PS4_PIXELS_FIT          0x002  /* complete smaller frame for a full-screen client */
+#define PS4_PIXELS_FRAME        0x004  /* (v01.56) a frame the program presented (Vulkan, OpenGL), not GDI's changed
+                                          pixels: caption_left = the frames it stands for, itself and those before it
+                                          that the desktop had no time for (its frame counter) */
 
 /* TEXT: a caret shown or moved in the window (Windows' edit boxes: left..bottom is it on the screen), or
  * the field Chromium's text services focus (msctf: none, a text field or a password field) */

@@ -2544,3 +2544,56 @@ Three runs of Granny Remake on the Pro (as a base PS4) with v01.53:
   old order broke the list in 3 of 3 runs, the new one in none of 3; without a pause neither did in a million
   operations. The PS4 can keep a thread from its cores for seconds, a PC hardly ever does. Whether Granny Remake's
   freeze was this isn't known: threads that spin in a broken list would look like it.
+
+## v01.56: frame pacing, who has the controller, the quick menu (2026-12-25, untested on a console)
+
+v01.55 on the console (Pro .137, base mode, Granny Remake, about 9 minutes, two starts): no freeze, and the starvation
+guard never had to raise a thread, so which of v01.54's and v01.55's changes ended the freeze isn't known.
+
+**Frames**
+- Granny Remake's 30 frames a second were our own settings' cap, in three places (rhi.SyncInterval=2, FrameRateLimit=30,
+  dxgi.maxFrameRate=30). Behind the cap the GPU was near its limit too.
+- **Frames overlap** (WINEPS4_FRAMES_OVERLAP=0 off): the submit thread waited for the GPU and copied 8 MiB before the
+  next frame's work could reach the GPU. A frame thread does both now (ps4-kit, ps4_vk_wsi: set_window_frames); a present
+  waits only until the frame before it was handed over.
+- VSync paces: nothing waited for a refresh of the screen before, only frame limiters did. The desktop counts the frames
+  it has shown (ps4_display.h) and a FIFO swapchain waits for that, 50 ms at most (the desktop may show something else).
+- The desktop's 8 ms sleep ends when a full-screen frame arrives (not under the Library).
+- wine.log's flips line, every 10 s: "GPU busy x ms a frame, y% of the time; frames under 25 ms: a, under 42 ms: b,
+  longer: c".
+- A game started full-screen over an open Files window never took the quick path: every frame was a whole scene
+  (quick_frame_allowed looked at desktop_on_top only).
+- PC test (the real files, a made-up GPU and a 59.94 Hz screen): up to 16 ms of GPU time a frame, each frame is shown once,
+  one refresh apart; 18, 20 and 25 ms give 56, 50 and 40 a second (53, 48 and 39 before). When the GPU is fast, a frame
+  takes 67-75 ms to the screen, 34-54 before (the old way dropped frames instead).
+
+**Who has the controller**
+- **A change of owner gives nobody a button that was held for it** (shell/padowner.h: PadHeldBack, HeldBack). With
+  L1+L2+R1+R2, 432 of the 576 orders of pressing and letting go left a stray press: the buttons still held went to the
+  game as LB, RB, LT and RT, or to the desktop as a click or a change of window. The owner before now gets them let go,
+  the one after nothing until all of that controller's are let go. The same for the quick menu, the close buttons, a game
+  that ends, and each controller by itself.
+- As the desktop's buttons the four shoulders count 0.1 s late (LateButtons): R2, pressed a frame before the others of
+  the four, clicked. A shorter tap counts when it is let go. A game gets them at once, as before.
+- The quick menu keeps the input while it is open: the touch pad's movement went to the game under it. A mouse button
+  held in a program is let go when the menu or the PS4's keyboard opens, and the sticks too. A left stick still pushed
+  when the menu opened stepped down to Restart WinePS4: it steps after it was let go once.
+- A program given the controller isn't told keys and mouse in its first 3 s (20 s if it opened a controller in an earlier
+  run: desktop.ini, controller_opened). The first run after the update knows of none: a game that opens its controller
+  more than 3 s after its window has keys and the mouse until then, that once.
+- A controller that doesn't answer (scePadReadState fails, or it isn't connected) stays connected for programs with
+  nothing pressed for 5 s; it was taken from Windows at once and made again. A button held all through isn't a second click
+  of the desktop. (Why it happened on the console isn't known: v01.55's log has only Windows' lines for a new controller.)
+- A game's window made again within half a second keeps the controller. A Files window under a full-screen game no longer
+  counts as the one in front.
+- **Touch pad moves a game's pointer** (Settings, WINEPS4_PAD_TOUCH=0 off): while the game has the controller and shows a
+  pointer, a finger drawn across the touch pad moves it and Cross clicks; any other button or a stick, or 6 s, ends it.
+- **Controller log** (Settings, WINEPS4_PAD_LOG=0 off): "shell: controllers: ..." for each change of owner, its reason.
+- Host test: tests/padowner.cpp (its build line is at its top).
+
+**The quick menu and the frame counter**
+- The quick menu is a sheet at the right with the game's cover and name, a row for each choice without explanations, and
+  the state (Game/Pointer, On/Off) at the right. What asks twice turns red.
+- The frame counter is the desktop's own (desktop.ini, frame_counter and frame_counter_corner): the frames the program in
+  front presents, also those the desktop never drew (the driver's messages say how many were dropped), the time of one,
+  and the GPU's time. Settings' global DXVK_HUD switch is gone; an env.txt with DXVK_HUD=fps turns the counter on instead.

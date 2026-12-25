@@ -25,6 +25,7 @@
 #include <string.h>
 #include <pthread.h>
 #include <errno.h>
+#include <time.h>
 #include <unistd.h>
 #include <sys/mman.h>
 #include <tmmintrin.h>
@@ -43,6 +44,22 @@ WINE_DEFAULT_DEBUG_CHANNEL(vulkan);
 extern void ps4kit_set_window_present( void (*hook)( unsigned long long surface, const void *pixels, unsigned width,
                                                      unsigned height, unsigned row_bytes, int bgra ) );
 extern void ps4kit_set_log( void (*log)( const char *line ) );
+
+/* (v01.56) The same without the wait for the GPU in the present: begin in the present, on the program's thread; show on
+ * a thread of the window system's once the GPU has drawn the frame (which is no Wine thread) */
+struct ps4kit_window_frame
+{
+    unsigned long long surface;
+    const void *pixels;
+    unsigned width, height, row_bytes;
+    int bgra;
+    int vsync;
+    unsigned char app[192] __attribute__((aligned(8)));
+};
+C_ASSERT( sizeof(struct ps4_display_header) <= sizeof(((struct ps4kit_window_frame *)0)->app) );
+extern void ps4kit_set_window_frames( int (*begin)( struct ps4kit_window_frame *frame ),
+                                      void (*show)( struct ps4kit_window_frame *frame ) );
+extern int ps4kit_gpu_load( unsigned *frame_us, unsigned *busy_permille );
 
 /* Settings > Diagnostics > Vulkan log (WINEPS4_VULKAN_LOG=0: none) */
 static void vulkan_log( const char *line )
@@ -93,10 +110,8 @@ static const struct client_surface_funcs ps4drv_client_surface_funcs =
     .present = ps4drv_client_surface_present,
 };
 
-/* A frame the GPU has drawn for a surface (ps4-kit's window system, in vkQueuePresentKHR): into its window's
- * client area, on the desktop's copy of the top-level window it is in */
-static void present_frame( unsigned long long host, const void *pixels, unsigned width, unsigned height,
-                           unsigned row_bytes, int bgra )
+/* The window of a headless surface, 0 if it has none (any more) */
+static HWND surface_window( unsigned long long host )
 {
     struct ps4_client_surface *surface;
     HWND hwnd = 0;
@@ -109,6 +124,16 @@ static void present_frame( unsigned long long host, const void *pixels, unsigned
             break;
         }
     pthread_mutex_unlock( &surfaces_lock );
+    return hwnd;
+}
+
+/* A frame the GPU has drawn for a surface (ps4-kit's window system, in vkQueuePresentKHR): into its window's
+ * client area, on the desktop's copy of the top-level window it is in */
+static void present_frame( unsigned long long host, const void *pixels, unsigned width, unsigned height,
+                           unsigned row_bytes, int bgra )
+{
+    HWND hwnd = surface_window( host );
+
     if (hwnd) ps4drv_present_pixels( hwnd, pixels, width, height, row_bytes, bgra );
 }
 
@@ -157,6 +182,7 @@ static BOOL queue_frame( const struct ps4_display_header *msg, const void *pixel
     const size_t row_size = (size_t)(msg->right - msg->left) * 4, rows = msg->bottom - msg->top, size = row_size * rows;
     struct queued_frame *frame;
     const char *src = pixels;
+    int lost = 0;  /* (v01.56) the frames the ones replaced stood for: the desktop's frame counter has them too */
     char *dst;
     size_t y;
     int i;
@@ -178,7 +204,11 @@ static BOOL queue_frame( const struct ps4_display_header *msg, const void *pixel
 
     pthread_mutex_lock( &frames_lock );
     i = frame_sending == 0 ? 1 : 0;
-    if (frame_pending == i) frame_pending = -1;  /* (the desktop had no time for it: this one instead) */
+    if (frame_pending == i)  /* (the desktop had no time for it: this one instead) */
+    {
+        lost = frames[i].msg.caption_left;
+        frame_pending = -1;
+    }
     pthread_mutex_unlock( &frames_lock );
 
     frame = &frames[i];
@@ -194,6 +224,8 @@ static BOOL queue_frame( const struct ps4_display_header *msg, const void *pixel
 
     pthread_mutex_lock( &frames_lock );
     frame->msg = *msg;
+    if (frame_pending >= 0) lost += frames[frame_pending].msg.caption_left;
+    frame->msg.caption_left += lost;
     frame_pending = i;
     pthread_cond_signal( &frames_cond );
     pthread_mutex_unlock( &frames_lock );
@@ -215,6 +247,7 @@ static struct
     struct ps4_frame_shm *head;
     size_t map_size;
     unsigned int number, count, next;
+    int dropped;                 /* (v01.56) frames dropped since the last one that went */
     char name[64];
 } shm_frames;
 static pthread_mutex_t present_lock = PTHREAD_MUTEX_INITIALIZER;
@@ -234,20 +267,21 @@ static BOOL shm_frames_make( size_t frame_size )
     snprintf( shm_frames.name, sizeof(shm_frames.name), PS4_FRAME_SHM_NAME, (int)getpid(), ++shm_frames.number );
     if ((fd = ps4_named_shm( shm_frames.name, size )) == -1)
     {
-        ERR( "no shared memory for frames (%s): %s; through the socket\n", shm_frames.name, strerror( errno ));
+        fprintf( stderr, "wineps4.drv: no shared memory for frames (%s): %s; through the socket\n", shm_frames.name, strerror( errno ));
         return FALSE;
     }
     p = mmap( NULL, size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0 );
     close( fd );
     if (p == MAP_FAILED)
     {
-        ERR( "frames' shared memory not mapped: %s; through the socket\n", strerror( errno ));
+        fprintf( stderr, "wineps4.drv: frames' shared memory not mapped: %s; through the socket\n", strerror( errno ));
         ps4_named_shm_unlink( shm_frames.name );
         return FALSE;
     }
     shm_frames.head = p;
     shm_frames.map_size = size;
     shm_frames.head->slot_size = (uint32_t)slot;
+    shm_frames.head->shown = shm_frames.count;
     shm_frames.head->magic = PS4_FRAME_SHM_MAGIC;
     return TRUE;
 }
@@ -276,6 +310,17 @@ static void shm_frames_copy( uint32_t *dst, const char *src, unsigned row_bytes,
     }
 }
 
+/* whether frames go through shared memory (from a Wine thread the first time) */
+static BOOL shm_frames_on(void)
+{
+    if (!shm_frames.state)
+    {
+        const char *setting = getenv( "WINEPS4_FRAMES_SHM" );
+        shm_frames.state = (setting && !strcmp( setting, "0" )) || !ps4drv_display_ready() ? -1 : 1;
+    }
+    return shm_frames.state > 0;
+}
+
 /* TRUE: the frame went (or was dropped) through shared memory */
 static BOOL shm_frame( const struct ps4_display_header *msg, const void *pixels, unsigned row_bytes )
 {
@@ -284,12 +329,7 @@ static BOOL shm_frame( const struct ps4_display_header *msg, const void *pixels,
     struct ps4_frame_shm *h;
     unsigned int i, k;
 
-    if (!shm_frames.state)
-    {
-        const char *setting = getenv( "WINEPS4_FRAMES_SHM" );
-        shm_frames.state = (setting && !strcmp( setting, "0" )) || !ps4drv_display_ready() ? -1 : 1;
-    }
-    if (shm_frames.state < 0) return FALSE;
+    if (!shm_frames_on()) return FALSE;
 
     if ((!shm_frames.head || shm_frames.head->slot_size < size) && !shm_frames_make( size ))
     {
@@ -304,17 +344,28 @@ static BOOL shm_frame( const struct ps4_display_header *msg, const void *pixels,
     }
     if (k == 2)  /* both still unread: the desktop had no time for this one */
     {
+        shm_frames.dropped++;
         return TRUE;
     }
     shm_frames_copy( (uint32_t *)((char *)h + PS4_FRAME_SHM_HEAD + (size_t)i * h->slot_size), pixels, row_bytes,
                      cols, rows, msg->flags & PS4_PIXELS_RGBA );
     __sync_synchronize();
+#ifndef WINEPS4_LITE
+    {
+        unsigned int frame_us, permille;
+        ps4kit_gpu_load( &frame_us, &permille );
+        h->gpu_frame_us = frame_us;
+        h->gpu_permille = permille;
+    }
+#endif
     h->sent[i] = ++shm_frames.count;
     shm_frames.next = i ^ 1;
     note.type = PS4_DISPLAY_FRAME_SHM;
     note.client_left = (int)i;
     note.client_top = (int)shm_frames.number;
     note.client_right = (int)shm_frames.count;
+    note.caption_left += shm_frames.dropped;  /* (the desktop's frame counter: the program's frames, all of them) */
+    shm_frames.dropped = 0;
     if (!ps4drv_send( &note, NULL, 0 ))
     {
         h->done[i] = h->sent[i];  /* (no desktop: nobody will read it) */
@@ -322,20 +373,20 @@ static BOOL shm_frame( const struct ps4_display_header *msg, const void *pixels,
     return TRUE;
 }
 
-/* A frame for a window's client area (Vulkan's above, OpenGL's: opengl.c), sent to the desktop as pixels of the
- * top-level window it is in; rows top-down, row_bytes apart */
-void ps4drv_present_pixels( HWND hwnd, const void *pixels, unsigned width, unsigned height, unsigned row_bytes, int bgra )
+/* The message for a frame of a window's client area: where it is in the top-level window it is in; FALSE: nothing of
+ * it shows */
+static BOOL frame_message( struct ps4_display_header *header, HWND hwnd, unsigned width, unsigned height, int bgra )
 {
     struct ps4_display_header msg = { .type = PS4_DISPLAY_PIXELS };
     RECT window, client;
     HWND top;
     UINT dpi;
 
-    if (!(top = NtUserGetAncestor( hwnd, GA_ROOT ))) return;
+    if (!(top = NtUserGetAncestor( hwnd, GA_ROOT ))) return FALSE;
 
     /* where its client area is in the top-level window's surface (its whole window: wineps4.drv's surfaces are) */
     dpi = NtUserGetDpiForWindow( hwnd );
-    if (!NtUserGetWindowRect( top, &window, dpi ) || !NtUserGetClientRect( hwnd, &client, dpi )) return;
+    if (!NtUserGetWindowRect( top, &window, dpi ) || !NtUserGetClientRect( hwnd, &client, dpi )) return FALSE;
     NtUserMapWindowPoints( hwnd, 0, (POINT *)&client, 2, dpi );
     msg.hwnd   = (UINT_PTR)top;
     msg.width  = window.right - window.left;
@@ -344,8 +395,9 @@ void ps4drv_present_pixels( HWND hwnd, const void *pixels, unsigned width, unsig
     msg.top    = max( client.top - window.top, 0 );
     msg.right  = min( msg.left + (int)width, msg.width );
     msg.bottom = min( msg.top + (int)height, msg.height );
-    if (!bgra) msg.flags = PS4_PIXELS_RGBA;
-    if (msg.right <= msg.left || msg.bottom <= msg.top) return;
+    msg.flags = PS4_PIXELS_FRAME | (bgra ? 0 : PS4_PIXELS_RGBA);
+    msg.caption_left = 1;  /* (v01.56: one frame) */
+    if (msg.right <= msg.left || msg.bottom <= msg.top) return FALSE;
     /* Only a complete top-level presentation. Child surfaces and GDI dirty rectangles
      * must keep their original position and size. */
     if (hwnd == top && !window.left && !window.top && window.right == PS4_DISPLAY_WIDTH &&
@@ -354,7 +406,17 @@ void ps4drv_present_pixels( HWND hwnd, const void *pixels, unsigned width, unsig
         width <= PS4_DISPLAY_WIDTH && height <= PS4_DISPLAY_HEIGHT &&
         (width < PS4_DISPLAY_WIDTH || height < PS4_DISPLAY_HEIGHT))
         msg.flags |= PS4_PIXELS_FIT;
+    *header = msg;
+    return TRUE;
+}
 
+/* A frame for a window's client area (Vulkan's above, OpenGL's: opengl.c), sent to the desktop as pixels of the
+ * top-level window it is in; rows top-down, row_bytes apart */
+void ps4drv_present_pixels( HWND hwnd, const void *pixels, unsigned width, unsigned height, unsigned row_bytes, int bgra )
+{
+    struct ps4_display_header msg;
+
+    if (!frame_message( &msg, hwnd, width, height, bgra )) return;
     /* Multiple swapchains share the mapping and socket queue. Keep the mapping alive
      * through notification (including send failure) and reserve one producer at a time. */
     pthread_mutex_lock( &present_lock );
@@ -362,6 +424,62 @@ void ps4drv_present_pixels( HWND hwnd, const void *pixels, unsigned width, unsig
         ps4drv_send_frame( &msg, pixels, row_bytes );
     pthread_mutex_unlock( &present_lock );
 }
+
+#ifndef WINEPS4_LITE
+/* (v01.56) Until the desktop has put the frame just sent on the screen: a program that draws with VSync then gives one
+ * frame for each refresh, none is replaced before it was seen, and a program that is ahead waits as with a PC's
+ * screen. (Without it nothing on the way waited for a refresh: only the program's own or DXVK's frame rate limit,
+ * whose clock isn't the display's.) After the frame is sent and not before the next one: the program's next present
+ * waits for this too, so one frame less is under way and what is played answers a refresh sooner. A desktop that shows
+ * something else takes no frames: after 50 ms the program goes on without waiting, until one is taken again. */
+static void wait_shown(void)
+{
+    static BOOL gave_up;
+    static uint32_t seen;
+    const struct ps4_frame_shm *h = shm_frames.head;
+    struct timespec start, now;
+
+    if (!h || (int)(h->shown - shm_frames.count) >= 0) return;
+    if (gave_up && h->shown == seen) return;
+    gave_up = FALSE;
+    clock_gettime( CLOCK_MONOTONIC, &start );
+    while ((int)(h->shown - shm_frames.count) < 0)
+    {
+        usleep( 500 );
+        clock_gettime( CLOCK_MONOTONIC, &now );
+        if ((now.tv_sec - start.tv_sec) * 1000 + (now.tv_nsec - start.tv_nsec) / 1000000 >= 50)
+        {
+            gave_up = TRUE;
+            seen = h->shown;
+            break;
+        }
+    }
+}
+
+/* (v01.56) Settings > Diagnostics > Frames overlap (WINEPS4_FRAMES_OVERLAP=0: the present waits for the GPU and copies
+ * the frame itself, as before). The GPU stood still from the end of a frame until the program's thread had woken, copied
+ * the frame (8 MiB, some 3 ms) and handed over the next one's work. */
+static int begin_frame( struct ps4kit_window_frame *frame )
+{
+    HWND hwnd = surface_window( frame->surface );
+
+    if (!shm_frames_on()) return 0;
+    if (!hwnd || !frame_message( (struct ps4_display_header *)frame->app, hwnd, frame->width, frame->height, frame->bgra ))
+        ((struct ps4_display_header *)frame->app)->type = 0;  /* (nothing to show) */
+    return 1;
+}
+
+static void show_frame( struct ps4kit_window_frame *frame )
+{
+    const struct ps4_display_header *msg = (const struct ps4_display_header *)frame->app;
+
+    if (!msg->type) return;
+    pthread_mutex_lock( &present_lock );
+    if (!shm_frame( msg, frame->pixels, frame->row_bytes )) queue_frame( msg, frame->pixels, frame->row_bytes );
+    if (frame->vsync) wait_shown();  /* (at once for a frame that didn't go through shared memory) */
+    pthread_mutex_unlock( &present_lock );
+}
+#endif
 
 static VkResult PS4DRV_vulkan_surface_create( HWND hwnd, const struct vulkan_instance *instance, VkSurfaceKHR *handle,
                                               struct client_surface **client )
@@ -430,10 +548,11 @@ UINT PS4DRV_VulkanInit( UINT version, void *vulkan_handle, const struct vulkan_d
     /* WinePS4's image without the GPU's driver (Windows' background programs, launchers): no Vulkan */
     return STATUS_NOT_SUPPORTED;
 #else
-    const char *log = getenv( "WINEPS4_VULKAN_LOG" );
+    const char *log = getenv( "WINEPS4_VULKAN_LOG" ), *overlap = getenv( "WINEPS4_FRAMES_OVERLAP" );
 
     if (!log || strcmp( log, "0" )) ps4kit_set_log( vulkan_log );
     ps4kit_set_window_present( present_frame );
+    if (!overlap || strcmp( overlap, "0" )) ps4kit_set_window_frames( begin_frame, show_frame );
     *driver_funcs = &ps4drv_vulkan_driver_funcs;
     return STATUS_SUCCESS;
 #endif

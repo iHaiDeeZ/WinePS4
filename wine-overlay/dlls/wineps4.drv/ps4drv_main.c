@@ -83,7 +83,8 @@ failed:
 
 static void lost_display(void)
 {
-    ERR( "lost the WinePS4 desktop: %s\n", strerror( errno ));
+    /* (not through Wine's debug channels: ps4drv_send is called from the frame thread too, vulkan.c) */
+    fprintf( stderr, "wineps4.drv: lost the WinePS4 desktop: %s\n", strerror( errno ));
     close( display_fd );
     display_fd = -1;
     display_failed = TRUE;

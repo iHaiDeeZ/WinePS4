@@ -59,6 +59,8 @@ struct Input {
     // (v01.31) every controller's buttons held now, the PS4's bits (ORBIS_PAD_BUTTON_*) OR'ed: Settings
     // takes new quick menu buttons from them
     uint32_t pad_raw = 0;
+    // (v01.56) game mode: the touch pad is the program's mouse now (input_set_touch_mouse)
+    bool touch_mouse = false;
 };
 
 void input_open();
@@ -70,6 +72,11 @@ void input_set_pointer_speed(int speed);
 void input_set_stick_speed(int speed);
 // Game mode: the controllers don't move the pointer nor press the desktop's buttons (programs get them)
 void input_set_game_mode(bool on);
+// (v01.56) In game mode, whether the first controller's touch pad may be the program's mouse, and whether
+// the program shows a pointer now: a finger drawn across the pad moves it, the pad's press and Cross click
+void input_set_touch_mouse(bool allowed, bool pointer_shown);
+// (v01.56) A line in wine.log about the controllers (Settings > Diagnostics > Controller log)
+void input_pad_log(const char *format, ...) __attribute__((format(printf, 1, 2)));
 // Puts the pointer at (x, y): the D-pad steps it through a menu's items
 void input_warp(float x, float y);
 // (v01.19) The Library: the left stick steps like the D-pad (its repeat too) instead of moving the

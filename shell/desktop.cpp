@@ -48,6 +48,7 @@
 #include "library.h"
 #include "nosteam.h"
 #include "picture.h"
+#include "padowner.h"
 #include "ps4_canvas.h"
 #include "screen.h"
 #include "winwindows.h"
@@ -115,7 +116,6 @@ struct QuickMenu {
     std::string title, name;  // its title, its file name (lower case: game mode's choice is kept by it)
     bool game_on = false;     // the controller was its (game mode)
     std::string confirm;      // the item that asks to be picked again ("quit", "restart", "exit")
-    bool hold_pads = false;   // after it closed: the programs get no buttons until all are let go
 } qmenu;
 // a program the quick menu asked to quit: ended if it still runs when `at` comes
 struct QuitWait {
@@ -131,9 +131,14 @@ struct QuickCapture {
     double since = 0, started = 0;
     std::string note;           // why the last ones were refused
 } quick_set;
+// (v01.56) The frame counter (the quick menu, Settings > Apps; desktop.ini frame_counter=,
+// frame_counter_corner=): the program's in front, in a corner of the screen, over everything but the Library
+bool frame_counter = false;
+int frame_counter_corner = 0;  // 0 top left, 1 top right, 2 bottom left, 3 bottom right
 // programs (file names, lower case) the player gave back to the pointer with L1+L2+R1+R2, and those
 // given the controllers although they opened none (they get them as keys and the mouse)
 std::set<std::string> pad_declined, pad_given;
+std::set<std::string> pad_opens;  // (v01.56) those that opened a controller, in an earlier run too
 // game mode now (update_game_mode)
 struct GameMode {
     bool on = false;    // the controllers are the program's
@@ -498,14 +503,22 @@ void save_desktop() {
         };
         std::fprintf(f, "controller_declined=%s\n", join(pad_declined).c_str());
         std::fprintf(f, "controller_given=%s\n", join(pad_given).c_str());
+        std::fprintf(f, "controller_opened=%s\n", join(pad_opens).c_str());
         std::fprintf(f, "display_area=%s\n", display_area_auto ? "auto" : std::to_string(display_area).c_str());
         std::fprintf(f, "start_screen=%s\n", lib.start ? "library" : "desktop");
         if (quick_buttons)
             std::fprintf(f, "quick_menu=0x%x\n", quick_buttons);
         else
             std::fprintf(f, "quick_menu=off\n");
+        std::fprintf(f, "frame_counter=%d\n", frame_counter ? 1 : 0);
+        std::fprintf(f, "frame_counter_corner=%d\n", frame_counter_corner);
         std::fclose(f);
     }
+}
+
+void set_frame_counter(bool on) {
+    frame_counter = on;
+    save_desktop();
 }
 
 // The wallpaper (and its blurred copy) for b; false with why in error (a photo that won't load)
@@ -567,8 +580,9 @@ void load_desktop() {
                 pad_mode = PadMode::Pointer;
             else if (l == "controller=programs")
                 pad_mode = PadMode::Programs;
-            else if (l.rfind("controller_declined=", 0) == 0 || l.rfind("controller_given=", 0) == 0) {
-                std::set<std::string> &names = l[11] == 'd' ? pad_declined : pad_given;
+            else if (l.rfind("controller_declined=", 0) == 0 || l.rfind("controller_given=", 0) == 0 ||
+                     l.rfind("controller_opened=", 0) == 0) {
+                std::set<std::string> &names = l[11] == 'd' ? pad_declined : l[11] == 'g' ? pad_given : pad_opens;
                 std::string rest = l.substr(l.find('=') + 1);
                 for (size_t at = 0; at < rest.size();) {
                     const size_t bar = rest.find('|', at);
@@ -582,6 +596,10 @@ void load_desktop() {
                 const uint32_t b = l == "quick_menu=off" ? 0u : static_cast<uint32_t>(std::strtoul(l.c_str() + 11, nullptr, 0));
                 quick_buttons = b == 0 || !input_combo_taken(b, why) ? b : input_quick_combo_default();
                 input_set_quick_combo(quick_buttons);
+            } else if (l.rfind("frame_counter=", 0) == 0) {
+                frame_counter = l != "frame_counter=0";
+            } else if (l.rfind("frame_counter_corner=", 0) == 0) {
+                frame_counter_corner = std::clamp(std::atoi(l.c_str() + 21), 0, 3);
             } else if (l == "start=library" || l == "start_screen=library") {
                 lib.start = true;
             } else if (l == "start_screen=desktop") {
@@ -1346,7 +1364,10 @@ const Toggle TOGGLES[] = {
     {"Quick shader linking", "DXVK and Wine's own Direct3D draw with quickly linked shaders while the full ones are built (smooth); off: every new shader combination is built whole before its first draw (stutters, but never uses the quickly linked kind: a test if a game still freezes the GPU); applies to programs started after", "RADV_DEBUG", "", "nogpl"},
     {"Frames in shared memory", "A game's frames go to the desktop through memory both map: copied once, not through the socket (five copies of each 8 MiB frame before v01.10); off: through the socket; applies to programs started after", "WINEPS4_FRAMES_SHM", "", "0"},
     {"Full-screen games shown directly", "A full-screen game's frame goes from its memory straight onto the screen (one copy, not three) while nothing of the desktop is over it; off: through its window and the desktop's scene, as before v01.12", "WINEPS4_FRAMES_DIRECT", "", "0"},
+    {"Frames overlap", "A game goes on with its next frame while the GPU finishes the last one and it is copied to the desktop, and one that draws with VSync gives a frame for each refresh of the screen; off: each frame waits for the GPU and the copy, and nothing paces it but its own limit, as before v01.56; needs Frames in shared memory; applies to programs started after", "WINEPS4_FRAMES_OVERLAP", "", "0"},
     {"Frames sent apart","A game's frames go to the desktop from a thread of their own and it doesn't wait for the desktop (off: in its present, as before v00.85)", "WINEPS4_FRAMES_ASYNC", "", "0"},
+    {"Touch pad moves a game's pointer", "While a game has the controller and shows a pointer (a menu that needs a mouse), a finger drawn across the touch pad moves it and Cross or the pad's press clicks; the first other button or stick, or six seconds, and they are the game's again; its pointer isn't drawn while only the controller is used; off: the touch pad is only the Back button, as before v01.56; applies at once", "WINEPS4_PAD_TOUCH", "", "0"},
+    {"Controller log", "Who has the controllers in wine.log, a line at each change with its reason: the pointer, a program (as a controller or as keys and the mouse) or the quick menu, and a controller that stops answering; applies at once", "WINEPS4_PAD_LOG", "", "0"},
     {"USB mouse read directly", "The USB mouse's own reports (libSceUsbd) instead of the PS4's mouse library; applies when WinePS4 starts again. Closed other than by Power > Exit: plug the mouse in again for the PS4's menus", "WINEPS4_USB_MOUSE", "", "0"},
     {"Shared code test", "Tests whether programs' processes could share one copy of Windows' DLLs: each program, as it starts, maps the same 8 MiB of code from a file and from shared memory, runs it and says in wine.log what it cost its memory; applies when WinePS4 starts again", "WINEPS4_CODESHARE_PROBE", "1", ""},
     {"Fast waits", "Windows' events, mutexes and semaphores are kept in shared memory and every program changes and waits on them itself, not through Wine's server (as Proton's ntsync); off: every wait goes through wineserver, as before v01.09; applies when WinePS4 starts again", "WINEPS4_FAST_SYNC", "", "0"},
@@ -1502,6 +1523,9 @@ std::vector<Window> windows;  // back to front
 int next_id = 1;
 // the desktop's own windows over Windows programs' (one clicked or opened last), or under them
 bool desktop_on_top = false;
+// (v01.56) ... and no program's full-screen window covers it (a game started from Files: the controllers, the
+// quick menu and clicks took the covered Files window for the one in front)
+bool desktop_in_front() { return desktop_on_top && !winwin_full_screen(); }
 std::vector<WinTask> program_tasks;  // Windows programs' windows with a taskbar button (this frame's)
 
 enum class Popup { None, Start, Power };
@@ -1634,6 +1658,14 @@ std::string last_click_key;
 std::string dpad_row_key;  // (v01.37) the Files row the D-pad put the pointer on; cleared when the pointer moves
 int dragging = 0;  // a window being moved by its title bar
 uint32_t wine_buttons = 0;  // buttons pressed over a Windows program's window, not let go yet
+// (v01.56) lets go of those of them, where the pointer is
+void release_wine_buttons(uint32_t buttons) {
+    const uint32_t up = wine_buttons & buttons;
+    if (!up)
+        return;
+    wine_buttons &= ~up;
+    winwin_mouse_by(0, 0, ((up & BTN_CLICK) ? 0x0004 : 0) | ((up & BTN_MENU) ? 0x0010 : 0) | ((up & BTN_MIDDLE) ? 0x0040 : 0));
+}
 float drag_dx = 0, drag_dy = 0;
 
 Window *find_window(int id) {
@@ -1956,6 +1988,7 @@ void refresh_processes(bool force = false) {
 struct PerfLog {
     double when = 0, drawing = 0, longest = 0;
     int frames = 0, quick = 0;  // (quick: only programs' changed pixels copied in, winwin_patch)
+    WinFrames seen;             // (v01.56) the frames of the program in front, at the last line
 } perf;
 
 void perf_frame(double seconds, bool quick) {
@@ -1995,6 +2028,14 @@ void perf_tick(double t) {
         // (its largest free run: what a 64 MiB chunk or a new process's heap needs; the figure until v00.72)
         std::snprintf(text, sizeof text, " (the largest run %llu MiB)", memory_run >> 20);
         line += text;
+        // (v01.56) the frames the program in front presented, those the desktop had no time to show too
+        const WinFrames now = winwin_frames(winwin_active());
+        if (now.presented && now.hwnd == perf.seen.hwnd && now.count > perf.seen.count && now.at > perf.seen.at) {
+            std::snprintf(text, sizeof text, "; the program in front presented %.1f frames a second",
+                          (now.count - perf.seen.count) / (now.at - perf.seen.at));
+            line += text;
+        }
+        perf.seen = now;
         unsigned long long section_bytes = 0;
         if (const unsigned long long sections = ps4_sections_direct(&section_bytes)) {
             std::snprintf(text, sizeof text, "; sections in it %llu MiB (%llu)", section_bytes >> 20, sections);
@@ -3997,7 +4038,7 @@ struct PageRow {
 const char *const PAGE_TOGGLES[] = {"WINEPS4_REAL_RAM", "WINEPS4_READ_AHEAD", "WINEPS4_SYSCALL_PROFILE", "RADV_PS4_TRACE", "RADV_PS4_TRACE_WAIT", "RADV_PS4_SAFE_PS_INPUT", "RADV_PS4_PRIM_ID_SAFE", "RADV_PS4_COMPUTE_UPLOAD", "RADV_PS4_HANG_END", "RADV_PS4_RASTER", "RADV_PS4_DRAW_COUNT", "WINEPS4_VM_TRIM_MB", "RADV_DEBUG", "WINEPS4_HANG_DUMP", "WINEDEBUG", "WINEPS4_VM_LOG", "WINEPS4_FILE_READ_LOG", "WINEPS4_SOCKET_LOG",
                                     "WINEPS4_VULKAN_LOG", "WINEPS4_AUDIO_LOG", "WINEPS4_CODE_PROFILE", "WINEPS4_SOUND_FIR",
                                     "WINEPS4_CRASH_TRACE", "WINEPS4_THREADS_RR", "WINEPS4_GPU_WAIT", "WINEPS4_FRAMES_SHM",
-                                    "WINEPS4_FRAMES_DIRECT", "WINEPS4_FRAMES_ASYNC", "WINEPS4_FAST_SYNC_32", "WINEPS4_FAST_QPC",
+                                    "WINEPS4_FRAMES_DIRECT", "WINEPS4_FRAMES_OVERLAP", "WINEPS4_FRAMES_ASYNC", "WINEPS4_FAST_SYNC_32", "WINEPS4_FAST_QPC",
                                     "WINEPS4_FAST_YIELD", "WINEPS4_VK_BATCH", "WINEPS4_VK_BATCH_LOG", "WINEPS4_CALL_PROBE",
                                     "WINEPS4_MEDIA", "WINEPS4_MEDIA_LOG", "WINEPS4_AUDIO_BUFFER_MS", "WINEPS4_XACT_READ_AHEAD", "WINEPS4_XACT_BANK_OFFSET",
                                     "WINE_HEAP_DELAY_FREE", "WINE_HEAP_ZERO_MEMORY",
@@ -4333,7 +4374,7 @@ std::vector<PageRow> game_page_rows() {
         if (i > 0 && p.has_env("DXVK_HUD") && p.env_value("DXVK_HUD") == PAGE_HUDS[i].value)
             at = static_cast<int>(i);
     }
-    choice("hud", "Frame counter", std::string("DXVK's, in the corner (Settings > Apps has it ") + (env_get("DXVK_HUD").empty() ? "off" : "on") + " for all)",
+    choice("hud", "DXVK's counter", "DXVK's own figures, drawn into the game (WinePS4's frame counter: the quick menu, or Settings > Apps)",
            names, at);
     names = {"Off"};
     at = 0;
@@ -5702,6 +5743,7 @@ Rect rules_card(const Window &w) { return card_at(w, 150, 84); }
 Rect outside_card(const Window &w) { return card_at(w, 244, 84); }
 Rect dxvk_card(const Window &w) { return card_at(w, 338, 84); }
 Rect fps_card(const Window &w) { return card_at(w, 432, 84); }
+constexpr int FPS_SEGMENT_W = 112;
 // (v01.23) Steam games without the Steam client, and per-game settings: two half cards
 Rect nosteam_card(const Window &w) { Rect r = card_at(w, 526, 84); r.w = (r.w - 10) / 2; return r; }
 Rect profiles_card(const Window &w) {
@@ -7396,8 +7438,9 @@ std::string settings_hit(const Window &w, float px, float py) {
             if (quick_button(w, i).contains(px, py))
                 return "quickbtn" + std::to_string(i);
     } else if (w.page == PAGE_APPS) {
-        if (fps_card(w).contains(px, py))
-            return "fps";
+        for (int i = 0; i < 5; i++)
+            if (segment(fps_card(w), i, 5, FPS_SEGMENT_W).contains(px, py))
+                return "fps" + std::to_string(i);
         if (nosteam_card(w).contains(px, py))
             return "nosteam";
         if (profiles_card(w).contains(px, py))
@@ -7705,11 +7748,13 @@ void settings_click(Window &w, const std::string &part) {
         env_set("WINEPS4_PROFILES", on ? "" : "0");
         toast = Toast{on ? "Games read their own settings (Library > Triangle > Game settings): from the next game started"
                          : "Games' own settings are left unread: from the next game started", now_seconds() + 3};
-    } else if (part == "fps") {
-        const bool on = env_get("DXVK_HUD").empty();
-        env_set("DXVK_HUD", on ? "fps" : "");
-        toast = Toast{on ? "Games through DXVK show their frames per second: from the next game started"
-                         : "No frame counter from the next game started", now_seconds() + 3};
+    } else if (part.rfind("fps", 0) == 0) {  // Off, or on in a corner
+        const int i = number_after(part, "fps");
+        if (i > 0)
+            frame_counter_corner = std::clamp(i - 1, 0, 3);
+        set_frame_counter(i > 0);
+        if (i > 0)
+            toast = Toast{"The frame counter shows over the program in front", now_seconds() + 3};
     } else if (part == "autokb") {
         auto_keyboard = !auto_keyboard;
         save_desktop();
@@ -8929,14 +8974,15 @@ void draw_apps_page(Canvas &c, const Window &w) {
     c.text(dr.x + 66, dr.y + 58, "Direct3D 8 to 11 through DXVK and Vulkan; off: Wine's own Direct3D, which has no GPU here", 13,
            TEXT3, Weight::Regular, dr.w - 180);
     draw_switch(c, dr, env_get("WINEPS4_DXVK") != "0");
-    // frames per second in games (DXVK's own counter: #3)
+    // the frame counter (#3; v01.56: WinePS4's own, for every program, at once)
     const Rect fr = fps_card(w);
-    panel(c, fr.x, fr.y, fr.w, fr.h, 6, hover == id + "fps" ? CARD_HOT : CARD, CARD_BORDER);
+    panel(c, fr.x, fr.y, fr.w, fr.h, 6, CARD, CARD_BORDER);
     draw_icon(c, Icon::Gauge, fr.x + 34, fr.y + fr.h / 2.f, 26);
-    c.text(fr.x + 66, fr.y + 34, "Frame counter in games", 16, TEXT);
-    c.text(fr.x + 66, fr.y + 58, "Frames per second in the corner of Direct3D 8-11 games (DXVK's); from the next game started", 13,
-           TEXT3, Weight::Regular, fr.w - 180);
-    draw_switch(c, fr, !env_get("DXVK_HUD").empty());
+    c.text(fr.x + 66, fr.y + 34, "Frame counter", 16, TEXT);
+    c.text(fr.x + 66, fr.y + 58, "Frames a second and the time of each, of the program in front", 13, TEXT3, Weight::Regular,
+           fr.w - 100 - 5 * FPS_SEGMENT_W);
+    const char *const corners[] = {"Off", "Top left", "Top right", "Bottom left", "Bottom right"};
+    draw_segments(c, fr, corners, 5, FPS_SEGMENT_W, frame_counter ? frame_counter_corner + 1 : 0, id + "fps");
     // (v01.23) Steam games without the Steam client (gbe_fork), games' own settings (the Library's page)
     const Rect nr = nosteam_card(w);
     panel(c, nr.x, nr.y, nr.w, nr.h, 6, hover == id + "nosteam" ? CARD_HOT : CARD, CARD_BORDER);
@@ -9347,7 +9393,7 @@ bool quick_frame_allowed() {
         return false;  // (the Library covers the programs' windows; the quick menu lies over them)
     if (popup != Popup::None || dragged.active || menu.open || dialog.open || !toast.text.empty() || job_status().running)
         return false;
-    if (desktop_on_top)
+    if (desktop_in_front())  // (v01.56: a Files window under a full-screen game made every frame a whole one)
         for (const Window &w : windows)
             if (!w.minimized)
                 return false;
@@ -9540,6 +9586,7 @@ struct BufferState {
     bool all = true;
     std::vector<WinRect> rects;
     WinRect pointer{};
+    WinRect counter{};  // (v01.56) where the frame counter was drawn in it
 };
 BufferState buffer_state[2];
 
@@ -9572,6 +9619,150 @@ void copy_rect(uint32_t *dst, const uint32_t *src, const WinRect &r) {
         rows(y0, y1);
 }
 
+// --- the frame counter (v01.56): the frames a second the program in front presents, and the time of each
+
+// Drawn once (a sprite, premultiplied) for each new text, twice a second, and put over the scene as it goes to
+// the screen, as the pointer is: it costs its own few thousand pixels a frame, also when a game's frame goes
+// straight from its memory to the screen (present_direct), and the scene never has it in it.
+struct FrameCounter {
+    WinFrames seen;           // at the last look
+    double looked = -10;
+    double fps = -1, ms = 0;  // (-1: not known yet)
+    double gpu_ms = -1;       // (a third figure, the GPU's time for a frame: shown once something sets it)
+    std::string text;         // what the sprite shows
+    Image sprite;             // (empty: not shown)
+    int x = 0, y = 0;         // on the scene
+} counter;
+
+// What draw draws on a canvas of w x h, as a premultiplied sprite: drawn over black and over white, which tells
+// each pixel's alpha (the canvas itself is opaque)
+template <typename Draw>
+Image make_sprite(int w, int h, const Draw &draw) {
+    Canvas black(w, h), white(w, h);
+    black.fill_rect(0, 0, w, h, rgb(0x000000));
+    white.fill_rect(0, 0, w, h, rgb(0xffffff));
+    draw(black);
+    draw(white);
+    Image img;
+    img.width = w, img.height = h;
+    img.pixels.resize(static_cast<size_t>(w) * h);
+    const uint32_t *const b = black.data(), *const t = white.data();
+    for (size_t i = 0; i < img.pixels.size(); i++) {
+        if (b[i] == t[i]) {
+            img.pixels[i] = b[i];  // (opaque)
+            continue;
+        }
+        const int alpha = 255 - std::max(0, static_cast<int>((t[i] >> 8) & 0xff) - static_cast<int>((b[i] >> 8) & 0xff));
+        img.pixels[i] = (b[i] & 0x00ffffffu) | (static_cast<uint32_t>(alpha) << 24);
+    }
+    return img;
+}
+
+constexpr int COUNTER_H = 46, COUNTER_MARGIN = 24;
+
+// "60 FPS | 16.7 ms": white on a dark pill, readable over any picture; each figure in a place of its own width,
+// so the pill keeps its size
+Image counter_sprite(double fps, double ms, double gpu_ms) {
+    struct Part {
+        std::string figure, unit;
+        const char *widest;
+    };
+    char s[32];
+    std::vector<Part> parts;
+    std::snprintf(s, sizeof s, "%.0f", std::min(fps, 999.0));
+    parts.push_back({s, "FPS", fps >= 99.5 ? "000" : "00"});
+    std::snprintf(s, sizeof s, ms >= 999.5 ? "999" : ms >= 99.95 ? "%.0f" : "%.1f", ms);
+    parts.push_back({fps > 0 ? s : "-", "ms", "00.0"});
+    if (gpu_ms >= 0) {
+        std::snprintf(s, sizeof s, gpu_ms >= 999.5 ? "999" : gpu_ms >= 99.95 ? "%.0f" : "%.1f", gpu_ms);
+        parts.push_back({s, "ms GPU", "00.0"});
+    }
+    constexpr int PX = 26, UNIT_PX = 17, PAD = 16, GAP = 6, BETWEEN = 25;
+    static Canvas measure(1, 1);
+    int w = 2 * PAD - BETWEEN;
+    for (const Part &p : parts)
+        w += measure.text_width(p.widest, PX, Weight::Bold) + GAP + measure.text_width(p.unit, UNIT_PX) + BETWEEN;
+    return make_sprite(w, COUNTER_H, [&](Canvas &c) {
+        c.fill_round_rect(0, 0, w, COUNTER_H, 10, rgb(0x000000, 0xb8));
+        int x = PAD;
+        for (size_t i = 0; i < parts.size(); i++) {
+            const Part &p = parts[i];
+            if (i)
+                c.fill_rect(x - BETWEEN / 2 - 1, 13, 1, COUNTER_H - 26, rgb(0xffffff, 0x40));
+            x += c.text_width(p.widest, PX, Weight::Bold);
+            c.text(x - c.text_width(p.figure, PX, Weight::Bold), 32, p.figure, PX, rgb(0xffffff), Weight::Bold);
+            x += GAP;
+            x += c.text(x, 32, p.unit, UNIT_PX, rgb(0xd0d0d0)) + BETWEEN;
+        }
+    });
+}
+
+// Once a turn of the loop: the program in front looked at twice a second. True when what is shown changed.
+bool counter_tick(double t) {
+    // (a game started from Files leaves desktop_on_top set: its full-screen window covers that)
+    const bool hidden = !frame_counter || lib.shown || (desktop_on_top && !winwin_full_screen());
+    const uint64_t front = hidden ? 0 : winwin_active();
+    if (!front) {
+        const bool shown = !counter.sprite.empty();
+        if (shown || counter.fps >= 0 || counter.seen.hwnd)
+            counter = FrameCounter{};
+        return shown;
+    }
+    if (t - counter.looked < 0.5)
+        return false;
+    counter.looked = t;
+    double gpu_share = 0;
+    if (!winwin_gpu(front, &counter.gpu_ms, &gpu_share))
+        counter.gpu_ms = -1;
+    const WinFrames now = winwin_frames(front);
+    if (now.hwnd != counter.seen.hwnd || now.presented != counter.seen.presented || now.count < counter.seen.count) {
+        counter.fps = -1;  // (another window: from its next frames)
+        counter.seen = now;
+    } else if (now.count > counter.seen.count) {
+        // (from the last frame of the last look to the newest: whole frames, not how many fell in half a second)
+        if (counter.seen.count && now.at > counter.seen.at) {
+            counter.ms = (now.at - counter.seen.at) * 1000 / (now.count - counter.seen.count);
+            counter.fps = 1000 / counter.ms;
+        }
+        counter.seen = now;
+    } else if (t - now.at > 1.5) {
+        counter.fps = 0;  // (none for a while: loading, stopped, or nothing to draw)
+    }
+    if (counter.fps < 0) {
+        const bool shown = !counter.sprite.empty();
+        counter.sprite = Image{};
+        counter.text.clear();
+        return shown;
+    }
+    char text[80];
+    std::snprintf(text, sizeof text, "%.0f %.1f %.1f", counter.fps, counter.fps > 0 ? counter.ms : 0.0, counter.gpu_ms);
+    if (counter.text != text)
+        counter.sprite = counter_sprite(counter.fps, counter.ms, counter.gpu_ms);
+    const bool right = frame_counter_corner & 1, bottom = frame_counter_corner & 2;
+    const int x = right ? W - COUNTER_MARGIN - counter.sprite.width : COUNTER_MARGIN;
+    const int y = bottom ? H - COUNTER_MARGIN - counter.sprite.height - (winwin_full_screen() ? 0 : TASKBAR_H) : COUNTER_MARGIN;
+    if (counter.text == text && x == counter.x && y == counter.y)
+        return false;
+    counter.text = text;
+    counter.x = x, counter.y = y;
+    return true;
+}
+
+// The counter over the scene src (W pixels a row), into the screen's dst: read from the scene only, the screen's
+// memory is slow to read. (sx, sy): where on both; where it was drawn comes back.
+WinRect counter_over(uint32_t *dst, const uint32_t *src, int sx, int sy) {
+    const Image &s = counter.sprite;
+    if (s.empty())
+        return WinRect{};
+    for (int y = 0; y < s.height; y++) {
+        const uint32_t *from = src + static_cast<size_t>(sy + y) * W + sx, *p = &s.pixels[static_cast<size_t>(y) * s.width];
+        uint32_t *to = dst + static_cast<size_t>(sy + y) * W + sx;
+        for (int x = 0; x < s.width; x++)
+            to[x] = over(from[x], p[x]);
+    }
+    return WinRect{sx, sy, s.width, s.height};
+}
+
 // (v01.12) Settings > Full-screen games shown directly (WINEPS4_FRAMES_DIRECT=0: off): a full-screen game's whole
 // frame copied from its memory onto the screen once, not into its window, the scene and then the screen
 bool present_direct(const Image &pointer, float px, float py, int hx, int hy) {
@@ -9589,6 +9780,7 @@ bool present_direct(const Image &pointer, float px, float py, int hx, int hy) {
                 std::memcpy(d + static_cast<size_t>(a) * W, s + static_cast<size_t>(a) * W, static_cast<size_t>(b - a) * W * 4);
                 __builtin_ia32_sfence();
             });
+            counter_over(d, s, counter.x, counter.y);
         }))
         return false;
     const int ox = static_cast<int>(px) - hx, oy = static_cast<int>(py) - hy;
@@ -9654,9 +9846,32 @@ void present(const Canvas &scene, const Image &pointer, float px, float py, int 
                         dst[static_cast<size_t>(y) * W + x] = 0xff000000u;
             resample_rect(dst, src, p.x, p.y, p.x + p.w, p.y + p.h);
         }
+        // (and the frame counter: always inside the area)
+        const WinRect &n = state.counter;
+        if (!scaled)
+            copy_rect(dst, src, n);
+        else
+            resample_rect(dst, src, n.x, n.y, n.x + n.w, n.y + n.h);
     }
     state.all = false;
     state.rects.clear();
+    // (v01.56) the frame counter, under the pointer
+    if (!scaled) {
+        state.counter = counter_over(dst, src, counter.x, counter.y);
+    } else if (const Image &s = counter.sprite; s.empty()) {
+        state.counter = WinRect{};
+    } else {
+        // (at its own size at its place in the area: over a copy of the scaled scene there, not over the screen's memory)
+        const bool right = counter.x > W / 2, bottom = counter.y > H / 2;
+        const int sx = right ? area_x + area_w - (W - counter.x) : area_x + counter.x;
+        const int sy = bottom ? area_y + area_h - (H - counter.y) : area_y + counter.y;
+        static std::vector<uint32_t> band;
+        band.resize(static_cast<size_t>(W) * s.height);
+        const uintptr_t row0 = reinterpret_cast<uintptr_t>(band.data()) - static_cast<uintptr_t>(sy) * W * 4;  // (sy's row: the band's first)
+        uint32_t *const under = reinterpret_cast<uint32_t *>(row0);
+        resample_rect(under, src, sx, sy, sx + s.width, sy + s.height);
+        state.counter = counter_over(dst, under, sx, sy);
+    }
     if (scaled) {
         px = area_x + px * area_w / W;
         py = area_y + py * area_h / H;
@@ -9696,13 +9911,29 @@ const ProcessView *process_view(int pid) {
     return nullptr;
 }
 
+// (v01.56) what programs have of each controller (game_keys too), and the buttons held at a change of owner
+PadState program_pads[PAD_COUNT];
+PadHeldBack program_held[PAD_COUNT];
+bool pad_picked = false;  // the quick menu's item changed the owner
+
+bool touch_mouse_on() {
+    const char *v = std::getenv("WINEPS4_PAD_TOUCH");
+    return !v || std::strcmp(v, "0") != 0;
+}
+
 bool update_game_mode(const Input &in, double t) {
-    const uint64_t active = desktop_on_top || keyboard_active() || lib.shown ? 0 : winwin_active();
-    const int pid = active ? winwin_pid(active) : 0;
+    static FrontProgram front;
+    static std::map<int, double> front_since;
+    PadFacts f;
+    f.over = lib.shown ? "the Library is shown" : keyboard_active() ? "the PS4's keyboard is open"
+           : desktop_in_front() ? "a window of the desktop's is in front" : nullptr;
+    const uint64_t active = f.over ? 0 : winwin_active();
+    const int pid = front.update(active ? winwin_pid(active) : 0, process_view(front.pid) != nullptr, f.over != nullptr, t);
     const ProcessView *p = pid ? process_view(pid) : nullptr;
     const std::string name = p ? lower(p->name) : std::string();
     const bool opened = p && p->controller;
-    const bool launcher = std::any_of(std::begin(PAD_LAUNCHERS), std::end(PAD_LAUNCHERS), [&](const char *l) { return name == l; });
+    if (opened && pad_opens.insert(name).second)
+        save_desktop();
     std::string told;
     if (in.pad_chord) {
         if (!pid || name.empty()) {
@@ -9714,16 +9945,16 @@ bool update_game_mode(const Input &in, double t) {
         }
         save_desktop();
     }
-    bool on = false;
-    if (pid && !name.empty() && pad_mode != PadMode::Pointer) {
-        if (pad_given.count(name))
-            on = true;
-        else if (!pad_declined.count(name))
-            on = pad_mode == PadMode::Programs || (opened && !launcher);
-    }
+    f.pid = pid, f.named = !name.empty(), f.opened = opened;
+    f.given = pad_given.count(name), f.declined = pad_declined.count(name), f.opened_before = pad_opens.count(name);
+    f.launcher = std::any_of(std::begin(PAD_LAUNCHERS), std::end(PAD_LAUNCHERS), [&](const char *l) { return name == l; });
+    f.mode = pad_mode == PadMode::Pointer ? 1 : pad_mode == PadMode::Programs ? 2 : 0;
+    std::erase_if(front_since, [](const auto &e) { return !process_view(e.first); });  // (ended: its number may come again)
+    f.front_for = pid ? t - front_since.try_emplace(pid, t).first->second : 0;
+    PadOwner owner = pad_owner(f);
     if (menu.open || dialog.open || popup != Popup::None)
-        on = false;  // (the desktop's menus and dialogs: the pointer's)
-    const bool keys = on && !opened;
+        owner = PadOwner{false, false, "a menu or dialog of the desktop's is open"};  // (the pointer's)
+    const bool on = owner.on, keys = owner.keys;
     if (on != game.on || keys != game.keys || (on && pid != game.pid)) {
         const std::string title = pid ? winwin_title(pid) : std::string();
         const std::string who = !title.empty() ? title : p ? p->name : std::string("The program");
@@ -9740,18 +9971,33 @@ bool update_game_mode(const Input &in, double t) {
     game.on = on, game.keys = keys, game.pid = pid, game.name = name;
     // (v01.31) the quick menu open: its buttons are the desktop's (the program's choice stays as it was);
     // after it closed, the program gets none until all that closed it are let go
-    input_set_game_mode(on && !qmenu.open);
-    const bool held = qmenu.open || qmenu.hold_pads;
-    // the programs' controllers: as they are while one has them (not as keys), else nothing pressed
-    for (int i = 0; i < PAD_COUNT; i++) {
-        PadState s = in.pads[i];
-        if (!on || keys || held) {
-            const bool connected = s.connected;
-            s = PadState{};
-            s.connected = connected;
-        }
-        gamepad_set(i, s);
+    const bool give = on && !qmenu.open;
+    input_set_game_mode(give);
+    // (v01.56) the touch pad as the mouse while the program shows a pointer (padowner.h: TouchMouse)
+    input_set_touch_mouse(give && !keys && touch_mouse_on(), give && winwin_cursor(pid).kind != WinCursor::Hidden);
+    // the programs' controllers: as they are while one has them (not as keys), else nothing pressed; when it
+    // gets them (the quick menu closed, L1+L2+R1+R2), nothing until each one's buttons were let go (v01.56)
+    static int given_to = 0;
+    if ((give ? pid : 0) != given_to) {
+        given_to = give ? pid : 0;
+        for (PadHeldBack &h : program_held)
+            h.all();
     }
+    for (int i = 0; i < PAD_COUNT; i++) {
+        PadState none;
+        none.connected = in.pads[i].connected;
+        program_pads[i] = give ? program_held[i].pass(in.pads[i]) : none;
+        gamepad_set(i, keys ? none : program_pads[i]);
+    }
+    // (v01.56) who has them now, in wine.log
+    static std::string logged;
+    const std::string has = qmenu.open ? std::string("the quick menu") : on ? name + (keys ? ", as keys and the mouse" : "") : "the pointer";
+    if (has != logged) {
+        logged = has;
+        input_pad_log("%s has the controller (%s)", has.c_str(),
+                      qmenu.open ? "opened" : in.pad_chord && pid ? "L1+L2+R1+R2" : pad_picked ? "picked in the quick menu" : owner.why);
+    }
+    pad_picked = false;
     return shown;
 }
 
@@ -9773,12 +10019,18 @@ struct StickKey {
 };
 const StickKey STICK_KEYS[4] = {{'W', 0x11}, {'S', 0x1f}, {'A', 0x1e}, {'D', 0x20}};  // up, down, left, right
 
-void game_keys(const Input &in, float dt) {
+void game_keys(float dt) {
     static PadState last;
     static uint8_t sticks = 0;  // STICK_KEYS held
     static float rem_x = 0, rem_y = 0, wheel_wait = 0;
     static uint32_t buttons = 0;  // the mouse's buttons held (1 left, 2 right)
-    const PadState s = game.on && game.keys && !qmenu.open && !qmenu.hold_pads ? in.pads[0] : PadState{};
+    PadState s;
+    if (game.on && game.keys)
+        for (const PadState &p : program_pads)  // (v01.56: the first connected one, not only the first user's)
+            if (p.connected) {
+                s = p;
+                break;
+            }
     for (const KeyMap &k : KEY_MAP)
         if ((s.buttons & k.pad) != (last.buttons & k.pad))
             winwin_key(k.vk, (s.buttons & k.pad) != 0, k.scan);
@@ -9825,54 +10077,72 @@ void game_keys(const Input &in, float dt) {
     last = s;
 }
 
+// (v01.56) The PS4's keyboard is open and the desktop waits for it: programs have nothing pressed meanwhile
+// (a stick held when it opened stayed pushed until it closed), nor what is held when it closes
+void programs_let_go(float dt) {
+    for (int i = 0; i < PAD_COUNT; i++) {
+        program_pads[i] = PadState{};
+        program_pads[i].connected = last_input.pads[i].connected;
+        program_held[i].all();
+        gamepad_set(i, program_pads[i]);
+    }
+    game_keys(dt);
+    release_wine_buttons(~0u);
+}
+
 // --- the quick menu (v01.31) -------------------------------------------------------------------------
 // The controller's buttons for it (Settings > System > Quick menu; the touch pad + L1 + R1) open it over
 // whatever is in front, a game too, and close it again. Quit the game in front (asked to close, ended if
 // it still runs 6 s later), give the controller to it or back to the pointer, type into it with the PS4's
 // keyboard, the Library, restart WinePS4 or exit to the PS4's menu. The game keeps running under it.
+// (v01.56) Each item is its label alone, with what it is set to at its right; asked twice, it says so itself.
 struct QuickItem {
-    std::string label, hint, action;
+    std::string label, action;
     bool enabled = true;
+    std::string value;  // at the right: who has the controller, On or Off
+    bool on = false;    // (the value in the accent colour)
 };
 
 std::vector<QuickItem> quick_items() {
     std::vector<QuickItem> items;
-    const std::string who = qmenu.title.empty() ? std::string("the program") : qmenu.title;
-    items.push_back({"Resume", qmenu.pid ? "Back to " + who + " (Circle)" : "Close this menu (Circle)", "resume"});
-    if (qmenu.pid)
-        items.push_back({qmenu.confirm == "quit" ? "Quit " + who + "? Cross again" : "Quit " + who,
-                         "Asked to close as Alt+F4 does; ended if it still runs 6 seconds later", "quit"});
-    else
-        items.push_back({"Quit game", "No program is in front", "quit", false});
-    if (!qmenu.name.empty())
-        items.push_back({qmenu.game_on ? "Controller: back to the pointer" : "Controller: give it to " + who,
-                         "Remembered for " + qmenu.name + " (L1+L2+R1+R2 does the same)", "pad"});
-    else
-        items.push_back({"Controller", "No program in front to give it to", "pad", false});
-    items.push_back({"Type into " + who, "The PS4's keyboard; what you type goes to it", "keyboard", qmenu.pid != 0});
-    items.push_back({"Library", qmenu.pid ? "Your games; " + who + " keeps running behind it" : "Your games",
-                     "library", !lib.shown});
-    items.push_back({qmenu.confirm == "restart" ? "Restart WinePS4? Cross again" : "Restart WinePS4",
-                     "Ends every program, then starts WinePS4 again", "restart"});
-    items.push_back({qmenu.confirm == "exit" ? "Exit to the PS4 menu? Cross again" : "Exit to the PS4 menu",
-                     "Ends every program and WinePS4", "exit"});
+    const auto asks = [](const char *action) { return qmenu.confirm == action; };
+    items.push_back({qmenu.pid ? "Resume" : "Close menu", "resume"});
+    items.push_back({asks("quit") ? "Quit game?" : "Quit game", "quit", qmenu.pid != 0});
+    items.push_back({"Controller", "pad", !qmenu.name.empty(), qmenu.name.empty() ? "" : qmenu.game_on ? "Game" : "Pointer", qmenu.game_on});
+    items.push_back({"Keyboard", "keyboard", qmenu.pid != 0});
+    items.push_back({"Library", "library", !lib.shown});
+    items.push_back({"Frame counter", "counter", true, frame_counter ? "On" : "Off", frame_counter});
+    items.push_back({asks("restart") ? "Restart WinePS4?" : "Restart WinePS4", "restart"});
+    items.push_back({asks("exit") ? "Exit to PS4 menu?" : "Exit to PS4 menu", "exit"});
     return items;
 }
 
-constexpr int QUICK_W = 640, QUICK_HEAD = 104, QUICK_ITEM = 62, QUICK_FOOT = 52;
+// At the right of the screen, so that the game (and the frame counter at the left) stays in view; the last two,
+// which end everything, a little apart
+constexpr int QUICK_W = 580, QUICK_HEAD = 172, QUICK_ITEM = 68, QUICK_FOOT = 72, QUICK_GAP = 21, QUICK_LAST = 2, QUICK_RIGHT = 64;
 Rect quick_rect() {
-    const int h = QUICK_HEAD + static_cast<int>(quick_items().size()) * QUICK_ITEM + QUICK_FOOT;
-    return Rect{(W - QUICK_W) / 2, (H - h) / 2, QUICK_W, h};
+    const int h = QUICK_HEAD + static_cast<int>(quick_items().size()) * QUICK_ITEM + QUICK_GAP + QUICK_FOOT;
+    return Rect{W - QUICK_RIGHT - QUICK_W, (H - h) / 2, QUICK_W, h};
 }
 Rect quick_item_rect(int i) {
     const Rect r = quick_rect();
-    return Rect{r.x + 12, r.y + QUICK_HEAD + i * QUICK_ITEM, r.w - 24, QUICK_ITEM - 4};
+    const int gap = i >= static_cast<int>(quick_items().size()) - QUICK_LAST ? QUICK_GAP : 0;
+    return Rect{r.x + 14, r.y + QUICK_HEAD + i * QUICK_ITEM + gap, r.w - 28, QUICK_ITEM - 6};
 }
+
+// (v01.56) The pointer over the quick menu is the desktop's: the program under it isn't told of its movement,
+// and it is back where it was when the menu closes. It chooses once it was moved some way: opening the menu
+// presses the touch pad, and the thumb's slip chose the item in the middle of the screen.
+struct QuickPointer {
+    float x = 0, y = 0, travel = 0;
+    bool used() const { return travel > 30; }
+} quick_pointer;
 
 void open_quick() {
     qmenu = QuickMenu{};
     qmenu.open = true;
-    const uint64_t front = desktop_on_top || lib.shown ? 0 : winwin_active();
+    quick_pointer = QuickPointer{last_input.x, last_input.y, 0};
+    const uint64_t front = desktop_in_front() || lib.shown ? 0 : winwin_active();
     qmenu.pid = front ? winwin_pid(front) : 0;
     qmenu.hwnd = front;
     const ProcessView *p = qmenu.pid ? process_view(qmenu.pid) : nullptr;
@@ -9889,8 +10159,9 @@ void open_quick() {
 void close_quick() {
     qmenu.open = false;
     qmenu.confirm.clear();
-    qmenu.hold_pads = true;    // (the program: until the buttons are let go)
-    input_held_back = true;    // (the desktop: the same)
+    input_held_back = true;    // (the desktop: until the buttons are let go; the program: update_game_mode)
+    if (qmenu.pid)
+        input_warp(quick_pointer.x, quick_pointer.y);
 }
 
 void quick_pick(const QuickItem &it, double t) {
@@ -9914,6 +10185,7 @@ void quick_pick(const QuickItem &it, double t) {
             pad_declined.insert(qmenu.name), pad_given.erase(qmenu.name);
         else
             pad_given.insert(qmenu.name), pad_declined.erase(qmenu.name);
+        pad_picked = true;
         save_desktop();
         close_quick();  // (game mode tells the new owner in a toast)
     } else if (a == "keyboard") {
@@ -9922,6 +10194,9 @@ void quick_pick(const QuickItem &it, double t) {
             text_request = TextRequest{};
             text_request.what = TextFor::Wine;
         }
+    } else if (a == "counter") {
+        qmenu.confirm.clear();
+        set_frame_counter(!frame_counter);  // (the menu stays: the counter shows at once)
     } else if (a == "library") {
         close_quick();
         show_library(true);
@@ -9955,12 +10230,16 @@ bool quick_input(Input &in, double t) {
             changed = true;
         }
     }
-    if (qmenu.hold_pads && !in.pad_raw)
-        qmenu.hold_pads = false;
+    const bool was_open = qmenu.open;
     const auto take_buttons = [&] {
         in.pressed = in.released = in.repeat = in.held = 0;
         in.scroll = 0;
+        in.wheel = 0;
         in.pad_chord = in.pad_close = in.pad_quick = false;
+        if (was_open || qmenu.open) {  // (v01.56: the pointer's movement too)
+            in.moved = false;
+            in.pointer_dx = in.pointer_dy = in.mouse_dx = in.mouse_dy = in.mouse_raw_dx = in.mouse_raw_dy = 0;
+        }
     };
     // Settings > System > Quick menu > Change: the buttons held together 2 seconds
     if (quick_set.active) {
@@ -10011,9 +10290,13 @@ bool quick_input(Input &in, double t) {
     const auto items = quick_items();
     const int n = static_cast<int>(items.size());
     // the pointer (touch pad, mouse) over an item chooses it
-    if (in.pointer_dx != 0 || in.pointer_dy != 0) {
+    // (a USB mouse chooses at once: no thumb's slip)
+    quick_pointer.travel += std::hypot(in.pointer_dx, in.pointer_dy) + (in.mouse_dx != 0 || in.mouse_dy != 0 ? 31 : 0);
+    if (quick_pointer.used() && (in.pointer_dx != 0 || in.pointer_dy != 0)) {
         for (int i = 0; i < n; i++)
             if (items[i].enabled && quick_item_rect(i).contains(in.x, in.y) && (qmenu.sel != i || !qmenu.pointer)) {
+                if (qmenu.sel != i)
+                    qmenu.confirm.clear();  // (as with the D-pad)
                 qmenu.sel = i, qmenu.pointer = true;
                 changed = true;
             }
@@ -10029,6 +10312,7 @@ bool quick_input(Input &in, double t) {
         if (i != qmenu.sel)
             qmenu.confirm.clear();
         qmenu.sel = i, qmenu.pointer = false;
+        quick_pointer.travel = 0;
         changed = true;
     }
     if (in.pressed & BTN_CLICK) {
@@ -10057,44 +10341,198 @@ bool quick_input(Input &in, double t) {
     return changed;
 }
 
-void draw_quick_menu(Canvas &c) {
+// (the processes looked at again) The program the menu was opened over ended under it: nothing is in front now,
+// so nothing to quit, type into or give the controller to
+bool quick_program_ended() {
+    if (!qmenu.open || !qmenu.pid || process_view(qmenu.pid) || winwin_pid(qmenu.hwnd))
+        return false;
+    qmenu.pid = 0, qmenu.hwnd = 0, qmenu.game_on = false, qmenu.sel = 0;
+    qmenu.title.clear(), qmenu.name.clear(), qmenu.confirm.clear();
+    return true;
+}
+
+// The program in front as the Library has it (its name and cover), for the menu's top
+const LibraryItem *quick_library_item() {
+    const ProcessView *p = qmenu.pid ? process_view(qmenu.pid) : nullptr;
+    if (!p)
+        return nullptr;
+    const std::string path = lower(console_path(p->image));
+    for (const LibraryItem &it : lib.items)
+        if (!it.path.empty() && lower(console_path(it.path)) == path)
+            return &it;
+    for (const LibraryItem &it : lib.items)  // (a Steam game: a program in its folder)
+        if (!it.appid.empty() && !it.folder.empty() && path.rfind(lower(it.folder) + "/", 0) == 0)
+            return &it;
+    return nullptr;
+}
+
+// An item's icon: lines in the row's own colour (the other icons are coloured, and lost on the chosen row)
+void quick_icon(Canvas &c, const std::string &action, float cx, float cy, Color col, Color bg) {
+    constexpr float T = 2.6f;
+    const auto box = [&](float x0, float y0, float x1, float y1, int radius) {  // (a rounded frame)
+        const int x = static_cast<int>(cx + x0), y = static_cast<int>(cy + y0), w = static_cast<int>(x1 - x0), h = static_cast<int>(y1 - y0);
+        c.fill_round_rect(x, y, w, h, radius, col);
+        c.fill_round_rect(x + 3, y + 3, w - 6, h - 6, std::max(1, radius - 3), bg);
+    };
+    if (action == "resume" && !qmenu.pid) {  // (nothing to go on with: back)
+        c.line(cx - 11, cy, cx + 11, cy, T, col);
+        c.line(cx - 11, cy, cx - 3, cy - 8, T, col);
+        c.line(cx - 11, cy, cx - 3, cy + 8, T, col);
+    } else if (action == "resume") {  // play
+        c.line(cx - 7, cy - 10, cx + 10, cy, T, col);
+        c.line(cx + 10, cy, cx - 7, cy + 10, T, col);
+        c.line(cx - 7, cy + 10, cx - 7, cy - 10, T, col);
+    } else if (action == "quit") {
+        c.line(cx - 9, cy - 9, cx + 9, cy + 9, T, col);
+        c.line(cx - 9, cy + 9, cx + 9, cy - 9, T, col);
+    } else if (action == "pad") {
+        box(-15, -9, 15, 10, 9);
+        c.line(cx - 10, cy, cx - 4, cy, T, col);
+        c.line(cx - 7, cy - 3, cx - 7, cy + 3, T, col);
+        c.fill_circle(cx + 7, cy, 2.6f, col);
+    } else if (action == "keyboard") {
+        box(-15, -10, 15, 10, 4);
+        for (int k = 0; k < 4; k++)
+            c.fill_circle(cx - 8.5f + k * 5.6f, cy - 3, 1.7f, col);
+        c.line(cx - 6, cy + 4, cx + 6, cy + 4, T, col);
+    } else if (action == "library") {  // four covers
+        for (int k = 0; k < 4; k++) {
+            const float x = k % 2 ? 1.f : -12.f, y = k / 2 ? 1.f : -12.f;
+            box(x, y, x + 11, y + 11, 3);
+        }
+    } else if (action == "counter") {  // a dial and its hand
+        arc(c, cx, cy + 3, 12, 3.14159f * 0.9f, 3.14159f * 2.1f, T, col);
+        c.line(cx, cy + 3, cx + 5, cy - 4, T, col);
+        c.fill_circle(cx, cy + 3, 2.6f, col);
+    } else if (action == "restart") {  // round, an arrow at its end
+        arc(c, cx, cy, 10, 0.1f, 5.1f, T, col);
+        c.line(cx + 6.5f, cy - 8.5f, cx + 1.5f, cy - 14, T, col);
+        c.line(cx + 6.5f, cy - 8.5f, cx - 0.5f, cy - 4.5f, T, col);
+    } else if (action == "exit") {  // power
+        arc(c, cx, cy + 1, 10, -0.95f, 4.09f, T, col);
+        c.line(cx, cy - 12, cx, cy - 1, T, col);
+    }
+}
+
+// What the menu's sheet has on it, drawn at (x, y): the program's cover (or its icon), its name in two lines at most, the
+// items, the buttons
+void draw_quick_sheet(Canvas &c, int x, int y, const std::string &title, const Image *cover, const Image *icon, const char *clock) {
     const auto items = quick_items();
     const Rect r = quick_rect();
-    c.fill_rect(0, 0, W, H, rgb(0x000000, 0x70));
-    c.blit(shadow_for(r.w, r.h, true), r.x - SHADOW, r.y - SHADOW);
-    panel(c, r.x, r.y, r.w, r.h, RADIUS + 4, DIALOG_BG, POPUP_BORDER);
-    c.text(r.x + 30, r.y + 48, "Quick menu", 22, TEXT, Weight::Bold);
+    const int dx = x - r.x, dy = y - r.y;
+    int tx = x + 28;
+    if (cover) {
+        c.draw_image(*cover, tx, y + 26);
+        tx += cover->width + 22;
+    } else {
+        c.fill_round_rect(tx, y + 38, 90, 90, 14, HOVER);
+        if (icon)
+            c.blit(*icon, tx + 45 - icon->width / 2, y + 83 - icon->height / 2);
+        else
+            draw_icon(c, qmenu.pid ? Icon::Program : Icon::Logo, tx + 45.f, y + 83.f, 56);
+        tx += 90 + 22;
+    }
+    // (the first line ends at a word)
+    constexpr int TITLE_PX = 30;
+    const int room = x + r.w - 28 - tx;
+    size_t cut = title.size();
+    while (cut != std::string::npos && c.text_width(title.substr(0, cut), TITLE_PX, Weight::Bold) > room)
+        cut = cut ? title.rfind(' ', cut - 1) : std::string::npos;
+    if (cut == title.size() || cut == std::string::npos || cut == 0) {
+        c.text(tx, y + 94, title, TITLE_PX, TEXT, Weight::Bold, room);
+    } else {
+        c.text(tx, y + 76, title.substr(0, cut), TITLE_PX, TEXT, Weight::Bold);
+        c.text(tx, y + 113, title.substr(cut + 1), TITLE_PX, TEXT, Weight::Bold, room);
+    }
+    for (int i = 0; i < static_cast<int>(items.size()); i++) {
+        const QuickItem &it = items[i];
+        Rect ir = quick_item_rect(i);
+        ir.x += dx, ir.y += dy;
+        if (i == static_cast<int>(items.size()) - QUICK_LAST)
+            c.fill_rect(ir.x + 14, ir.y - 3 - QUICK_GAP / 2, ir.w - 28, 1, LINE);
+        const bool chosen = i == qmenu.sel && it.enabled, asks = !qmenu.confirm.empty() && it.action == qmenu.confirm;
+        const Color back = !chosen ? DIALOG_BG : asks ? CLOSE_RED : ACCENT;
+        const Color fg = !it.enabled ? DISABLED : !chosen ? TEXT : asks ? rgb(0xffffff) : ACCENT_TEXT;
+        if (chosen)
+            c.fill_round_rect(ir.x, ir.y, ir.w, ir.h, 10, back);
+        const int cy = ir.y + ir.h / 2;
+        quick_icon(c, it.action, ir.x + 36.f, static_cast<float>(cy), fg, back);
+        const int lx = ir.x + 72, lw = c.text(lx, cy + 9, it.label, 25, fg, chosen ? Weight::Bold : Weight::Regular);
+        const int right = ir.x + ir.w - 22;
+        if (asks) {
+            static const char *const AGAIN = "again to confirm";
+            const int w = c.text_width(AGAIN, 20);
+            if (lx + lw + 30 + w < right) {
+                c.cross_button(right - w - 22.f, static_cast<float>(cy), 13);
+                c.text(right - w, cy + 7, AGAIN, 20, fg);
+            }
+        } else if (!it.value.empty()) {
+            c.text(right - c.text_width(it.value, 23, Weight::Bold), cy + 8, it.value, 23, chosen ? fg : it.on ? ACCENT : TEXT2, Weight::Bold);
+        }
+    }
+    const int fy = y + r.h - 33;
+    c.fill_rect(x + 1, y + r.h - QUICK_FOOT + 6, r.w - 2, 1, LINE);
+    c.cross_button(x + 44.f, static_cast<float>(fy), 13);
+    int fx = x + 66;
+    fx += c.text(fx, fy + 7, "Select", 20, TEXT2) + 28;
+    c.circle_button(fx + 13.f, static_cast<float>(fy), 13);
+    c.text(fx + 35, fy + 7, qmenu.confirm.empty() ? "Close" : "Cancel", 20, TEXT2);
+    c.text(x + r.w - 32 - c.text_width(clock, 20), fy + 7, clock, 20, TEXT2);
+}
+
+// Over everything. The sheet is drawn once for each change (another row, a value, the minute) and kept as a
+// sprite: over a game's frames only that goes on, not its texts, shadow and shapes again for each of them.
+void draw_quick_menu(Canvas &c) {
+    const LibraryItem *const item = quick_library_item();
+    const Image *const cover = item ? library_cover(*item, 80, 120) : nullptr;
+    const ProcessView *const p = qmenu.pid ? process_view(qmenu.pid) : nullptr;
+    const Image *const icon = cover || !p ? nullptr : program_icon(console_path(p->image), 64);
+    std::string title = item && !item->title.empty() ? item->title : qmenu.title;
+    while (!title.empty() && title.back() == ' ')
+        title.pop_back();
+    if (title.empty())
+        title = qmenu.pid ? "Program" : "WinePS4";
     std::time_t now = std::time(nullptr);
     std::tm local{};
     localtime_r(&now, &local);
     char clock[16];
     std::strftime(clock, sizeof clock, "%H:%M", &local);
-    const double free_gib = ps4_vm_direct_total_free() / double(1ull << 30);
-    char right[64];
-    std::snprintf(right, sizeof right, "%s   %.1f GB free", clock, free_gib);
-    c.text(r.x + r.w - 30 - c.text_width(right, 15), r.y + 46, right, 15, TEXT2);
-    const std::string sub = qmenu.pid ? (qmenu.title.empty() ? std::string("A program") : qmenu.title) + " is in front; it keeps running"
-                                      : std::string("No program in front");
-    c.text(r.x + 30, r.y + 78, sub, 15, TEXT3, Weight::Regular, r.w - 60);
-    for (int i = 0; i < static_cast<int>(items.size()); i++) {
-        const QuickItem &it = items[i];
-        const Rect ir = quick_item_rect(i);
-        const bool asks = !qmenu.confirm.empty() && it.action == qmenu.confirm;
-        if (i == qmenu.sel && it.enabled)
-            c.fill_round_rect(ir.x, ir.y, ir.w, ir.h, 6, asks ? CLOSE_RED : SELECTED);
-        if (i == qmenu.sel && it.enabled && !asks)
-            c.fill_round_rect(ir.x, ir.y + 12, 4, ir.h - 24, 2, ACCENT);
-        const Color label = !it.enabled ? DISABLED : asks ? rgb(0xffffff) : TEXT;
-        const Color hint = !it.enabled ? DISABLED : asks ? rgb(0xffe0dc) : TEXT3;
-        c.text(ir.x + 22, ir.y + 26, it.label, 17, label, i == qmenu.sel ? Weight::Bold : Weight::Regular, ir.w - 44);
-        c.text(ir.x + 22, ir.y + 48, it.hint, 13, hint, Weight::Regular, ir.w - 44);
+    std::string key = title + "|" + clock + (cover ? "|cover " + item->cover : icon ? "|icon" : "") + (light_theme ? "|light|" : "|dark|") +
+                      std::to_string(qmenu.pid) + "|" + std::to_string(qmenu.sel) + "|" + qmenu.confirm;
+    for (const QuickItem &it : quick_items())
+        key += "|" + it.label + "=" + it.value + (it.enabled ? "" : "-");
+    static std::string drawn;
+    static Image sheet;
+    const Rect r = quick_rect();
+    if (key != drawn) {
+        drawn = key;
+        // (its shadow and rounded frame, made once for each theme; what is on it lies where the frame is opaque)
+        static Image frame;
+        static bool frame_light = false;
+        const int w = r.w + 2 * SHADOW, h = r.h + 2 * SHADOW;
+        if (frame.width != w || frame.height != h || frame_light != light_theme) {
+            frame_light = light_theme;
+            frame = make_sprite(w, h, [&](Canvas &s) {
+                s.blit(shadow_for(r.w, r.h, true), 0, 0);
+                panel(s, SHADOW, SHADOW, r.w, r.h, 16, DIALOG_BG, POPUP_BORDER);
+            });
+        }
+        Canvas on(w, h);
+        std::copy(frame.pixels.begin(), frame.pixels.end(), on.data());
+        draw_quick_sheet(on, SHADOW, SHADOW, title, cover, icon, clock);
+        sheet = frame;
+        for (size_t i = 0; i < sheet.pixels.size(); i++)
+            if (sheet.pixels[i] >> 24 == 0xff)
+                sheet.pixels[i] = on.data()[i];
     }
-    const int fy = r.y + r.h - QUICK_FOOT + 32;
-    c.cross_button(r.x + 42, fy - 5, 10);
-    int x = r.x + 58 + c.text(r.x + 58, fy, "Choose", 14, TEXT2);
-    c.circle_button(x + 26, fy - 5, 10);
-    x += 42 + c.text(x + 42, fy, "Back", 14, TEXT2);
-    c.text(x + 26, fy, input_buttons_name(quick_buttons) + ": open or close it", 14, TEXT3, Weight::Regular, r.x + r.w - x - 56);
+    // (the game darker around it; not where the sheet covers it whole, within its rounded corners' rows)
+    const Color dim = rgb(0x000000, 0x70);
+    const int top = r.y + 16, bottom = r.y + r.h - 16;
+    c.fill_rect(0, 0, W, top, dim);
+    c.fill_rect(0, bottom, W, H - bottom, dim);
+    c.fill_rect(0, top, r.x + 1, bottom - top, dim);
+    c.fill_rect(r.x + r.w - 1, top, W - r.x - r.w + 1, bottom - top, dim);
+    c.blit(sheet, r.x - SHADOW, r.y - SHADOW);
 }
 
 void block_wine_signals() {
@@ -10191,6 +10629,11 @@ extern "C" void ps4_shell_run(const char *) {
     winwin_start();
     gamepad_start();  // (programs' controllers: winebus connects)
     load_desktop();
+    // (v01.56) DXVK's counter for every game, which Settings' card turned on before: WinePS4's own now
+    if (env_get("DXVK_HUD") == "fps") {
+        env_set("DXVK_HUD", "");
+        set_frame_counter(true);
+    }
     apply_display_area();
     if (lib.start)
         show_library(false);  // (Settings > System > Start screen: the Library)
@@ -10237,6 +10680,7 @@ extern "C" void ps4_shell_run(const char *) {
             ps4_desktop_phase("on the system keyboard");
             const int done = keyboard_poll(text);
             if (done == 0) {
+                programs_let_go(dt);
                 const timespec pause = {0, 16000000};
                 nanosleep(&pause, nullptr);
                 continue;
@@ -10255,6 +10699,9 @@ extern "C" void ps4_shell_run(const char *) {
         // (v01.31) the quick menu, and Settings taking new buttons for it: they take this frame's buttons
         if (quick_input(in, t))
             dirty = true;
+        // (v01.56) a button held down in a program and let go while the quick menu or the PS4's keyboard had the
+        // input: the program is told too (it stayed held there until the next click)
+        release_wine_buttons(qmenu.open ? ~0u : ~last_input.held & (live ? ~in.released : ~0u));
 
         ps4_desktop_phase("taking the programs' output");
         if (program_changed.exchange(false)) {
@@ -10351,7 +10798,7 @@ extern "C" void ps4_shell_run(const char *) {
         // (v01.19) the Library: a program it started comes in front, and the Library comes back when it ends
         if (library_follow(t))
             dirty = true;
-        if (library_covers_changed() && lib.shown)
+        if (library_covers_changed() && (lib.shown || qmenu.open))  // (the quick menu shows the game's)
             dirty = true;
         if (lib.shown)
             programs_dirty = false;  // (their windows are under it: nothing to show)
@@ -10360,6 +10807,8 @@ extern "C" void ps4_shell_run(const char *) {
         refresh_processes();
         if (processes_when != figures_before &&
             std::any_of(windows.begin(), windows.end(), [](const Window &w) { return w.kind == Kind::TaskManager && !w.minimized; }))
+            dirty = true;
+        if (processes_when != figures_before && quick_program_ended())
             dirty = true;
         // the controllers: the program's in front (game mode), else the pointer's
         ps4_desktop_phase("giving the controllers");
@@ -10370,7 +10819,7 @@ extern "C" void ps4_shell_run(const char *) {
         if (in.pad_close && live) {
             static int asked_pid = 0;
             static double asked_at = -100;
-            const uint64_t front = desktop_on_top || lib.shown ? 0 : winwin_active();
+            const uint64_t front = desktop_in_front() || lib.shown ? 0 : winwin_active();
             const int pid = front ? winwin_pid(front) : 0;
             if (!pid) {
                 toast = Toast{"No program in front to close", t + 3};
@@ -10385,7 +10834,7 @@ extern "C" void ps4_shell_run(const char *) {
             }
             dirty = true;
         }
-        game_keys(in, dt);
+        game_keys(dt);
 
         // a USB keyboard, as on a PC: the desktop's own window in front (Files, Notepad, ...), its menus
         // and dialogs take its keys, else the program with the focus does (also when the desktop's window
@@ -10471,9 +10920,8 @@ extern "C" void ps4_shell_run(const char *) {
                     }
                     continue;
                 }
-                if (keyboard_active() || !live) {
-                    if (k.down)
-                        key_routes.held_back++;
+                if ((keyboard_active() || !live) && k.down) {  // (v01.56: a key let go is told: it stayed down in the game)
+                    key_routes.held_back++;
                     continue;
                 }
                 if (to_desktop) {
@@ -10500,7 +10948,7 @@ extern "C" void ps4_shell_run(const char *) {
         const uint64_t active_win = winwin_active();
         const int active_pid = active_win ? winwin_pid(active_win) : 0;
         bool captured = false;
-        if (live && active_pid && !desktop_on_top && !lib.shown && !menu.open && !dialog.open && popup == Popup::None && !keyboard_active()) {
+        if (live && active_pid && !desktop_in_front() && !lib.shown && !qmenu.open && !menu.open && !dialog.open && popup == Popup::None && !keyboard_active()) {
             if (sc.clipped) {
                 captured = true;
             } else {
@@ -10539,11 +10987,11 @@ extern "C" void ps4_shell_run(const char *) {
             in.scroll = 0;
         } else {
             capture_rem_x = capture_rem_y = 0;
-            if (sc.warps != seen_warps) {
+            if (sc.warps != seen_warps && !qmenu.open) {
                 // a program put the cursor somewhere (SetCursorPos): the pointer goes there while a program's
                 // window is in front (else the next move took it back where the pointer was)
                 seen_warps = sc.warps;
-                if (active_pid && !desktop_on_top && !lib.shown) {
+                if (active_pid && !desktop_in_front() && !lib.shown) {
                     input_warp(static_cast<float>(sc.x), static_cast<float>(sc.y));
                     in.x = static_cast<float>(sc.x), in.y = static_cast<float>(sc.y);
                 }
@@ -10553,9 +11001,9 @@ extern "C" void ps4_shell_run(const char *) {
         // a program window's title bar buttons (the desktop's, over Windows' own): pressed here, done
         // when let go over the same one
         // (a desktop window over the programs' takes the pointer where it is)
-        const bool over_desktop_window = desktop_on_top && hit(in.x, in.y).rfind("win:", 0) == 0;
+        const bool over_desktop_window = desktop_in_front() && hit(in.x, in.y).rfind("win:", 0) == 0;
         const bool desktop_busy = menu.open || dialog.open || popup != Popup::None || dragging || resizing || dragged.active ||
-                                  over_desktop_window || lib.shown;
+                                  over_desktop_window || lib.shown || qmenu.open;
         uint64_t button_hwnd = 0;
         bool button_maximized = false;
         const int button = desktop_busy || wine_buttons || captured ? -1 : winwin_button_at(in.x, in.y, &button_hwnd, &button_maximized);
@@ -10616,7 +11064,7 @@ extern "C" void ps4_shell_run(const char *) {
             dirty = true;
         if (in.pointer_dx != 0 || in.pointer_dy != 0)
             dpad_row_key.clear();  // (the pointer moved by hand: Cross clicks as always)
-        const std::string now_hover = captured || over_wine || button >= 0 || pressed_wbutton >= 0 ? std::string() : hit(in.x, in.y);
+        const std::string now_hover = qmenu.open || captured || over_wine || button >= 0 || pressed_wbutton >= 0 ? std::string() : hit(in.x, in.y);
         if (now_hover != hover) {
             hover = now_hover;
             dirty = true;
@@ -10878,7 +11326,16 @@ extern "C" void ps4_shell_run(const char *) {
         }
         const Image *cursor = &pointer;
         int hx = 1, hy = 1;
-        if (lib.shown && !lib.pointer && !menu.open && !dialog.open) {
+        // (v01.56) a program that has the controller: its pointer isn't drawn while nothing moves it (a game that
+        // hides it only when the mouse moves kept it on the picture for all of the level)
+        static double pointer_used = 0;
+        if (!game.on || game.keys || in.mouse || in.touch_mouse || in.x != last_px || in.y != last_py)
+            pointer_used = t;
+        const bool pointer_rests = t - pointer_used > TouchMouse::IDLE && touch_mouse_on();
+        if (qmenu.open) {
+            if (!quick_pointer.used() && !in.mouse)
+                cursor = &no_pointer;  // (the D-pad's: the chosen item shows where it is)
+        } else if (lib.shown && !lib.pointer && !menu.open && !dialog.open) {
             cursor = &no_pointer;  // (the Library on the controller: its chosen tile shows where it is)
         } else if (edges) {
             const bool across = edges & 3, up_down = edges & 12;
@@ -10891,7 +11348,7 @@ extern "C" void ps4_shell_run(const char *) {
             // the shape it asked for, or its own picture
             const WinCursor pc = winwin_cursor(captured ? active_pid : winwin_pid(over_wine));
             constexpr uint32_t OCR_IBEAM = 32513, OCR_SIZENWSE = 32642, OCR_SIZENESW = 32643, OCR_SIZEWE = 32644, OCR_SIZENS = 32645;
-            if (pc.kind == WinCursor::Hidden) {
+            if (pc.kind == WinCursor::Hidden || pointer_rests) {
                 cursor = &no_pointer;
             } else if (pc.kind == WinCursor::Picture && pc.image) {
                 cursor = pc.image;
@@ -10916,8 +11373,9 @@ extern "C" void ps4_shell_run(const char *) {
         ps4_desktop_phase("the performance log");
         perf_tick(t);
         const bool pointer_moved = in.x != last_px || in.y != last_py || cursor != last_cursor || cursor_sig != last_cursor_sig;
+        const bool counter_changed = counter_tick(t);  // (v01.56: put over the scene as the pointer is, the scene as it was)
         const double direct_from = now_seconds();
-        if (!dirty && (programs_dirty || (pointer_moved && direct_shown)) && present_direct(*cursor, in.x, in.y, hx, hy)) {
+        if (!dirty && (programs_dirty || ((pointer_moved || counter_changed) && direct_shown)) && present_direct(*cursor, in.x, in.y, hx, hy)) {
             // (v01.12) a full-screen game's frame straight from its memory to the screen
             perf_frame(now_seconds() - direct_from, true);
             direct_shown = true;
@@ -10925,7 +11383,7 @@ extern "C" void ps4_shell_run(const char *) {
             last_px = in.x, last_py = in.y, last_cursor = cursor, last_cursor_sig = cursor_sig;
             continue;
         }
-        if (direct_shown && (dirty || programs_dirty || pointer_moved)) {
+        if (direct_shown && (dirty || programs_dirty || pointer_moved || counter_changed)) {
             dirty = true;  // (the scene is behind what was shown: drawn whole)
             direct_shown = false;
         }
@@ -10948,14 +11406,18 @@ extern "C" void ps4_shell_run(const char *) {
             present(scene, *cursor, in.x, in.y, hx, hy);
             perf_frame(now_seconds() - drawn_from, quick);
             last_px = in.x, last_py = in.y, last_cursor = cursor, last_cursor_sig = cursor_sig;
-        } else if (in.x != last_px || in.y != last_py || cursor != last_cursor || cursor_sig != last_cursor_sig) {
+        } else if (pointer_moved || counter_changed) {
             ps4_desktop_phase("presenting the pointer");
             present(scene, *cursor, in.x, in.y, hx, hy);
             last_px = in.x, last_py = in.y, last_cursor = cursor, last_cursor_sig = cursor_sig;
         } else {
             ps4_desktop_phase("idle");
-            const timespec pause = {0, 8000000};
-            nanosleep(&pause, nullptr);
+            if (lib.shown) {  // (a game's frames under the Library: not shown, no reason to turn as fast as it draws)
+                const timespec pause = {0, 8000000};
+                nanosleep(&pause, nullptr);
+            } else {
+                winwin_wait(8);  // (v01.56: a game's frame ends it; it lay here up to 8 ms, half of a 60 Hz refresh)
+            }
         }
     }
 }

@@ -17,6 +17,11 @@ namespace shell {
 void winwin_start();
 // Something to draw again (a window moved, showed, changed its pixels)
 bool winwin_changed();
+// (v01.56) Sleeps up to ms, or until a full-screen program's frame comes
+void winwin_wait(int ms);
+// (v01.56) The GPU's busy time for a frame of the full-screen program in hwnd, and its share of the time (0..1), over
+// the last half second; false: not known (no game on the GPU, or its frames don't come whole through shared memory)
+bool winwin_gpu(uint64_t hwnd, double *frame_ms, double *share);
 
 // What the desktop draws of a program's window itself: its shadow, title bar and border
 struct WinFrame {
@@ -99,6 +104,18 @@ std::string winwin_title(int pid);
 uint64_t winwin_active();
 // The rect of a program's window on the screen (false: no such window)
 bool winwin_rect(uint64_t hwnd, WinRect *rect);
+
+// (v01.56) The frame counter's: the frames a program's window has had. The program's own count (Vulkan: DXVK,
+// VKD3D-Proton; OpenGL), with those the desktop had no time to show; a program that draws with GDI alone: how
+// often its window changed.
+struct WinFrames {
+    uint64_t hwnd = 0;       // the window they are of (0: none)
+    uint64_t count = 0;
+    double at = 0;           // when the newest came (CLOCK_MONOTONIC, seconds)
+    bool presented = false;  // frames it presented (false: GDI's changes)
+};
+// Of the window, or of another window of its process that presents frames when it doesn't itself
+WinFrames winwin_frames(uint64_t hwnd);
 
 // The mouse cursor a program last set (its display driver's SetCursor: for the window under the cursor)
 struct WinCursor {

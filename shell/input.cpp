@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdarg>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -20,6 +21,7 @@
 #include <orbis/libkernel.h>
 
 #include "../port/include/ps4_pad.h"
+#include "padowner.h"
 #include "screen.h"
 #include "usbmouse.h"
 
@@ -64,11 +66,16 @@ struct Pad {
     float close_held = 0;          // OPTIONS + the touch pad's button held this long (v00.83)
     bool close_fired = false;
     bool quick_fired = false;      // (v01.31) the quick menu's buttons: once per press
+    HeldBack held_back;            // (v01.56) its buttons aren't the desktop's until all are let go
+    LateButtons late;              // (v01.56) the shoulders, maybe on their way to L1+L2+R1+R2
+    PadGap gap;                    // (v01.56) it stopped answering
 };
 
 // the desktop's own combos (input_poll)
 constexpr uint32_t CHORD = ORBIS_PAD_BUTTON_L1 | ORBIS_PAD_BUTTON_L2 | ORBIS_PAD_BUTTON_R1 | ORBIS_PAD_BUTTON_R2;
 constexpr uint32_t CLOSE = ORBIS_PAD_BUTTON_OPTIONS | ORBIS_PAD_BUTTON_TOUCH_PAD;
+constexpr uint32_t INTERCEPTED = 0x80000000;  // (no button: the PS4's own screen is in front)
+constexpr uint32_t STICK_STEP = 0x40000000;   // (no button: the left stick pushed while it steps like the D-pad)
 constexpr uint32_t QUICK_DEFAULT = ORBIS_PAD_BUTTON_TOUCH_PAD | ORBIS_PAD_BUTTON_L1 | ORBIS_PAD_BUTTON_R1;
 uint32_t quick_combo = QUICK_DEFAULT;
 
@@ -85,6 +92,8 @@ float finger_x = 0, finger_y = 0;
 float pointer_gain = 1.f;  // the mouse's counts to pixels (Settings: speed 10 of 20, Windows' table)
 float stick_speed = 1500.f;  // the left stick's pixels a second, pushed all the way (Settings: 10 of 20)
 bool game_mode = false;
+TouchMouse touch_mouse;   // (v01.56) game mode: the touch pad as the program's mouse (padowner.h)
+bool touch_allowed = false, touch_shown = false;
 bool stick_dpad = false;  // (v01.19) the Library: the left stick steps like the D-pad, the pointer stays
 
 void trace(const char *what, int value) {
@@ -207,6 +216,12 @@ void set_motors(Pad &p, int index, double now) {
     scePadSetVibration(p.handle, &v);
 }
 
+// Settings > Diagnostics > Controller log (WINEPS4_PAD_LOG=0: off): who has the controllers, in wine.log
+bool pad_log_on() {
+    const char *v = std::getenv("WINEPS4_PAD_LOG");
+    return !v || std::strcmp(v, "0") != 0;
+}
+
 double now_seconds() {
     timespec t;
     clock_gettime(CLOCK_MONOTONIC, &t);
@@ -214,6 +229,17 @@ double now_seconds() {
 }
 
 } // namespace
+
+void input_pad_log(const char *format, ...) {
+    if (!pad_log_on())
+        return;
+    char line[256];
+    va_list args;
+    va_start(args, format);
+    std::vsnprintf(line, sizeof line, format, args);
+    va_end(args);
+    std::fprintf(stderr, "shell: controllers: %s\n", line);
+}
 
 void input_warp(float x, float y) {
     state.x = std::clamp(x, 0.f, static_cast<float>(SCREEN_W - 1));
@@ -237,6 +263,14 @@ void input_set_game_mode(bool on) {
         return;
     game_mode = on;
     finger = false;
+    touch_mouse = TouchMouse{};
+    for (Pad &p : pads)
+        p.held_back.all(), p.late = LateButtons{};  // (v01.56: what is held now was for the owner before)
+}
+
+void input_set_touch_mouse(bool allowed, bool pointer_shown) {
+    touch_allowed = allowed;
+    touch_shown = pointer_shown;
 }
 
 void input_set_stick_dpad(bool on) {
@@ -311,18 +345,35 @@ const Input &input_poll(float dt) {
     state.mouse_dx = state.mouse_dy = 0;
     state.mouse_raw_dx = state.mouse_raw_dy = 0;
     state.wheel = 0;
+    state.touch_mouse = false;
 
+    int first = -1;  // (the first controller that answers: the touch pad's)
     for (int i = 0; i < PAD_COUNT; i++) {
         Pad &p = pads[i];
         OrbisPadData data{};
-        if (p.handle < 0 || scePadReadState(p.handle, &data) != 0 || !data.connected) {
+        const int read = p.handle < 0 ? -1 : scePadReadState(p.handle, &data);
+        if (read != 0 || !data.connected) {
+            // (v01.56) programs keep it a few seconds, with nothing pressed
+            const bool had = state.pads[i].connected, first_miss = had && p.gap.lost_at < 0;
             state.pads[i] = PadState{};
+            state.pads[i].connected = p.gap.keep(had, now);
+            if (first_miss)
+                input_pad_log("controller %d stopped answering (%s %08x)", i + 1, read ? "scePadReadState" : "not connected",
+                              static_cast<unsigned>(read));
+            else if (had && !state.pads[i].connected)
+                input_pad_log("controller %d still gone after %.0f s: taken from programs", i + 1, PadGap::KEEP);
             p.chord_held = 0, p.chord_fired = false;
             p.close_held = 0, p.close_fired = false;
             p.quick_fired = false;
+            p.held_back.all(), p.late = LateButtons{};  // (held all through: not a second click when it is back)
             continue;
         }
         state.pad = true;
+        if (first < 0)
+            first = i;
+        if (const double gone = p.gap.back(now))
+            input_pad_log("controller %d answers again after %.1f s", i + 1, gone);
+        data.buttons &= ~INTERCEPTED;
         state.pads[i] = xinput_state(data);
         set_motors(p, i, now);
         const uint32_t b = data.buttons;
@@ -358,27 +409,59 @@ const Input &input_poll(float dt) {
         } else {
             p.close_held = 0, p.close_fired = false;
         }
-        if (game_mode || __builtin_popcount(b & CHORD) >= 2 || (quick_combo && __builtin_popcount(b & quick_combo) >= 2))
-            continue;  // (the programs' now; or the shoulders on their way to the chord: R2 doesn't click; or
-                       // the quick menu's buttons on their way: the touch pad + L1 doesn't page the Library)
+        const bool to_quick = quick_combo && __builtin_popcount(b & quick_combo) >= 2;
+        if (game_mode) {  // (the programs' now)
+            if (i == first) {
+                // (v01.56) the touch pad moves the pointer a program shows (padowner.h: TouchMouse)
+                constexpr uint32_t CLICKS = ORBIS_PAD_BUTTON_CROSS | ORBIS_PAD_BUTTON_TOUCH_PAD;
+                const bool stick = std::max({std::fabs(axis(data.leftStick.x)), std::fabs(axis(data.leftStick.y)),
+                                             std::fabs(axis(data.rightStick.x)), std::fabs(axis(data.rightStick.y))}) > 0.4f;
+                const TouchMouse::Out m = touch_mouse.update(touch_allowed, data.touch.fingers > 0, data.touch.touch[0].x,
+                                                             data.touch.touch[0].y, b, CLICKS, stick || (b & ~CLICKS) || to_quick,
+                                                             touch_shown, now);
+                const float gain = 1.1f * (stick_speed / 1500.f);
+                dx += m.dx * gain + (m.nudge ? 1.f : 0.f);
+                dy += m.dy * gain;
+                if (m.click)
+                    held |= BTN_CLICK;
+                static bool told = false;
+                if (m.active != told)
+                    input_pad_log(m.active ? "the touch pad moves the program's pointer" : "the touch pad is the controller's again");
+                told = state.touch_mouse = m.active;
+                if (m.taken) {
+                    data.buttons &= ~m.taken;
+                    state.pads[i] = xinput_state(data);
+                }
+            }
+            continue;
+        }
+        if (__builtin_popcount(b & CHORD) >= 2 || to_quick) {
+            // (the shoulders on their way to the chord: R2 doesn't click; or the quick menu's buttons on their
+            // way: the touch pad + L1 doesn't page the Library; v01.56: nor does the last one let go)
+            p.held_back.all(), p.late = LateButtons{};
+            continue;
+        }
+        // (the stick too where it steps: pushed when the quick menu opened, it went down to Restart WinePS4)
+        const float sx = axis(data.leftStick.x), sy = axis(data.leftStick.y);
+        const bool step = stick_dpad && (std::fabs(sx) > 0.5f || std::fabs(sy) > 0.5f);
+        const uint32_t mine = p.late.pass(p.held_back.pass(b | (step ? STICK_STEP : 0)), CHORD, dt);
 
-        if (b & (ORBIS_PAD_BUTTON_CROSS | ORBIS_PAD_BUTTON_R2)) held |= BTN_CLICK;
-        if (b & ORBIS_PAD_BUTTON_SQUARE) held |= BTN_MENU;
-        if (b & ORBIS_PAD_BUTTON_CIRCLE) held |= BTN_BACK;
-        if (b & ORBIS_PAD_BUTTON_OPTIONS) held |= BTN_START;
-        if (b & ORBIS_PAD_BUTTON_TRIANGLE) held |= BTN_SWITCH;
-        if (b & ORBIS_PAD_BUTTON_L1) held |= BTN_PREV;
-        if (b & ORBIS_PAD_BUTTON_R1) held |= BTN_NEXT;
-        if (b & ORBIS_PAD_BUTTON_UP) held |= BTN_UP;
-        if (b & ORBIS_PAD_BUTTON_DOWN) held |= BTN_DOWN;
-        if (b & ORBIS_PAD_BUTTON_LEFT) held |= BTN_LEFT;
-        if (b & ORBIS_PAD_BUTTON_RIGHT) held |= BTN_RIGHT;
+        if (mine & (ORBIS_PAD_BUTTON_CROSS | ORBIS_PAD_BUTTON_R2)) held |= BTN_CLICK;
+        if (mine & ORBIS_PAD_BUTTON_SQUARE) held |= BTN_MENU;
+        if (mine & ORBIS_PAD_BUTTON_CIRCLE) held |= BTN_BACK;
+        if (mine & ORBIS_PAD_BUTTON_OPTIONS) held |= BTN_START;
+        if (mine & ORBIS_PAD_BUTTON_TRIANGLE) held |= BTN_SWITCH;
+        if (mine & ORBIS_PAD_BUTTON_L1) held |= BTN_PREV;
+        if (mine & ORBIS_PAD_BUTTON_R1) held |= BTN_NEXT;
+        if (mine & ORBIS_PAD_BUTTON_UP) held |= BTN_UP;
+        if (mine & ORBIS_PAD_BUTTON_DOWN) held |= BTN_DOWN;
+        if (mine & ORBIS_PAD_BUTTON_LEFT) held |= BTN_LEFT;
+        if (mine & ORBIS_PAD_BUTTON_RIGHT) held |= BTN_RIGHT;
 
         // left stick: up to stick_speed px/s, gently near the middle for aiming at small things
-        const float sx = axis(data.leftStick.x), sy = axis(data.leftStick.y);
         if (stick_dpad) {
             // (the Library's grid: pushed past half way, the D-pad's direction it points most along)
-            if (std::fabs(sx) > 0.5f || std::fabs(sy) > 0.5f)
+            if (mine & STICK_STEP)
                 held |= std::fabs(sx) > std::fabs(sy) ? (sx > 0 ? BTN_RIGHT : BTN_LEFT) : (sy > 0 ? BTN_DOWN : BTN_UP);
         } else {
             const float speed = stick_speed * dt;
@@ -390,7 +473,7 @@ const Input &input_poll(float dt) {
         state.scroll += ry * std::fabs(ry) * 25.f * dt;
 
         // the touch pad as a laptop's: the finger's movement moves the pointer (the first controller's)
-        if (i == 0) {
+        if (i == first) {
             if (data.touch.fingers > 0) {
                 const float fx = data.touch.touch[0].x, fy = data.touch.touch[0].y;
                 if (finger) {

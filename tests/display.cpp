@@ -61,4 +61,19 @@ int main() {
     handle(m, data);
     assert(second.pixels.front() == black && second.pixels[1] == white);
     assert(second.pixels.back() == white);
+
+    // The frame counter: two frames came through shared memory and two through the socket without the flag (GDI's),
+    // then one that stands for itself and two the driver dropped, and a change in a window of another process.
+    assert(second.frames == 2 && second.changes == 2 && winwin_frames(2).count == 2 && winwin_frames(2).presented);
+    m.flags = PS4_PIXELS_FRAME;
+    m.right = m.bottom = 1;
+    m.caption_left = 3;
+    handle_frame_shm(m, shm);
+    assert(winwin_frames(2).count == 5);
+    m.flags = 0;
+    m.hwnd = 3;
+    m.pid = 7;
+    data.assign(4, 0);
+    handle(m, data);
+    assert(winwin_frames(3).count == 1 && !winwin_frames(3).presented && !winwin_frames(9).hwnd);
 }
