@@ -728,6 +728,12 @@ void ps4_vm_set_memory_margin( unsigned long long margin )
     memory_margin = margin;
 }
 
+/* ntdll's (dlls/ntdll/unix/file.c): the memory files were read ahead into (WINEPS4_READ_AHEAD). This one, for a program
+ * without that ntdll (the tests): nothing. */
+__attribute__((weak)) void read_ahead_give_back( void )
+{
+}
+
 /* (v01.53) The GPU driver has no direct memory for a buffer of size bytes (ac_drm_bo_alloc, ac_ps4_drm.c; ps4-kit's
  * hook for any port): what is left of this process's last chunk and the freed pages it still holds go back to the
  * app, the longest runs first and all but KEEP_PAGES, then the driver tries again. Bytes given back. */
@@ -746,6 +752,7 @@ uint64_t ac_ps4_reclaim_memory( uint64_t size )
     sigdelset( &block, SIGFPE );
     sigdelset( &block, SIGTRAP );
     pthread_sigmask( SIG_BLOCK, &block, &old );
+    read_ahead_give_back();  /* (it unmaps: not with the lock held) */
     vm_enter();
     n = free_count + chunk_left > KEEP_PAGES ? free_count + chunk_left - KEEP_PAGES : 0;
     if (n > chunk_left) n = chunk_left;

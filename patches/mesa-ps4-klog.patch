@@ -1,0 +1,20 @@
+--- a/src/amd/common/ac_ps4_drm.c	2026-12-25 09:23:17.081323157 +0300
++++ b/src/amd/common/ac_ps4_drm.c	2026-12-25 09:23:17.090363899 +0300
+@@ -241,7 +241,16 @@
+    vsnprintf(line, sizeof(line), fmt, args);
+    va_end(args);
+    fputs(line, stderr);
+-   sceKernelDebugOutText(0, line);
++   /* The kernel's log costs the caller about as much as a 115200 baud serial line would: 87 us a character
++    * (estimated from the time stamps of these lines: 4 ms for 49 characters, 7 for 82, 20 for 190), 1.2 s of
++    * a game's start. RADV_PS4_KLOG=1: also there. */
++   static int klog = -1;
++   if (klog < 0) {
++      const char *env = getenv("RADV_PS4_KLOG");
++      klog = env && atoi(env);
++   }
++   if (klog)
++      sceKernelDebugOutText(0, line);
+    /* Also straight to a file: the app may not route stderr anywhere. Opened once: without braces
+     * here every line opened (and truncated) the file again and never closed it, ~one descriptor
+     * per 7 s in Tekken Tag Tournament 2 until the PS4's ~250 open file limit stopped the game's own

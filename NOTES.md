@@ -2503,3 +2503,33 @@ software Vulkan driver, it runs from its menu into the game with this setup; its
 - #54's hang: geometry shaders are the next suspect (UE5 draws with them in its first frames; no other game of ours is
   known to). r.PostProcessing.PreferCompute=1, r.TranslucentLightingVolume=0 and r.AllowPointLightCubemapShadows=0 in
   Engine.ini leave none in this game's menu and first room, for a comparison on a console.
+
+## v01.54: threads that never got a core, a shader register limit, reading ahead (2026-12-25, untested on a console)
+
+Three runs of Granny Remake on the Pro (as a base PS4) with v01.53:
+- Runs 1 and 2 ended in a GPU hang at the intro scene's first frame. The second, traced (RADV_PS4_TRACE=1), stopped at
+  one dispatch: the column pass of Unreal's FFT bloom, 1x1x514 groups, 256 VGPRs. The passes of the same kind before it,
+  with 128, finished. r.BloomQuality=0 leaves them all out; run 3 with it had no hang.
+- Run 3 played at 30 frames a second, then stopped for good in a load, 146 s after the start: 93-96% of the 7 cores in
+  use, no frame, and nine of the game's threads ready with no core.
+
+- **A starvation guard in every program** (port/ps4_main.c program_guard, ps4-kit's ps4_kit_start_guard). The PS4 gives
+  the cores to the highest priorities alone. The desktop's guard was to raise the programs' starved threads too, but the
+  kernel's rtprio_thread finds only threads of the caller's own process (read in six kernels, 5.05 to 14.04): it never
+  raised one. Now each program has its own: a thread that got under 5% of a core for a quarter second runs at the normal
+  700 until it has slept (2 s at most), and if that isn't enough at 645 for a quarter second, three threads at a time.
+  Seven of the nine are most likely DXVK's shader compilers (lowest priority, 720). That the busy threads waited for them
+  is inferred, not proven. Settings > Diagnostics > Starvation guard. Its lines: "[guard <program>]".
+- ntdll: a thread's own priority is told to the guard; thread names go to the kernel (the guard's lines and the thread
+  profile show them); a sleep doesn't yield first (with all cores busy the yield outlasted a Sleep(1), which then never
+  slept, and lower priorities got nothing); the futex queues' spin lock sleeps after 1024 tries. WINEPS4_LOW_PRIORITY=normal
+  (a game's [env], a test): threads below normal always run at 700.
+- **At most 220 VGPRs a shader** (mesa-ps4-vgprs.patch; RADV_PS4_MAX_VGPRS, 256: as before), and a shader with one wave a
+  SIMD gets what it needs and 8 more: the FFT pass takes 140, with no scratch. 220 is the most any shader in the PS4's
+  system software has. Why 256 hangs isn't known (the kernel reserves no VGPRs), and that this cures it isn't proven. 278
+  of the game's 280 shaders are unchanged. Every shader is compiled again once after this update.
+- **Reading ahead** (WINEPS4_READ_AHEAD=<MiB>, off by default; Diagnostics > Read big files ahead, also on a game's page):
+  the reads of files over 16 MiB are kept in <prefix>/readahead/<program>.txt and done ahead, while the disk stands idle,
+  the next time. On a PC with a disk model of 75 MB/s and 12 ms: the start about 2 s shorter, a level's reads 2.6 s in
+  place of 5.4, 30% more read in all. Bigger requests and parallel reads made it slower or no better.
+- The GPU driver's log lines go to the kernel's log only with RADV_PS4_KLOG=1: they took about 10 ms each, 1 s of a start.

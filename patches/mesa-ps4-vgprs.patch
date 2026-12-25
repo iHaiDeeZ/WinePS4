@@ -1,0 +1,97 @@
+diff --git a/src/amd/common/ac_gpu_info.c b/src/amd/common/ac_gpu_info.c
+--- a/src/amd/common/ac_gpu_info.c
++++ b/src/amd/common/ac_gpu_info.c
+@@ -233,6 +233,23 @@
+    return true;
+ }
+ 
++#if defined(__PS4__) || defined(AC_PS4_HOST_IDENTITY)
++/* PS4: the most VGPRs a shader of any stage may use. Granny Remake's bloom hung the GPU at the first
++ * dispatch whose waves take all 256 VGPRs of a SIMD (FFT convolution, 1x1x514 groups of 64); the
++ * dispatches of the same kind with 128 finished. Why is not known (the kernel's SPI_RESOURCE_RESERVE_CU_*
++ * reserve LDS, no VGPRs). None of the 1698 shaders found in the system software has more than 220 (the
++ * HEVC decoder's compute shader), so that is the limit; what does not fit spills to scratch memory.
++ * RADV_PS4_MAX_VGPRS: 128 to 256, 256 = no limit, as before. The value is in the shader cache's
++ * identity (radv_device_get_cache_uuid), and see limit_single_wave_vgprs in aco_interface.cpp. */
++static uint32_t
++ac_ps4_max_vgprs(void)
++{
++   const char *v = getenv("RADV_PS4_MAX_VGPRS");
++   const long n = v ? strtol(v, NULL, 10) : 0;
++   return n > 0 ? CLAMP(n, 128, 256) & ~3u : 220;
++}
++#endif
++
+ void
+ ac_fill_cu_info(struct radeon_info *info, struct drm_amdgpu_info_device *device_info)
+ {
+@@ -297,6 +314,9 @@
+       cu_info->wave64_vgpr_alloc_granularity = 4;
+    cu_info->min_wave64_vgpr_alloc = cu_info->wave64_vgpr_alloc_granularity;
+    cu_info->max_vgpr_alloc = 256;
++#if defined(__PS4__) || defined(AC_PS4_HOST_IDENTITY)
++   cu_info->max_vgpr_alloc = ac_ps4_max_vgprs();
++#endif
+ 
+    cu_info->num_simd_per_compute_unit = info->gfx_level >= GFX10 ? 2 : 4;
+ 
+diff --git a/src/amd/compiler/aco_interface.cpp b/src/amd/compiler/aco_interface.cpp
+--- a/src/amd/compiler/aco_interface.cpp
++++ b/src/amd/compiler/aco_interface.cpp
+@@ -60,6 +60,28 @@
+    return disasm;
+ }
+ 
++/* PS4 (RADV_PS4_MAX_VGPRS, ac_gpu_info.c): a shader that gets a SIMD to itself (one wave) is given all
++ * the registers of the limit, whatever it needs: scheduling and register allocation spread over them
++ * (a shader with 132 live VGPRs took 256). Give it what it needs and a little room instead, so that no
++ * wave is wider than it has to be. */
++static void
++limit_single_wave_vgprs(Program* program)
++{
++   if (program->gfx_level != GFX7 || program->dev.vgpr_limit >= 256 || program->num_waves != 1)
++      return;
++
++   RegisterDemand demand;
++   for (const Block& block : program->blocks)
++      demand.update(block.register_demand);
++   RegisterDemand usage = demand;
++   usage.update(program->fixed_reg_demand);
++
++   const uint16_t needed = align(usage.vgpr, program->dev.vgpr_alloc_granule) + 8;
++   program->dev.vgpr_limit =
++      std::min<uint16_t>(program->dev.vgpr_limit, std::max<uint16_t>(needed, 128));
++   update_vgpr_sgpr_demand(program, demand);
++}
++
+ static std::string
+ aco_postprocess_shader(const struct aco_compiler_options* options,
+                        std::unique_ptr<Program>& program)
+@@ -104,6 +126,7 @@
+    if (program->collect_statistics)
+       collect_presched_stats(program.get());
+    spill(program.get());
++   limit_single_wave_vgprs(program.get());
+ 
+    if (options->record_ir) {
+       char* data = NULL;
+diff --git a/src/amd/vulkan/radv_physical_device.c b/src/amd/vulkan/radv_physical_device.c
+--- a/src/amd/vulkan/radv_physical_device.c
++++ b/src/amd/vulkan/radv_physical_device.c
+@@ -355,6 +355,16 @@
+    }
+ #endif
+ 
++#if defined(__PS4__) || defined(AC_PS4_HOST_IDENTITY)
++   /* PS4: the register limit (RADV_PS4_MAX_VGPRS, ac_gpu_info.c): shaders compiled under another one
++    * are not reused. Without a limit (256) the identity stays what it was. */
++   {
++      const uint32_t max_vgprs = pdev->info.cu_info.max_vgpr_alloc;
++      if (max_vgprs != 256)
++         _mesa_sha1_update(&ctx, &max_vgprs, sizeof(max_vgprs));
++   }
++#endif
++
+    _mesa_sha1_final(&ctx, sha1);
+ 
+    memcpy(uuid, sha1, VK_UUID_SIZE);

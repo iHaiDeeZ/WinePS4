@@ -1,7 +1,7 @@
 From b317c792bf7d22f3c20fada9876a07c027672815 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sat, 31 Oct 2026 17:24:27 +0300
-Subject: [PATCH 01/93] WinePS4: first PS4 edits (signal context, GS, 16 KiB
+Subject: [PATCH 01/94] WinePS4: first PS4 edits (signal context, GS, 16 KiB
  pages, paths, in-process wineserver)
 
 ---
@@ -242,7 +242,7 @@ index 432a591..122208b 100644
 From 6ba7e01f45ee9ec4e8997385c566144ab1550e53 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sat, 31 Oct 2026 17:35:43 +0300
-Subject: [PATCH 02/93] WinePS4: wineserver main fixes
+Subject: [PATCH 02/94] WinePS4: wineserver main fixes
 
 ---
  server/main.c | 7 +++----
@@ -286,7 +286,7 @@ index 33b127b..4b4c083 100644
 From 9f77cbb583f218c0e08a86119fe26e074386bcd0 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sat, 31 Oct 2026 20:29:13 +0300
-Subject: [PATCH 03/93] ntdll: set up the prefix (dosdevices) before starting
+Subject: [PATCH 03/94] ntdll: set up the prefix (dosdevices) before starting
  the in-process server
 
 ---
@@ -314,7 +314,7 @@ index 3507172..e9660ef 100644
 From dab06a9774f2a58d35ca99ab826feaeaa02c0141 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sat, 31 Oct 2026 21:00:06 +0300
-Subject: [PATCH 04/93] server: send the first thread its request pipe in the
+Subject: [PATCH 04/94] server: send the first thread its request pipe in the
  in-process start
 
 ---
@@ -355,7 +355,7 @@ index 4b4c083..da7531c 100644
 From d72d17ca4a8575b39569846b4aec9335a6bbb195 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sat, 31 Oct 2026 21:33:31 +0300
-Subject: [PATCH 05/93] ntdll: take the host address space limit from the PS4
+Subject: [PATCH 05/94] ntdll: take the host address space limit from the PS4
  memory layer
 
 ---
@@ -383,7 +383,7 @@ index 296db73..c5621ae 100644
 From cee3501f63b42ab1574817e9cd1bf7f0975b38fd Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sat, 31 Oct 2026 22:06:18 +0300
-Subject: [PATCH 06/93] ntdll, server: keep the syscall dispatcher pointer at
+Subject: [PATCH 06/94] ntdll, server: keep the syscall dispatcher pointer at
  7ffe1000 with 16 KiB host pages (one host page for the USD)
 
 ---
@@ -466,7 +466,7 @@ index 905d528..0f787a1 100644
 From 6b25b0966fbee097654e862ad4b51998b6313e52 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sat, 31 Oct 2026 23:43:18 +0300
-Subject: [PATCH 07/93] WinePS4: 32-bit programs (WoW64): cs 0x33, fs 0x13 with
+Subject: [PATCH 07/94] WinePS4: 32-bit programs (WoW64): cs 0x33, fs 0x13 with
  its base switched by sysarch at the Unix side boundaries; wow64cpu skips
  reloading an unchanged fs
 
@@ -677,7 +677,7 @@ index 4a49989..f4fb64c 100644
 From 92ac010d735ddb5e01e2f400909ffcbc95c8feee Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sun, 1 Nov 2026 01:05:56 +0300
-Subject: [PATCH 08/93] WinePS4: signal handlers installed with the kernel
+Subject: [PATCH 08/94] WinePS4: signal handlers installed with the kernel
  sigaction (libthr wrapper needs the C library FS, which 32-bit code does not
  have)
 
@@ -721,7 +721,7 @@ index dd223f7..d9600d2 100644
 From 937f9d44650ce53f4a239bbefe13be64e8b111bd Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sun, 1 Nov 2026 01:19:07 +0300
-Subject: [PATCH 09/93] WinePS4: signals of threads that are not Wine's go to
+Subject: [PATCH 09/94] WinePS4: signals of threads that are not Wine's go to
  the handler before Wine's
 
 ---
@@ -859,7 +859,7 @@ index d9600d2..515989c 100644
 From 389a695ad345828b757c71dcc95e87743c4a6220 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sun, 1 Nov 2026 01:29:00 +0300
-Subject: [PATCH 10/93] WinePS4: wineserver does not kill the app when a
+Subject: [PATCH 10/94] WinePS4: wineserver does not kill the app when a
  program ends
 
 ---
@@ -893,7 +893,7 @@ index a06aa83..81e8555 100644
 From ce49d9cec3f007b70014ba6aace28d86b7b759d6 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sun, 1 Nov 2026 02:21:33 +0300
-Subject: [PATCH 11/93] WinePS4: a process per program: wineserver listens
+Subject: [PATCH 11/94] WinePS4: a process per program: wineserver listens
  (absolute socket path), ntdll connects, new processes exec /app0/wineps4.bin,
  thr_kill2 across processes
 
@@ -1048,7 +1048,7 @@ index 122208b..44fcfa7 100644
 From cc36d27af8fac614b7694b55514cd924bbb9c85f Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sun, 1 Nov 2026 02:51:49 +0300
-Subject: [PATCH 12/93] WinePS4: the app wineserver never closes its socket
+Subject: [PATCH 12/94] WinePS4: the app wineserver never closes its socket
  (callers logged); no wineboot at program start
 
 ---
@@ -1094,7 +1094,7 @@ index 44fcfa7..e66524f 100644
 From ab6595366b6b5e769f1ddfc384a7099aeed7a920 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sun, 1 Nov 2026 03:11:50 +0300
-Subject: [PATCH 13/93] programs fill the shared data page themselves (wineboot
+Subject: [PATCH 13/94] programs fill the shared data page themselves (wineboot
  is skipped)
 
 ---
@@ -1124,7 +1124,7 @@ index f40d41f..41f5884 100644
 From fa99cccba1eac300502baaacc0295c83f602ccf0 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sun, 1 Nov 2026 04:24:13 +0300
-Subject: [PATCH 14/93] wineps4.drv display driver + the desktop input pipe in
+Subject: [PATCH 14/94] wineps4.drv display driver + the desktop input pipe in
  the server
 
 ---
@@ -2056,7 +2056,7 @@ index 3e8ab2e..3048ccf 100644
 From 8a04f9b29defb184009c35ad8941d9f8e7ee14ee Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sun, 1 Nov 2026 04:34:30 +0300
-Subject: [PATCH 15/93] wineps4.drv: work area above the 60 px taskbar
+Subject: [PATCH 15/94] wineps4.drv: work area above the 60 px taskbar
 
 ---
  dlls/wineps4.drv/display.c | 2 +-
@@ -2082,7 +2082,7 @@ index 93fdcfb..e947d31 100755
 From f1d5ebcde39de6774feed1710a20754b84fdc562 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sun, 1 Nov 2026 05:12:22 +0300
-Subject: [PATCH 16/93] programs start programs with one fork (an orphan cannot
+Subject: [PATCH 16/94] programs start programs with one fork (an orphan cannot
  exec on the PS4); exec failures logged
 
 ---
@@ -2152,7 +2152,7 @@ index 4c2e7eb..67836bb 100644
 From 9014dcfefa6509929924077986efad9fb583458b Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sun, 1 Nov 2026 05:37:29 +0300
-Subject: [PATCH 17/93] spawn steps and failed children logged
+Subject: [PATCH 17/94] spawn steps and failed children logged
 
 ---
  dlls/ntdll/unix/process.c | 26 ++++++++++++++++++++++++++
@@ -2230,7 +2230,7 @@ index 67836bb..3007370 100644
 From 6b68d13f628d4b6efd271406d1fa2fbab53e52f8 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sun, 1 Nov 2026 05:45:16 +0300
-Subject: [PATCH 18/93] programs start processes from an app thread with an
+Subject: [PATCH 18/94] programs start processes from an app thread with an
  ordinary stack (ps4_spawn)
 
 ---
@@ -2326,7 +2326,7 @@ index 3007370..1bd8aee 100644
 From 07a6606c236f70c60e08c5e88a0c00c853127ad8 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sun, 1 Nov 2026 06:06:53 +0300
-Subject: [PATCH 19/93] the new process environment strings in malloc memory
+Subject: [PATCH 19/94] the new process environment strings in malloc memory
 
 ---
  dlls/ntdll/unix/process.c | 11 +++++++----
@@ -2368,7 +2368,7 @@ index 1bd8aee..88d28c6 100644
 From 1ff86d38f1ac140eaac9ef992e3c6040213e99ad Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sun, 1 Nov 2026 09:28:47 +0300
-Subject: [PATCH 20/93] WinePS4: wineboot runs once per app start (the desktop
+Subject: [PATCH 20/94] WinePS4: wineboot runs once per app start (the desktop
  starts it with WINEPS4_BOOT); programs wait for its event
 
 ---
@@ -2415,7 +2415,7 @@ index 88d28c6..9b07ec0 100644
 From ce9ceeac23d4c8ef1a7440ff143a483a1ebff7ce Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sun, 1 Nov 2026 17:13:44 +0300
-Subject: [PATCH 21/93] PS4: programs never run wineboot (the desktop does,
+Subject: [PATCH 21/94] PS4: programs never run wineboot (the desktop does,
  once); spawned processes logged
 
 ---
@@ -2449,7 +2449,7 @@ index e0d4c6d..9a22128 100644
 From 323b79da2521f00bec1bb55b395523be82ca2e94 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sun, 1 Nov 2026 17:14:01 +0300
-Subject: [PATCH 22/93] PS4: processes started from programs are logged
+Subject: [PATCH 22/94] PS4: processes started from programs are logged
 
 ---
  dlls/ntdll/unix/process.c | 1 +
@@ -2474,7 +2474,7 @@ index 9b07ec0..8460cd3 100644
 From 7daab136827c8b3b81233ccb54107823067a9022 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sun, 1 Nov 2026 17:36:46 +0300
-Subject: [PATCH 23/93] PS4: the desktop can have the server kill every program
+Subject: [PATCH 23/94] PS4: the desktop can have the server kill every program
  process; unwinding skips addresses outside the app
 
 ---
@@ -2600,7 +2600,7 @@ index 9408763..ccca2bd 100755
 From e54107c7b9df502296baf83f9b652100e42b553a Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sun, 1 Nov 2026 19:45:19 +0300
-Subject: [PATCH 24/93] PS4: a new process keeps the shared syscall dispatcher
+Subject: [PATCH 24/94] PS4: a new process keeps the shared syscall dispatcher
  pointer instead of writing back its own 0
 
 ---
@@ -2655,7 +2655,7 @@ index 6d01de4..ccb9716 100644
 From 95b878f71cd58e978a91ebfebdfdbc440bfb1bae Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sun, 1 Nov 2026 20:00:09 +0300
-Subject: [PATCH 25/93] PS4: CreateProcess has the desktop start the process
+Subject: [PATCH 25/94] PS4: CreateProcess has the desktop start the process
  (it collects every one)
 
 ---
@@ -2692,7 +2692,7 @@ index 8460cd3..84b5a3a 100644
 From 28a2ae3dbe8205470914208439502d3413d23e0f Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Wed, 4 Nov 2026 00:22:33 +0300
-Subject: [PATCH 26/93] PS4: the desktop stays when its last program ends
+Subject: [PATCH 26/94] PS4: the desktop stays when its last program ends
  (explorer.exe runs with the app)
 
 ---
@@ -2732,7 +2732,7 @@ index a36253e..6fb58db 100644
 From b3168b49d38eda2a1a4911547b6a186e01d3bc57 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Wed, 4 Nov 2026 01:20:23 +0300
-Subject: [PATCH 27/93] PS4: crypt32 reads its root certificates from WinePS4
+Subject: [PATCH 27/94] PS4: crypt32 reads its root certificates from WinePS4
  (the package, or the data folder)
 
 ---
@@ -2763,7 +2763,7 @@ index 345051c..22113be 100644
 From aaa0ee20abdc78275574e4123d98b04530b32620 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Wed, 4 Nov 2026 02:29:46 +0300
-Subject: [PATCH 28/93] PS4: windows report their title bar, client area and
+Subject: [PATCH 28/94] PS4: windows report their title bar, client area and
  state; the desktop sends window commands (title bar buttons, taskbar)
 
 ---
@@ -2975,7 +2975,7 @@ index ccca2bd..cf8302b 100755
 From e76881f70a89e406bfdef8febacb0ab83ef78910 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Wed, 4 Nov 2026 02:32:19 +0300
-Subject: [PATCH 29/93] PS4: a process the desktop starts is named by its image
+Subject: [PATCH 29/94] PS4: a process the desktop starts is named by its image
  path, not the command line's first word
 
 ---
@@ -3027,7 +3027,7 @@ index 84b5a3a..fa78872 100644
 From 590f556d788260f79704215cf2291a4a89874fac Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Wed, 4 Nov 2026 03:15:35 +0300
-Subject: [PATCH 30/93] PS4: a window gets a taskbar button by Windows' rule
+Subject: [PATCH 30/94] PS4: a window gets a taskbar button by Windows' rule
  (not owned, not a tool window, or WS_EX_APPWINDOW)
 
 ---
@@ -3057,7 +3057,7 @@ index 5413f34..6da5fbe 100755
 From 855412cc907b08086c5365ffffd91bc4952c6e87 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Wed, 4 Nov 2026 04:45:01 +0300
-Subject: [PATCH 31/93] PS4: a Chromium browser's first process gets the
+Subject: [PATCH 31/94] PS4: a Chromium browser's first process gets the
  switches that keep it in one process (the PS4 runs 7 for the app)
 
 ---
@@ -3157,7 +3157,7 @@ index fa78872..6827f0e 100644
 From e1509f4b3a2bede108cfba834263ed92954c84a7 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Wed, 4 Nov 2026 05:46:17 +0300
-Subject: [PATCH 32/93] PS4: wineserver parks idle files for the app's budget
+Subject: [PATCH 32/94] PS4: wineserver parks idle files for the app's budget
  of open files (about 250 for all its processes): closed, opened again by name
  at the same file pointer when next used; files lent to programs are not kept
  in their fd cache
@@ -3665,7 +3665,7 @@ index 77ea355..87e214b 100644
 From e95ee8fdc31b13718c87b88f2beabb1489baa6aa Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Wed, 4 Nov 2026 05:46:17 +0300
-Subject: [PATCH 33/93] PS4: helper programs that would only take one of the 7
+Subject: [PATCH 33/94] PS4: helper programs that would only take one of the 7
  processes are refused (Steam's start-up probes, install scripts and overlay)
 
 ---
@@ -3728,7 +3728,7 @@ index 6827f0e..ad54f06 100644
 From c7768075de6c3c764ce4e8f1634cb08834c8ef92 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Wed, 4 Nov 2026 22:24:50 +0300
-Subject: [PATCH 34/93] PS4: nsiproxy's interfaces from the PS4's kernel: the
+Subject: [PATCH 34/94] PS4: nsiproxy's interfaces from the PS4's kernel: the
  hardware address from SIOCGIFCONF's link level entries, FreeBSD's ioctl
  numbers for the flags and the MTU (port/ps4_ifaddrs.c)
 
@@ -3811,7 +3811,7 @@ index c7d1f73..4b8e608 100644
 From 1edc1ca77aeac630b96da61f54f6234ddc7235c3 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Wed, 4 Nov 2026 22:51:13 +0300
-Subject: [PATCH 35/93] PS4: dnsapi's Unix half (the DNS servers from the PS4's
+Subject: [PATCH 35/94] PS4: dnsapi's Unix half (the DNS servers from the PS4's
  network settings, addresses through its resolver) and nsiproxy's IPv4 route
  table (FreeBSD's routing sysctl, else the interfaces' networks), so
  GetAdaptersAddresses succeeds
@@ -4154,7 +4154,7 @@ index 002d2b4..8623de1 100644
 From ebe2cf17af77d73d239a50dae14a5d02e9bdd105 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Thu, 5 Nov 2026 00:02:53 +0300
-Subject: [PATCH 36/93] PS4: bcrypt's Unix half on OpenSSL's libcrypto (RSA and
+Subject: [PATCH 36/94] PS4: bcrypt's Unix half on OpenSSL's libcrypto (RSA and
  ECC public keys, signature checks, AES CBC/ECB/CFB8/GCM): crypt32 verifies
  ECDSA certificate chains through it
 
@@ -5097,7 +5097,7 @@ index 0000000..7792869
 From 82c9748202d155ee25c376dccafd6410ccd86cc6 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Thu, 5 Nov 2026 02:18:26 +0300
-Subject: [PATCH 37/93] PS4: the PS4's keyboard for a text field clicked: msctf
+Subject: [PATCH 37/94] PS4: the PS4's keyboard for a text field clicked: msctf
  tells the display driver which field Chromium's text services focus (a text
  store, a password context); the driver sends that and the carets win32u shows
  to the desktop
@@ -5330,7 +5330,7 @@ index 6da5fbe..43df3fd 100755
 From 5e19234c7c0413ac010d6a65da88d31675b44e64 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Thu, 5 Nov 2026 02:25:56 +0300
-Subject: [PATCH 38/93] PS4: GlobalMemoryStatusEx's RAM and free memory from
+Subject: [PATCH 38/94] PS4: GlobalMemoryStatusEx's RAM and free memory from
  the app's direct and flexible memory (port/ps4_wine_vm.c): neither the Linux
  nor the BSD branch is built, so programs saw none free
 
@@ -5364,7 +5364,7 @@ index 350bcea..8c4300c 100644
 From 73d20d6b1253e6df68d64cc53ce797c4d7ee49b6 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Thu, 5 Nov 2026 03:17:55 +0300
-Subject: [PATCH 39/93] PS4: sections in anonymous shared memory (not files of
+Subject: [PATCH 39/94] PS4: sections in anonymous shared memory (not files of
  the app's budget), IPv4 options on IPv6 sockets as FreeBSD takes them (IP_TOS
  as IPV6_TCLASS), a log of refused socket options, Chromium's GPU shader
  caches off the disk
@@ -5496,7 +5496,7 @@ index 85ea73a..44a8965 100644
 From 259bfe1b00809848d5c38d5ed8993831ef588d5c Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Thu, 5 Nov 2026 03:37:49 +0300
-Subject: [PATCH 40/93] PS4: Vulkan in wineps4.drv: headless surfaces from
+Subject: [PATCH 40/94] PS4: Vulkan in wineps4.drv: headless surfaces from
  ps4-kit's window system, each presented frame sent to the desktop as the
  window's pixels (R8G8B8A8 flagged); D3DKMT gets no Vulkan instance (it would
  open the GPU in every process that asks)
@@ -5823,7 +5823,7 @@ index 0000000..cb6ef6f
 From b32d012f9a3483f002c726c322abe8978b9fe13f Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Thu, 5 Nov 2026 23:20:58 +0300
-Subject: [PATCH 41/93] PS4: Steam's error reporter and hardware updater left
+Subject: [PATCH 41/94] PS4: Steam's error reporter and hardware updater left
  out, Chromium as on a low-end device; the desktop's input to the server never
  blocks (a server that stopped reading froze the whole app): dropped and
  reported
@@ -5940,7 +5940,7 @@ index cf8302b..bb5b2aa 100755
 From 0bd1cf839087553102ef5e98c93eb07108a8895c Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Fri, 6 Nov 2026 00:24:23 +0300
-Subject: [PATCH 42/93] PS4: shared sections of an image copied into shared
+Subject: [PATCH 42/94] PS4: shared sections of an image copied into shared
  memory through a mapping (the kernel takes no pwrite on it, Iron Snout failed
  as for another platform), a private copy where one shares a 16 KiB page;
  wineps4.drv is also the audio driver (mmdevapi streams to the desktop mixer);
@@ -7968,7 +7968,7 @@ index 44a8965..a0f678f 100644
 From d539055d513e79fe11845f1ecb97ccc45cabf762 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Fri, 6 Nov 2026 02:31:17 +0300
-Subject: [PATCH 43/93] PS4: a 32-bit process's placed memory map reserves its
+Subject: [PATCH 43/94] PS4: a 32-bit process's placed memory map reserves its
  address range instead of committing it (committed pages are backed with
  direct memory at once, which the driver's mapping then covers)
 
@@ -8004,7 +8004,7 @@ index 3c9bc02..c1da066 100644
 From 9cd4d84a78bcaeeb8179bd6e4efe96b289dc9d93 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Fri, 6 Nov 2026 04:06:56 +0300
-Subject: [PATCH 44/93] PS4: 32-bit programs large address aware by default, as
+Subject: [PATCH 44/94] PS4: 32-bit programs large address aware by default, as
  Proton has them (WINEPS4_LARGE_ADDRESS_AWARE=0: the 2 GiB their header asks
  for); wineserver says where its thread is (waiting for its programs, a
  request and the process that made it, a file's event, its timers) for the
@@ -8137,7 +8137,7 @@ index 8f0f622..e82a9f2 100644
 From fd32ffde2f8bd9db7a0d00e735a48c5eacd05e17 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Fri, 6 Nov 2026 08:04:14 +0300
-Subject: [PATCH 45/93] PS4: a crash's trace in wine.log (the module and offset
+Subject: [PATCH 45/94] PS4: a crash's trace in wine.log (the module and offset
  of the fault, the registers, the calls by unwind data on x64 and frame
  pointers on x86) and the program ends at once, instead of Wine's debugger,
  whose winedbg.exe and console took two of the PS4's 7 processes and much of
@@ -8315,7 +8315,7 @@ index d3f2243..b2c75c4 100644
 From 2a9da6603f3ec081a5755db4646f2d992efb730c Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Fri, 6 Nov 2026 10:50:14 +0300
-Subject: [PATCH 46/93] PS4: an unnamed section of a program among the 7 in the
+Subject: [PATCH 46/94] PS4: an unnamed section of a program among the 7 in the
  desktop's direct memory, out of the flexible memory the app's processes
  share: wineserver allocates and zeroes it and gives it back 2 s after its fd
  ends, get_mapping_info says where (protocol 931), ntdll maps a view from
@@ -8680,7 +8680,7 @@ index ec36688..50660f2 100644
 From 0b2891c1c4058aca3fad20469d23272be467d2b3 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Mon, 30 Nov 2026 22:49:44 +0300
-Subject: [PATCH 47/93] PS4: the PS4's controllers as Xbox 360 controllers for
+Subject: [PATCH 47/94] PS4: the PS4's controllers as Xbox 360 controllers for
  programs: winebus's PS4 bus (bus_ps4.c, in SDL's place in the unix call
  table) gets each controller's state from the WinePS4 desktop over
  /data/WinePS4/.pad and makes it an XInput-compatible HID gamepad (045e:028e,
@@ -9215,7 +9215,7 @@ index bd4351f..785bf89 100644
 From 71ef3f187d1b65810bb85f267faee01c0a579f72 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Mon, 30 Nov 2026 22:49:44 +0300
-Subject: [PATCH 48/93] PS4: programs' cursors and the mouse in games:
+Subject: [PATCH 48/94] PS4: programs' cursors and the mouse in games:
  wineps4.drv sends the cursor a program sets (hidden, one of Windows' own by
  its OCR_ number, or its picture once per cursor: wineandroid's helpers); the
  wineserver keeps the cursor's position, ClipCursor's rect and its
@@ -9776,7 +9776,7 @@ index 3048ccf..ee974fe 100644
 From e89a37bf63cb8311b6bc46b7c377d9fc9c8229ba Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Mon, 30 Nov 2026 22:49:44 +0300
-Subject: [PATCH 49/93] PS4: a process that opens a game controller (\??\HID#
+Subject: [PATCH 49/94] PS4: a process that opens a game controller (\??\HID#
  or \??\WINEXINPUT#) says so to the WinePS4 desktop (ps4_controller_opened),
  which gives it the PS4's controllers while its window is in front
 
@@ -9831,7 +9831,7 @@ index 42c8253..8f1aad0 100644
 From fdb5d0008d624c3f3c723541da6ea57d3f190a2f Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Tue, 1 Dec 2026 02:44:25 +0300
-Subject: [PATCH 50/93] PS4: OpenGL in wineps4.drv on win32u's EGL driver:
+Subject: [PATCH 50/94] PS4: OpenGL in wineps4.drv on win32u's EGL driver:
  Mesa's surfaceless platform (Zink on RADV, linked into WinePS4's image), a
  window's surface an EGL pbuffer of its client area (made again when it
  changes size), each SwapBuffers reads the frame back and sends it to the
@@ -10244,7 +10244,7 @@ index daaf41c..c1da48c 100644
 From 4cea2cb8accd6781b279a23856a0afa6fbaf4a12 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Tue, 1 Dec 2026 04:48:19 +0300
-Subject: [PATCH 51/93] PS4: Steam's install-script runner (SteamService.exe
+Subject: [PATCH 51/94] PS4: Steam's install-script runner (SteamService.exe
  /installscript) is no longer left out: with Steam's service running, a game's
  launch stood at Running install script for good; it runs outside the PS4's 7
  as a background program
@@ -10294,7 +10294,7 @@ index 14448b9..4a1319b 100644
 From 179fa8f704f98a4b529081d593f98b16dd7fbe12 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Wed, 2 Dec 2026 18:03:52 +0300
-Subject: [PATCH 52/93] PS4: wmvcore without winegstreamer: the readers return
+Subject: [PATCH 52/94] PS4: wmvcore without winegstreamer: the readers return
  an error, as Windows without the codec, not a delay import that ended the
  program (GTA San Andreas, its videos)
 
@@ -10399,7 +10399,7 @@ index a5225d7..2e08a32 100644
 From 0d5d8937d0a463b0404e6b5a275400c068565062 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Wed, 2 Dec 2026 22:19:04 +0300
-Subject: [PATCH 53/93] PS4: a thread's Windows priority on the PS4
+Subject: [PATCH 53/94] PS4: a thread's Windows priority on the PS4
  (scePthreadSetprio from the process's program priority, 10 a step, 40 for
  time critical, never above 650): SetThreadPriority changed nothing,
  DirectSound's and mmdevapi's time critical threads ran with the game's busy
@@ -10501,7 +10501,7 @@ index 24cd058..058e13d 100644
 From a7cfcc865842b490678341739ecc42b8c95a4394 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Wed, 2 Dec 2026 22:52:48 +0300
-Subject: [PATCH 54/93] PS4: an audio stream reports 30 ms of latency at least
+Subject: [PATCH 54/94] PS4: an audio stream reports 30 ms of latency at least
  and keeps 100 ms in the desktop's ring: DirectSound keeps 3 times its
  stream's latency written ahead, 32 ms with the period's, and GTA San Andreas'
  sound ran dry
@@ -10551,7 +10551,7 @@ index 0fac7b6..78972d4
 From eb6ec39a9054323035cea96eb0fc5c4e2f13d24f Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Wed, 2 Dec 2026 23:39:26 +0300
-Subject: [PATCH 55/93] PS4: frames go to the desktop from a thread of their
+Subject: [PATCH 55/94] PS4: frames go to the desktop from a thread of their
  own (a 1080p frame written in the present held the program until the desktop
  read it); Audio log reports how late the program wrote when a stream runs low
 
@@ -10818,7 +10818,7 @@ index c1da48c..cf9fe17 100644
 From 933dd0771623691d7e67f4a9a496e033496f0949 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Thu, 3 Dec 2026 01:02:40 +0300
-Subject: [PATCH 56/93] PS4: wineserver syncs a registry file before renaming
+Subject: [PATCH 56/94] PS4: wineserver syncs a registry file before renaming
  it over the old one (the PS4 restarted by hand kept the rename and not the
  data: system.reg had 0 bytes and no program started)
 
@@ -10849,7 +10849,7 @@ index bb7897e..d0f6ecc 100644
 From a158181664e6586f2903d6e82d4a529e8ad4c85e Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sat, 5 Dec 2026 01:22:30 +0300
-Subject: [PATCH 57/93] PS4: dsound resamples linearly unless
+Subject: [PATCH 57/94] PS4: dsound resamples linearly unless
  WINEPS4_SOUND_FIR=1 (the FIR took a whole PS4 core in GTA San Andreas mixing
  and still ran late; the game waited on the mixer lock)
 
@@ -10945,7 +10945,7 @@ index dbc84cb..2638356 100644
 From bcc965262cda84771ea7408426d4f858683cc4a9 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sat, 5 Dec 2026 02:04:12 +0300
-Subject: [PATCH 58/93] PS4: windows.ui UISettings2 TextScaleFactor 1.0 and its
+Subject: [PATCH 58/94] PS4: windows.ui UISettings2 TextScaleFactor 1.0 and its
  changed event accepted (E_NOTIMPL sent Steam Chromium into a recursion until
  its stack overflowed)
 
@@ -10999,7 +10999,7 @@ index a58becf..86f1fb6 100644
 From 269f3699582aad72c9280cb612c7dee34636b94a Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sat, 5 Dec 2026 06:16:22 +0300
-Subject: [PATCH 59/93] PS4: dwrite lists Wine's own data fonts as system fonts
+Subject: [PATCH 59/94] PS4: dwrite lists Wine's own data fonts as system fonts
  (HKLM Fonts had lost them: Steam's Chromium found no Tahoma and recursed
  until its stack overflowed)
 
@@ -11073,7 +11073,7 @@ index b343d65..647d920 100644
 From f844df97dd3483c1d71f0c92f2751c3edbf15812 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sat, 5 Dec 2026 07:28:47 +0300
-Subject: [PATCH 60/93] ntdll: PS4: clear a pending x87 exception raised inside
+Subject: [PATCH 60/94] ntdll: PS4: clear a pending x87 exception raised inside
  the Unix side
 
 ---
@@ -11108,7 +11108,7 @@ index ebacf69..8695e8e 100644
 From 2661be318296585d93fb1de2767faa693d1b1b41 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sat, 5 Dec 2026 07:28:47 +0300
-Subject: [PATCH 61/93] dcomp, dxgi: PS4: a minimal DirectComposition;
+Subject: [PATCH 61/94] dcomp, dxgi: PS4: a minimal DirectComposition;
  composition swapchains present to the program window
 
 ---
@@ -11587,7 +11587,7 @@ index ebdb42a..26815d9 100644
 From a81bbbb8ad8419e4fdec1b3e97bbc730871e7f06 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sat, 5 Dec 2026 08:45:12 +0300
-Subject: [PATCH 62/93] winevulkan: PS4: batch a 32-bit program's plain vkCmd*
+Subject: [PATCH 62/94] winevulkan: PS4: batch a 32-bit program's plain vkCmd*
  calls and template updates into one Unix call
 
 ---
@@ -13834,7 +13834,7 @@ index dc22cf5..518a627 100644
 From 84d9f0ca700d5e1c1f33d0861e6a421f3dbf6159 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sat, 5 Dec 2026 09:05:58 +0300
-Subject: [PATCH 63/93] winevulkan: PS4: batch
+Subject: [PATCH 63/94] winevulkan: PS4: batch
  vkCmdSetDescriptorBufferOffsets2EXT, vkCmdPushConstants2 and
  vkCmdSetDepthBias2EXT
 
@@ -13902,7 +13902,7 @@ index 49911f0..2c6b0f8 100644
 From dccb902d4a112b14688f56915fa1545b20d1bf0a Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sat, 5 Dec 2026 09:06:10 +0300
-Subject: [PATCH 64/93] winevulkan: PS4: the batch log lists each call once
+Subject: [PATCH 64/94] winevulkan: PS4: the batch log lists each call once
 
 ---
  dlls/winevulkan/loader.c | 2 +-
@@ -13928,7 +13928,7 @@ index 2c6b0f8..5ec6464 100644
 From 82966836315d5b34b1a1e3ad6d6566b121ed0a07 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sat, 5 Dec 2026 09:32:05 +0300
-Subject: [PATCH 65/93] WinePS4: wineserver request profile
+Subject: [PATCH 65/94] WinePS4: wineserver request profile
  (WINEPS4_SERVER_PROFILE)
 
 ---
@@ -14081,7 +14081,7 @@ index fdac66a..8df1c8d 100644
 From 32fefa3d1acd4b26ac751003eff4f8bb3449a72e Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sat, 5 Dec 2026 10:33:13 +0300
-Subject: [PATCH 66/93] WinePS4: in-process sync on the PS4
+Subject: [PATCH 66/94] WinePS4: in-process sync on the PS4
  (port/ps4_ntsync.c), fast waits
 
 ---
@@ -14398,7 +14398,7 @@ index 3aed496..2ec9bdd 100644
 From 405932016e0c115ba6809144f10597f72bd24874 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sat, 5 Dec 2026 11:28:37 +0300
-Subject: [PATCH 67/93] WinePS4: wineps4.drv: frames in shared memory
+Subject: [PATCH 67/94] WinePS4: wineps4.drv: frames in shared memory
 
 ---
  dlls/wineps4.drv/ps4_display.h |  22 +++++-
@@ -14609,7 +14609,7 @@ index cf9fe17..ce4b3d5 100644
 From 52415809c98a7a4bc1a3dc9abb4caf795296491a Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sat, 5 Dec 2026 13:25:21 +0300
-Subject: [PATCH 68/93] WinePS4: fast waits defer signals, polls without the
+Subject: [PATCH 68/94] WinePS4: fast waits defer signals, polls without the
  clock
 
 ---
@@ -14698,7 +14698,7 @@ index 1ca0993..1244972 100644
 From e6faceae523bce3abd29007602513c60ff631a0a Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sat, 5 Dec 2026 13:53:27 +0300
-Subject: [PATCH 69/93] WinePS4: 32-bit fast waits in wow64.dll, shared table
+Subject: [PATCH 69/94] WinePS4: 32-bit fast waits in wow64.dll, shared table
  header
 
 ---
@@ -15415,7 +15415,7 @@ index 0000000..23ace0b
 From cc1587e178f85a95b7265ab728b8a78872228f17 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sat, 5 Dec 2026 14:08:33 +0300
-Subject: [PATCH 70/93] WinePS4: reload %ss after raw syscalls in Windows code
+Subject: [PATCH 70/94] WinePS4: reload %ss after raw syscalls in Windows code
  (AMD SYSRET)
 
 ---
@@ -15456,7 +15456,7 @@ index 23ace0b..cd455c1 100644
 From e8cdfcc116c563917f13a4f9d468285db1e47820 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sat, 5 Dec 2026 15:57:44 +0300
-Subject: [PATCH 71/93] WinePS4: 32-bit timer reads and yields in wow64.dll
+Subject: [PATCH 71/94] WinePS4: 32-bit timer reads and yields in wow64.dll
 
 ---
  dlls/ntdll/unix/sync.c      | 19 +++++++++++++++++
@@ -15629,7 +15629,7 @@ index cd455c1..df67b61 100644
 From 31592257a184e44a4755832507cf65eda636b7a0 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sat, 5 Dec 2026 17:18:30 +0300
-Subject: [PATCH 72/93] WinePS4: file read log (fd asks and reads per handle)
+Subject: [PATCH 72/94] WinePS4: file read log (fd asks and reads per handle)
 
 ---
  dlls/ntdll/unix/file.c   | 182 +++++++++++++++++++++++++++++++++++++++
@@ -15882,7 +15882,7 @@ index e1b64ad..65b42aa 100644
 From f5b2d4f74a36b88df8b0de7dfbedfea780fe1cc3 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Tue, 8 Dec 2026 00:22:55 +0300
-Subject: [PATCH 73/93] WinePS4: v01.20 fixes for more games.
+Subject: [PATCH 73/94] WinePS4: v01.20 fixes for more games.
 
 wineserver waits with kqueue (WINEPS4_SERVER_KQUEUE=0 for poll), the app's
 cores and a Jaguar layout for GetLogicalProcessorInformation, NtYieldExecution
@@ -18267,7 +18267,7 @@ index 7785d3c..da2583c 100644
 From 8ef18db3d0049b496534449f78ef942058d83f11 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Tue, 8 Dec 2026 00:52:25 +0300
-Subject: [PATCH 74/93] WinePS4: secur32 Schannel on OpenSSL (schannel_ps4.c).
+Subject: [PATCH 74/94] WinePS4: secur32 Schannel on OpenSSL (schannel_ps4.c).
 
 The PS4 has no GnuTLS, so secur32 had no Unix half and no TLS at all: WinHTTP, WinINet and programs using Schannel failed every HTTPS connection. schannel_ps4.c does the same calls as schannel_gnutls.c on OpenSSL 3.5 (libssl), each session on a BIO over the caller's SecBuffers; random numbers from the kernel; a TLS log in wine.log (WINEPS4_TLS_LOG=0: off).
 ---
@@ -20019,7 +20019,7 @@ index 0000000..7672440
 From 3b314e37478a34ca9b53a0090aa2cd240779aafe Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Tue, 8 Dec 2026 01:09:04 +0300
-Subject: [PATCH 75/93] WinePS4: steam_api from WINEPS4_STEAM_API_DIR (Start
+Subject: [PATCH 75/94] WinePS4: steam_api from WINEPS4_STEAM_API_DIR (Start
  without Steam), WINEPS4_WINVER.
 
 The Library starts a Steam game without the Steam client with WINEPS4_STEAM_API_DIR set: loads of steam_api.dll and steam_api64.dll come from that folder (gbe_fork), so the game folder is never changed. WINEPS4_WINVER (a game profile) sets the Windows version by Wine's own names.
@@ -20125,7 +20125,7 @@ index 5a11a6f..13cdca0 100644
 From 2c70cb28922253533b153b315e8ed82a298deb15 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Tue, 8 Dec 2026 01:49:58 +0300
-Subject: [PATCH 76/93] WinePS4: winegstreamer's Unix side on FFmpeg (games'
+Subject: [PATCH 76/94] WinePS4: winegstreamer's Unix side on FFmpeg (games'
  videos, v01.24).
 
 unix_ffmpeg.c implements wg_parser and wg_transform (Media Foundation sources and decoders, DirectShow's parser, the WM reader) with libavformat, libavcodec, swscale and swresample in place of GStreamer; the muxer calls are not implemented. WINEPS4_MEDIA=0 turns it off, WINEPS4_MEDIA_LOG=1 logs each video.
@@ -23672,7 +23672,7 @@ index 0000000..274bf89
 From ac51760fd481ece182abbb73c1d7efbaa559a231 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Tue, 8 Dec 2026 07:47:40 +0300
-Subject: [PATCH 77/93] WinePS4: hot files kept in the programs' fd cache
+Subject: [PATCH 77/94] WinePS4: hot files kept in the programs' fd cache
  (v01.25).
 
 ---
@@ -23811,7 +23811,7 @@ index 1d94175..4785b20 100644
 From 308eb1c4b6bb6d11f42fca050ed941ae06d6f7a0 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Tue, 8 Dec 2026 08:39:17 +0300
-Subject: [PATCH 78/93] WinePS4: stability fixes from Proton (v01.26).
+Subject: [PATCH 78/94] WinePS4: stability fixes from Proton (v01.26).
 
 From ValveSoftware/wine proton_11.0 (LGPL-2.1+), tests left out:
 16427241 kernel32: Align stack pointer for lstrcpyA() on x64.
@@ -29821,7 +29821,7 @@ index 6c8c971..bc061a6 100644
 From 27fa0d2a6029d5724d4cd1158138dd6122c8a1d2 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Tue, 8 Dec 2026 08:56:54 +0300
-Subject: [PATCH 79/93] WinePS4: web helpers wait during games; sound 80 ms
+Subject: [PATCH 79/94] WinePS4: web helpers wait during games; sound 80 ms
  ahead (v01.27).
 
 - ntdll/unix/server.c: a launcher's web helper (Steam's, Epic's) that starts
@@ -30013,7 +30013,7 @@ index d4df804..13c29cc 100644
 From b5d005cc89c5c1828393de7d343a2382d19c49cd Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Tue, 8 Dec 2026 09:35:05 +0300
-Subject: [PATCH 80/93] WinePS4: XACT streams read ahead off FAudio's mixer
+Subject: [PATCH 80/94] WinePS4: XACT streams read ahead off FAudio's mixer
  (v01.28).
 
 FACT read a streamed wave's next buffer (a second of PCM or ADPCM) in
@@ -30517,7 +30517,7 @@ index 13c29cc..2c14ba1 100644
 From 9be0a236bdbfd970c4c1fbd273e7b301c72e0d50 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Wed, 9 Dec 2026 16:24:12 +0300
-Subject: [PATCH 81/93] WinePS4: XACT streaming wave banks read where they
+Subject: [PATCH 81/94] WinePS4: XACT streaming wave banks read where they
  start (v01.29).
 
 A streaming wave bank can start anywhere in its file (Bully keeps its music,
@@ -30640,7 +30640,7 @@ index 2c14ba1..2254d57 100644
 From a014e8c661317d16df78152fed4a8070d473c14b Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Wed, 9 Dec 2026 22:25:29 +0300
-Subject: [PATCH 82/93] WinePS4: a process can be told its total memory,
+Subject: [PATCH 82/94] WinePS4: a process can be told its total memory,
  WINEPS4_PHYS_MB (sysconf gives 636 MiB; GTA IV reads half of it as video
  memory) (v01.35).
 
@@ -30678,7 +30678,7 @@ index 28236d9..775019d 100644
 From 0367abed0951c75ea1859f93918ca3985b6c3065 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Wed, 9 Dec 2026 22:54:06 +0300
-Subject: [PATCH 83/93] WinePS4: programs are told the app direct memory as the
+Subject: [PATCH 83/94] WinePS4: programs are told the app direct memory as the
  machine memory (WINEPS4_REAL_RAM=0: sysconf, as before); syscall profile
  counting crossings by syscall (WINEPS4_SYSCALL_PROFILE=1) (v01.36).
 
@@ -30893,7 +30893,7 @@ index 775019d..fb23698 100644
 From 1105207e86d18eeedef74a7e4c59244e9f905e28 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Thu, 10 Dec 2026 09:54:25 +0300
-Subject: [PATCH 84/93] WinePS4: wow64 OpenGL: no persistent buffer maps
+Subject: [PATCH 84/94] WinePS4: wow64 OpenGL: no persistent buffer maps
  through exported Vulkan memory on the PS4 (vkGetMemoryFdKHR fails):
  GL_ARB_buffer_storage hidden from 32-bit programs
  (WINEPS4_GL_BUFFER_STORAGE=1: as before) (v01.39).
@@ -30930,7 +30930,7 @@ index ee899b1..eb91a72 100644
 From c5838e326410a0e819d185d8bcc7bb58a31b5d15 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Thu, 10 Dec 2026 10:54:28 +0300
-Subject: [PATCH 85/93] WinePS4: wow64 OpenGL: no GL_AMD_pinned_memory either
+Subject: [PATCH 85/94] WinePS4: wow64 OpenGL: no GL_AMD_pinned_memory either
  on the PS4 (zink cannot import program memory there; wined3d got empty
  buffers and a black screen) (v01.40).
 
@@ -30966,7 +30966,7 @@ index eb91a72..b96381f 100644
 From 5dd4b4da11b597954a0b1f20493fa46d11b2943e Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Thu, 10 Dec 2026 11:59:58 +0300
-Subject: [PATCH 86/93] WinePS4: wined3d: fence tests always flush (zink sends
+Subject: [PATCH 86/94] WinePS4: wined3d: fence tests always flush (zink sends
  GL commands only when flushed; an event query polled without D3DGETDATA_FLUSH
  waited 4.3 s a frame); WINEPS4_WINED3D_FENCE_FLUSH=0: as Wine does (v01.41).
 
@@ -31007,7 +31007,7 @@ index 26e4f5e..e61b884 100644
 From 247bb74c724cc6dfdbb5bb69eec58d3236e54db1 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Thu, 10 Dec 2026 12:18:18 +0300
-Subject: [PATCH 87/93] WinePS4: opengl32 wow64: write-only explicit-flush maps
+Subject: [PATCH 87/94] WinePS4: opengl32 wow64: write-only explicit-flush maps
  copy nothing in and only their flushed ranges out (wined3d without buffer
  storage maps whole buffers per lock: 4.3 s a frame); WINEPS4_GL_LITE_MAPS=0:
  whole copies (v01.42).
@@ -31114,7 +31114,7 @@ index b96381f..e8b2f2c 100644
 From f4905bd236999753d24eac8b1dd295b808aa8d41 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sat, 12 Dec 2026 13:32:49 +0300
-Subject: [PATCH 88/93] WinePS4: ntdll loader: WINEPS4_DLL_FILES, files loaded
+Subject: [PATCH 88/94] WinePS4: ntdll loader: WINEPS4_DLL_FILES, files loaded
  in place of the system's copy of a DLL of their name (a search ending in
  system32/syswow64 or finding nothing, or a path into them; a copy next to the
  program stays): downloaded DXVK/VKD3D-Proton versions and the user's DLLs.
@@ -31279,7 +31279,7 @@ index cae696e..7772fdf 100644
 From d1571d9f577fdb2a471866d169f6f52a13151ffc Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Sat, 12 Dec 2026 13:43:43 +0300
-Subject: [PATCH 89/93] WinePS4: win32u: a refused vkAllocateMemory is an ERR
+Subject: [PATCH 89/94] WinePS4: win32u: a refused vkAllocateMemory is an ERR
  in wine.log (size, memory type, export/import)
 
 It was a WARN, so a shared resource the driver could not export failed with no message but DXVK's "Memory allocation failed" (Unity's PROClient, WinePS4 v01.46).
@@ -31312,7 +31312,7 @@ index cf028e6..b8eef7f 100644
 From 346669837c7773732ce7c3d847892b90517a32f1 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Wed, 23 Dec 2026 17:42:04 +0300
-Subject: [PATCH 90/93] WinePS4: ntdll: a CONTEXT with reserved MXCSR bits no
+Subject: [PATCH 90/94] WinePS4: ntdll: a CONTEXT with reserved MXCSR bits no
  longer faults the dispatcher (#43); a system call that would return onto the
  kernel stack ends the process; faults inside Unix calls are an ERR (v01.52).
 
@@ -31372,7 +31372,7 @@ index 0cd4f37..985a812 100644
 From 11fffd53588d1dc3c8f3da6609aefc15a1787241 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Fri, 25 Dec 2026 00:06:07 +0300
-Subject: [PATCH 91/93] WinePS4: wineps4.drv: a complete smaller frame of a
+Subject: [PATCH 91/94] WinePS4: wineps4.drv: a complete smaller frame of a
  full-screen window fills the screen (PS4_PIXELS_FIT); one present at a time
  uses the shared frames and their queue (v01.51).
 
@@ -31465,7 +31465,7 @@ index ce4b3d5..bc601c5 100644
 From 0520d4a0f721ee44e6ac86e75e478857d414bb37 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Fri, 25 Dec 2026 00:06:08 +0300
-Subject: [PATCH 92/93] WinePS4: ntdll: WINEPS4_THREAD_STACK_KB, the stack of a
+Subject: [PATCH 92/94] WinePS4: ntdll: WINEPS4_THREAD_STACK_KB, the stack of a
  thread made without a size of its own (stacks are backed whole on the PS4)
  (v01.53).
 
@@ -31529,7 +31529,7 @@ index 84b42c6..b5321c8 100644
 From 0100a87665cec09e6569b2dac682515ee4eea937 Mon Sep 17 00:00:00 2001
 From: iHaiDeeZ <ihaideezi@gmail.com>
 Date: Fri, 25 Dec 2026 00:06:08 +0300
-Subject: [PATCH 93/93] WinePS4: ntdll: map_view reserves first and backs only
+Subject: [PATCH 93/94] WinePS4: ntdll: map_view reserves first and backs only
  what it keeps, not the alignment slack (v01.53).
 
 ---
@@ -31566,6 +31566,780 @@ index fb23698..ce95d18 100644
      }
  done:
      status = create_view( view_ret, ptr, size, vprot );
+-- 
+2.53.0
+
+
+From f2ff5887aa91066e6ef6bfcedb7bcaf4ff871140 Mon Sep 17 00:00:00 2001
+From: iHaiDeeZ <ihaideezi@gmail.com>
+Date: Fri, 25 Dec 2026 14:10:48 +0300
+Subject: [PATCH 94/94] WinePS4: ntdll: files read ahead (WINEPS4_READ_AHEAD),
+ threads' own priority told to the starvation guard, thread names, no yield
+ before a sleep, the futex queue lock sleeps (v01.54).
+
+---
+ dlls/ntdll/sync.c        |  15 +-
+ dlls/ntdll/unix/file.c   | 606 +++++++++++++++++++++++++++++++++++++++
+ dlls/ntdll/unix/sync.c   |   6 +
+ dlls/ntdll/unix/thread.c |  36 ++-
+ 4 files changed, 660 insertions(+), 3 deletions(-)
+
+diff --git a/dlls/ntdll/sync.c b/dlls/ntdll/sync.c
+index 18e61e4..4f9ef9d 100644
+--- a/dlls/ntdll/sync.c
++++ b/dlls/ntdll/sync.c
+@@ -847,8 +847,21 @@ static struct futex_queue *get_futex_queue( const void *addr )
+ 
+ static void spin_lock( LONG *lock )
+ {
++    unsigned int spins = 0;
++
++    /* WinePS4: the PS4 runs no thread while enough of a higher priority are busy. One that lost its core inside
++     * the lock never let go of it, and every thread that came to the lock after it spun for good: so sleep, longer
++     * each time, up to 16 ms. */
+     while (InterlockedCompareExchange( lock, -1, 0 ))
+-        YieldProcessor();
++    {
++        if (++spins % 1024) YieldProcessor();
++        else
++        {
++            LARGE_INTEGER delay;
++            delay.QuadPart = -10000 * (LONGLONG)(1 << min( spins / 1024 - 1, 4 ));
++            NtDelayExecution( FALSE, &delay );
++        }
++    }
+ }
+ 
+ static void spin_unlock( LONG *lock )
+diff --git a/dlls/ntdll/unix/file.c b/dlls/ntdll/unix/file.c
+index 40c7a18..0f725ad 100644
+--- a/dlls/ntdll/unix/file.c
++++ b/dlls/ntdll/unix/file.c
+@@ -42,6 +42,7 @@
+ #include <mntent.h>
+ #endif
+ #include <poll.h>
++#include <sys/mman.h>
+ #include <sys/stat.h>
+ #ifdef HAVE_SYS_STATVFS_H
+ # include <sys/statvfs.h>
+@@ -6162,6 +6163,610 @@ static void ps4fr_note_read( HANDLE handle, ULONG length, UINT total, unsigned i
+ }
+ #endif /* __PS4_WINE__ */
+ 
++/******************************************************************************
++ * WinePS4: reading ahead (WINEPS4_READ_AHEAD=n: with n MiB of memory; not set or 0: off).
++ *
++ * A game's start and its levels read the same parts of the same big files in nearly the same order each time, and
++ * wait for the disk for most of it, while the disk stands still whenever the game computes, shows a menu or waits
++ * for something else. So the reads of files of 16 MiB and more (32 to 256 KiB each, at an offset) are written to a
++ * list, <prefix>/readahead/<program>.txt, and the next time a thread of ours reads them ahead, as many as fit in
++ * the memory, in the order of the list but with fewer seeks. NtReadFile takes them from there. A read that is
++ * in the list but not there yet waits for that thread, which does it next: the disk serves one row of reads, not two.
++ *
++ * The data is always this start's: the list only says what to read. A read that isn't in the list goes to the disk
++ * and is added to it. Reads that go on elsewhere in the list (another level) move the thread there, reads that
++ * aren't in it at all empty the memory. A file whose size changed throws the list away, one written to after it
++ * was opened here is read from the disk.
++ *
++ * The list, a line each:  F <file> <size> <Unix path>    R <file> <offset> <length>   (hexadecimal but the file)
++ */
++#define RA_MIN_FILE   (16 << 20)
++#define RA_MIN_READ   0x8000
++#define RA_BUFFER     0x40000   /* the longest read, and what each takes of the memory */
++#define RA_SLAB       32        /* buffers mapped at once: 8 MiB */
++#define RA_MAX_SLABS  256
++#define RA_MAX_ITEMS  0x10000
++#define RA_MAX_FILES  8
++#define RA_HASH       0x4000
++#define RA_QUIET      400       /* ms without a read of the program before the thread reads ahead */
++#define RA_SORT       128       /* the reads the next one is chosen from: the nearest one further on the disk */
++#define RA_NEAR       2048      /* what order the reads may come in: this far from the last one in the list (Unreal's came
++                                   up to 2000 off from one start to the next) */
++#define RA_BEHIND     256       /* this far behind it, what was read ahead makes room for what comes, when all is in use */
++
++enum ra_state { RA_IDLE, RA_LOADING, RA_READY, RA_DONE };
++
++struct ra_item
++{
++    off_t          offset;
++    unsigned int   length;
++    int            got;     /* what the read returned */
++    int            next;    /* of the same hash */
++    unsigned short users;   /* threads copying from data */
++    unsigned char  file;
++    unsigned char  state;
++    char          *data;
++};
++
++static struct
++{
++    dev_t   dev;
++    ino_t   ino;
++    off_t   size;
++    time_t  mtime, ctime;
++    int     fd;     /* the thread's own; -1: not to be read ahead */
++} ra_files[RA_MAX_FILES];
++
++static struct { char *base; unsigned int free; } ra_slabs[RA_MAX_SLABS];
++static struct ra_item *ra_items;
++static int ra_hash[RA_HASH];
++static int ra_count, ra_listed, ra_file_count;  /* reads known, those of them from the list */
++static int ra_first;                       /* no read before this one is idle or ready */
++static int ra_pos;                         /* the furthest read the program did */
++static int ra_top;                         /* the furthest one read ahead */
++static int ra_wanted = -1;                 /* a read the program waits for */
++static int ra_far, ra_far_pos, ra_strange; /* reads in a row elsewhere in the list, not in it */
++static int ra_ahead, ra_ahead_pos;         /* reads in a row that were there, but far ahead */
++static BOOL ra_asleep;                     /* the program is doing something the list doesn't have */
++static unsigned int ra_buffers, ra_used, ra_mapped;
++static int ra_list_fd = -1, ra_head_file = -1;
++static off_t ra_head;
++static unsigned long long ra_wanted_time, ra_read_time, ra_told_time;
++static unsigned long long ra_hits, ra_waits, ra_misses;  /* bytes, waits: of the hits */
++static char ra_text[4096];
++static unsigned int ra_text_len;
++static unsigned long long ra_text_time;
++static pthread_mutex_t ra_mutex = PTHREAD_MUTEX_INITIALIZER;
++static pthread_cond_t ra_work = PTHREAD_COND_INITIALIZER, ra_loaded = PTHREAD_COND_INITIALIZER;
++static pthread_once_t ra_once = PTHREAD_ONCE_INIT;
++#ifdef __PS4_WINE__
++extern unsigned long long ps4_vm_direct_total_free(void);
++#define RA_FREE_FLOOR (640ull << 20)
++#endif
++
++static unsigned long long ra_now(void)  /* ms */
++{
++    struct timespec ts;
++    clock_gettime( CLOCK_MONOTONIC, &ts );
++    return ts.tv_sec * 1000ull + ts.tv_nsec / 1000000;
++}
++
++/* written to in the last seconds: a write from now on may leave its time as it is */
++static BOOL ra_just_written( const struct stat *st )
++{
++    const time_t now = time( NULL );
++    /* (a time to come, the console's clock was set back: a write changes it) */
++    return (now - st->st_mtime < 3 && st->st_mtime - now < 3) || (now - st->st_ctime < 3 && st->st_ctime - now < 3);
++}
++
++static unsigned int ra_key( int file, off_t offset )
++{
++    return ((unsigned int)(offset >> 14) * 0x9e3779b1u + file) >> 18;  /* (14 bits) */
++}
++
++static char *ra_alloc(void)
++{
++    int i, slot = -1;
++#ifdef __PS4_WINE__
++    static unsigned long long asked;
++    static BOOL low;
++
++    /* asked for buffers there already too: as the program needs more, the memory read ahead with gets less */
++    if (!asked || ra_now() - asked > 250)
++    {
++        low = ps4_vm_direct_total_free() < RA_FREE_FLOOR;
++        asked = ra_now();
++    }
++    if (low) return NULL;
++#endif
++
++    for (i = 0; i < RA_MAX_SLABS; i++)
++    {
++        if (ra_slabs[i].free)
++        {
++            int bit = __builtin_ctz( ra_slabs[i].free );
++            ra_slabs[i].free &= ~(1u << bit);
++            ra_used++;
++            return ra_slabs[i].base + bit * RA_BUFFER;
++        }
++        if (slot == -1 && !ra_slabs[i].base) slot = i;
++    }
++    if (slot == -1) return NULL;
++    ra_slabs[slot].base = mmap( NULL, RA_SLAB * RA_BUFFER, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0 );
++    if (ra_slabs[slot].base == MAP_FAILED)
++    {
++        ra_slabs[slot].base = NULL;
++        return NULL;
++    }
++    ra_mapped++;
++    ra_slabs[slot].free = ~1u;
++    ra_used++;
++    return ra_slabs[slot].base;
++}
++
++static void ra_free( char *data )
++{
++    int i;
++
++    for (i = 0; i < RA_MAX_SLABS; i++)
++    {
++        if (!ra_slabs[i].base || data < ra_slabs[i].base || data >= ra_slabs[i].base + RA_SLAB * RA_BUFFER) continue;
++        ra_slabs[i].free |= 1u << ((data - ra_slabs[i].base) / RA_BUFFER);
++        ra_used--;
++        /* one empty slab is kept while more is to be read */
++        if (ra_slabs[i].free == ~0u && (ra_mapped * RA_SLAB - ra_used > RA_SLAB || ra_first >= ra_listed || ra_asleep || !ra_buffers))
++        {
++            munmap( ra_slabs[i].base, RA_SLAB * RA_BUFFER );
++            ra_slabs[i].base = NULL;
++            ra_slabs[i].free = 0;
++            ra_mapped--;
++        }
++        return;
++    }
++}
++
++static BOOL ra_same( const struct ra_item *a, const struct ra_item *b )
++{
++    return a->file == b->file && a->offset == b->offset && a->length == b->length;
++}
++
++/* the reads from start to end that were read ahead and not used: their memory is free again */
++static void ra_forget( int start, int end, BOOL again )
++{
++    int i;
++
++    for (i = max( start, 0 ); i < min( end, ra_listed ); i++)
++    {
++        struct ra_item *item = ra_items + i;
++
++        if (item->state == RA_READY && !item->users)
++        {
++            ra_free( item->data );
++            item->data = NULL;
++            item->state = again ? RA_IDLE : RA_DONE;
++        }
++        else if (item->state == RA_IDLE && !again) item->state = RA_DONE;
++    }
++}
++
++/* the next read for the thread, -1: none now */
++static int ra_pick(void)
++{
++    int i, j, n = 0, best = -1, lowest = -1, count = ra_now() - ra_wanted_time < 100 ? 8 : RA_SORT;
++
++    if ((i = ra_wanted) != -1)
++    {
++        ra_wanted = -1;
++        if (ra_items[i].state == RA_IDLE) return i;
++        /* given up or passed on by another thread meanwhile: whoever waits has to look again */
++        pthread_cond_broadcast( &ra_loaded );
++    }
++    if (ra_asleep) return -1;
++    while (ra_first < ra_listed && ra_items[ra_first].state == RA_DONE) ra_first++;
++    for (i = ra_first; ra_used >= ra_buffers && i < min( ra_pos - RA_BEHIND, ra_listed ); i++)
++        if (ra_items[i].state == RA_READY) ra_forget( i, i + 1, FALSE );
++    if (ra_used >= ra_buffers) return -1;
++    for (i = ra_first; i < ra_listed && n < count; i++)
++    {
++        struct ra_item *item = ra_items + i;
++
++        if (item->state != RA_IDLE) continue;
++        if (ra_files[item->file].fd == -1)
++        {
++            item->state = RA_DONE;
++            continue;
++        }
++        /* the same data is there or coming, for an earlier read: ra_used_up passes it on */
++        for (j = ra_hash[ra_key( item->file, item->offset )]; j != -1; j = ra_items[j].next)
++            if ((ra_items[j].state == RA_READY || ra_items[j].state == RA_LOADING) && ra_same( item, ra_items + j )) break;
++        if (j != -1) continue;
++        n++;
++        if (lowest == -1 || item->file < ra_items[lowest].file ||
++            (item->file == ra_items[lowest].file && item->offset < ra_items[lowest].offset)) lowest = i;
++        if (item->file == ra_head_file && item->offset >= ra_head &&
++            (best == -1 || item->offset < ra_items[best].offset)) best = i;
++    }
++    return best != -1 ? best : lowest;
++}
++
++static void *ra_thread( void *arg )
++{
++    struct timespec until;
++    struct ra_item *item;
++    char *data;
++    ssize_t got;
++    int i;
++
++    pthread_mutex_lock( &ra_mutex );
++    for (;;)
++    {
++        /* the program reads: not now, only what it waits for. (Reading on beside it made a start slower: its order
++         * differs from the list's, so what was read ahead was thrown away and read again.) */
++        if (ra_wanted == -1 && ra_now() - ra_read_time < RA_QUIET)
++        {
++            clock_gettime( CLOCK_REALTIME, &until );
++            if ((until.tv_nsec += 10000000) >= 1000000000)
++            {
++                until.tv_nsec -= 1000000000;
++                until.tv_sec++;
++            }
++            pthread_cond_timedwait( &ra_work, &ra_mutex, &until );
++            continue;
++        }
++        if ((i = ra_pick()) == -1)
++        {
++            pthread_cond_wait( &ra_work, &ra_mutex );
++            continue;
++        }
++        item = ra_items + i;
++        if (!(data = ra_alloc()))
++        {
++            /* no memory: the program reads this one itself */
++            if (!ra_used) item->state = RA_DONE;
++            else ra_buffers = ra_used;  /* (no more than there is) */
++            if (item->state == RA_IDLE && ra_now() - ra_wanted_time < 100) item->state = RA_DONE;
++            pthread_cond_broadcast( &ra_loaded );
++            continue;
++        }
++        item->state = RA_LOADING;
++        pthread_mutex_unlock( &ra_mutex );
++
++        while ((got = pread( ra_files[item->file].fd, data, item->length, item->offset )) == -1 && errno == EINTR) ;
++
++        pthread_mutex_lock( &ra_mutex );
++        ra_head_file = item->file;
++        ra_head = item->offset + item->length;
++        if (got > 0 && ra_buffers)  /* (0: read_ahead_give_back meanwhile) */
++        {
++            item->data = data;
++            item->got = got;
++            item->state = RA_READY;
++            ra_top = max( ra_top, i );
++        }
++        else
++        {
++            ra_free( data );
++            item->state = RA_DONE;
++        }
++        pthread_cond_broadcast( &ra_loaded );
++    }
++    return NULL;
++}
++
++static int ra_add( int file, off_t offset, unsigned int length, unsigned char state )
++{
++    struct ra_item *item = ra_items + ra_count;
++    unsigned int key = ra_key( file, offset );
++
++    if (ra_count >= RA_MAX_ITEMS) return -1;
++    memset( item, 0, sizeof(*item) );
++    item->offset = offset;
++    item->length = length;
++    item->file = file;
++    item->state = state;
++    item->next = ra_hash[key];
++    ra_hash[key] = ra_count;
++    return ra_count++;
++}
++
++/* a line for the list; written a few at a time */
++static void ra_write( const char *text, unsigned int len )
++{
++    if (ra_list_fd == -1) return;
++    if (ra_text_len + len > sizeof(ra_text) || (ra_text_len && ra_now() - ra_text_time > 1000))
++    {
++        if (write( ra_list_fd, ra_text, ra_text_len ) != ra_text_len)  /* (the disk is full?) */
++        {
++            close( ra_list_fd );
++            ra_list_fd = -1;
++            return;
++        }
++        ra_text_len = 0;
++    }
++    if (len > sizeof(ra_text)) return;
++    if (!ra_text_len) ra_text_time = ra_now();
++    memcpy( ra_text + ra_text_len, text, len );
++    ra_text_len += len;
++}
++
++static BOOL ra_read_list( const char *name )
++{
++    char line[1200], path[1024];
++    unsigned long long a, b;
++    struct stat st;
++    BOOL valid = TRUE;
++    FILE *f;
++    int i;
++
++    if (!(f = fopen( name, "r" ))) return FALSE;
++    while (valid && fgets( line, sizeof(line), f ))
++    {
++        if (sscanf( line, "F %d %llx %1023[^\n]", &i, &a, path ) == 3)
++        {
++            int fd = i == ra_file_count && i < RA_MAX_FILES ? open( path, O_RDONLY | O_CLOEXEC ) : -1;
++
++            if (fd == -1 || fstat( fd, &st ) || st.st_size != a || ra_just_written( &st ))
++            {
++                if (fd != -1) close( fd );
++                valid = FALSE;
++                break;
++            }
++            ra_files[i].dev = st.st_dev;
++            ra_files[i].ino = st.st_ino;
++            ra_files[i].size = st.st_size;
++            ra_files[i].mtime = st.st_mtime;
++            ra_files[i].ctime = st.st_ctime;
++            ra_files[i].fd = fd;
++            ra_file_count++;
++        }
++        else if (sscanf( line, "R %d %llx %llx", &i, &a, &b ) == 3)
++        {
++            if (i >= 0 && i < ra_file_count && b >= RA_MIN_READ && b <= RA_BUFFER && a < ra_files[i].size)
++                ra_add( i, a, b, RA_IDLE );
++        }
++    }
++    fclose( f );
++    if (!valid)  /* another version of the game: a new list */
++    {
++        while (ra_file_count) close( ra_files[--ra_file_count].fd );
++        for (i = 0; i < RA_HASH; i++) ra_hash[i] = -1;
++        ra_count = 0;
++    }
++    ra_listed = ra_count;
++    return valid;
++}
++
++static void ra_init(void)
++{
++    const char *env = getenv( "WINEPS4_READ_AHEAD" );
++    const UNICODE_STRING *image;
++    int i, len, start, mb = env ? atoi( env ) : 0;
++    char *name, exe[64];
++    pthread_attr_t attr;
++    sigset_t set, old;
++    pthread_t thread;
++    BOOL valid;
++
++    if (mb <= 0 || in_wow64_call()) return;
++    image = &peb->ProcessParameters->ImagePathName;
++    for (start = len = image->Length / sizeof(WCHAR); start && image->Buffer[start - 1] != '\\' &&
++         image->Buffer[start - 1] != '/'; start--) ;
++    for (i = 0; start < len && i < sizeof(exe) - 1; i++, start++)
++    {
++        WCHAR ch = image->Buffer[start];
++        exe[i] = ch >= 'A' && ch <= 'Z' ? ch + 32 : ch > ' ' && ch < 127 ? ch : '_';
++    }
++    exe[i] = 0;
++    if (asprintf( &name, "%s/readahead", config_dir ) == -1) return;
++    mkdir( name, 0777 );
++    free( name );
++    if (asprintf( &name, "%s/readahead/%s.txt", config_dir, exe ) == -1) return;
++    if (!(ra_items = malloc( RA_MAX_ITEMS * sizeof(*ra_items) ))) return;
++    for (i = 0; i < RA_HASH; i++) ra_hash[i] = -1;
++    valid = ra_read_list( name );
++    ra_list_fd = open( name, O_WRONLY | O_CREAT | O_CLOEXEC | (valid ? O_APPEND : O_TRUNC), 0666 );
++    ra_buffers = min( mb * 4, RA_MAX_SLABS * RA_SLAB );
++    ERR( "reading ahead with %d MiB: %s, %d reads in it\n", mb, valid ? "the list is there" : "a new list", ra_listed );
++    free( name );
++    if (!ra_listed) return;
++
++    sigfillset( &set );
++    pthread_sigmask( SIG_BLOCK, &set, &old );  /* (not a thread of Wine's: no signals for it) */
++    pthread_attr_init( &attr );
++    pthread_attr_setstacksize( &attr, 0x20000 );
++    pthread_attr_setdetachstate( &attr, PTHREAD_CREATE_DETACHED );
++    if (pthread_create( &thread, &attr, ra_thread, NULL ))
++    {
++        for (i = 0; i < ra_listed; i++) ra_items[i].state = RA_DONE;
++        ra_first = ra_listed;
++    }
++    pthread_attr_destroy( &attr );
++    pthread_sigmask( SIG_SETMASK, &old, NULL );
++}
++
++/* The memory for something that needs it more (the GPU driver has none left, port/ps4_wine_vm.c): no more reading
++ * ahead in this process. */
++void read_ahead_give_back(void)
++{
++    if (!ra_mapped) return;
++    pthread_mutex_lock( &ra_mutex );  /* (held for moments only, never by a thread that is in the GPU driver) */
++    ra_buffers = 0;
++    ra_forget( 0, ra_listed, FALSE );
++    ra_first = ra_listed;
++    pthread_cond_broadcast( &ra_loaded );
++    pthread_mutex_unlock( &ra_mutex );
++}
++
++/* the read of item i was given to the program */
++static void ra_used_up( int i )  /* (ra_mutex held) */
++{
++    struct ra_item *item = ra_items + i;
++    int j, next = -1;
++
++    if (--item->users || item->state != RA_READY) return;
++    /* read again soon, says the list? */
++    if (ra_used <= ra_buffers)
++        for (j = ra_hash[ra_key( item->file, item->offset )]; j != -1; j = ra_items[j].next)
++            if (ra_items[j].state == RA_IDLE && j > i && j < i + ra_buffers && ra_same( item, ra_items + j )) next = j;
++    if (next != -1)
++    {
++        ra_items[next].data = item->data;
++        ra_items[next].got = item->got;
++        ra_items[next].state = RA_READY;
++    }
++    else ra_free( item->data );
++    item->data = NULL;
++    item->state = RA_DONE;
++}
++
++/* The read of a big file, FALSE: it has to come from the disk */
++static BOOL read_ahead( HANDLE handle, int fd, void *buffer, ULONG length, off_t offset, int *result )
++{
++    int i, j, file, idle = -1, known = -1;
++    struct ra_item *item;
++    struct stat st;
++    sigset_t sigset;
++    char line[1100], *name = NULL;
++    BOOL waited = FALSE;
++
++    if (length < RA_MIN_READ || length > RA_BUFFER) return FALSE;
++    if (fstat( fd, &st ) || !S_ISREG( st.st_mode ) || st.st_size < RA_MIN_FILE || offset >= st.st_size) return FALSE;
++    pthread_once( &ra_once, ra_init );  /* (here: a list only for programs that read big files) */
++    if (!ra_items) return FALSE;
++
++    server_enter_uninterrupted_section( &ra_mutex, &sigset );
++    ra_read_time = ra_now();
++again:
++    for (file = 0; file < ra_file_count; file++)
++        if (ra_files[file].ino == st.st_ino && ra_files[file].dev == st.st_dev) break;
++    if (file == ra_file_count)
++    {
++        if (file == RA_MAX_FILES) goto direct;
++        if (!name)  /* ask for its name without the lock */
++        {
++            server_leave_uninterrupted_section( &ra_mutex, &sigset );
++            if (server_get_unix_name( handle, &name )) return FALSE;
++            server_enter_uninterrupted_section( &ra_mutex, &sigset );
++            goto again;
++        }
++        ra_files[file].dev = st.st_dev;
++        ra_files[file].ino = st.st_ino;
++        ra_files[file].size = st.st_size;
++        ra_files[file].mtime = st.st_mtime;
++        ra_files[file].ctime = st.st_ctime;
++        ra_files[file].fd = -1;
++        ra_file_count++;
++        if (strlen( name ) < 1024)
++        {
++            snprintf( line, sizeof(line), "F %d %llx %s\n", file, (unsigned long long)st.st_size, name );
++            ra_write( line, strlen( line ));
++        }
++        else ra_file_count = RA_MAX_FILES;
++    }
++    free( name );
++    name = NULL;
++    /* written to since (ctime: also when the program set the old time again) */
++    if (ra_files[file].size != st.st_size || ra_files[file].mtime != st.st_mtime ||
++        ra_files[file].ctime != st.st_ctime) goto direct;
++
++    /* ready, being read, the next in the list, any in the list */
++    for (i = -1, j = ra_hash[ra_key( file, offset )]; j != -1; j = ra_items[j].next)
++    {
++        item = ra_items + j;
++        if (item->file != file || item->offset != offset || item->length < length) continue;
++        known = j;
++        /* (later reads come first in a hash's row: the last one found is the next) */
++        if (item->state == RA_READY) i = j;
++        else if (item->state == RA_LOADING) { if (i == -1 || ra_items[i].state == RA_LOADING) i = j; }
++        else if (item->state == RA_IDLE && (idle == -1 || j >= ra_pos - RA_NEAR)) idle = j;
++    }
++    if (i == -1 && idle != -1 && ra_buffers)
++    {
++        /* idle: next, if the program is about there in the list */
++        if (idle >= ra_pos - RA_NEAR && idle <= max( ra_pos, ra_top ) + RA_NEAR) i = idle;
++        else
++        {
++            if (abs( idle - ra_far_pos ) > RA_NEAR) ra_far = 0;
++            ra_far_pos = idle;
++            if (++ra_far >= 8)
++            {
++                TRACE( "going on at %d, was at %d\n", idle, ra_pos );
++                ra_forget( 0, ra_listed, TRUE );
++                ra_first = ra_pos = ra_top = i = idle;
++            }
++        }
++    }
++    if (i != -1)
++    {
++        item = ra_items + i;
++        ra_far = ra_strange = 0;
++        ra_asleep = FALSE;
++        while (item->state == RA_IDLE || item->state == RA_LOADING)
++        {
++            waited = TRUE;
++            ra_wanted_time = ra_now();
++            if (item->state == RA_IDLE && ra_wanted == -1)
++            {
++                ra_wanted = i;
++                pthread_cond_signal( &ra_work );
++            }
++            pthread_cond_wait( &ra_loaded, &ra_mutex );
++        }
++        if (item->state == RA_READY)
++        {
++            item->users++;
++            *result = min( item->got, length );
++            server_leave_uninterrupted_section( &ra_mutex, &sigset );
++            memcpy( buffer, item->data, *result );
++            server_enter_uninterrupted_section( &ra_mutex, &sigset );
++            ra_hits += *result;
++            if (waited) ra_waits += *result;
++            ra_used_up( i );
++            if (i > ra_pos + RA_NEAR)
++            {
++                /* the program leaves something out this time, or reads something again */
++                if (!ra_ahead || i < ra_ahead_pos) ra_ahead_pos = i;
++                if (++ra_ahead >= 16) ra_pos = ra_ahead_pos;
++            }
++            else ra_pos = max( ra_pos, i );
++            if (i <= ra_pos + RA_NEAR) ra_ahead = 0;
++            ra_forget( ra_first, ra_pos - RA_NEAR, FALSE );
++            pthread_cond_signal( &ra_work );
++            if (ra_now() - ra_told_time > 10000)
++            {
++                ra_told_time = ra_now();
++                ERR( "read ahead: %llu MiB given (%llu of them waited for), %llu MiB read by the program itself, %u MiB there\n",
++                       ra_hits >> 20, ra_waits >> 20, ra_misses >> 20, ra_used * (RA_BUFFER >> 10) >> 10 );
++            }
++            server_leave_uninterrupted_section( &ra_mutex, &sigset );
++            return TRUE;
++        }
++    }
++    if (known == -1 || !ra_listed)
++    {
++        /* new: into the list */
++        if (ra_add( file, offset, length, RA_DONE ) != -1)
++        {
++            snprintf( line, sizeof(line), "R %d %llx %x\n", file, (unsigned long long)offset, (unsigned int)length );
++            ra_write( line, strlen( line ));
++        }
++        if (known == -1 && ++ra_strange == 128)
++        {
++            /* nothing of the list for 32 MiB: the memory is of no use */
++            ra_asleep = TRUE;
++            ra_forget( 0, ra_listed, TRUE );
++        }
++    }
++    else if (ra_items[known].state == RA_IDLE) ra_items[known].state = RA_DONE;
++direct:
++    ra_misses += length;
++    ra_read_time = ra_now();
++    server_leave_uninterrupted_section( &ra_mutex, &sigset );
++    free( name );
++    return FALSE;
++}
++
++
+ /******************************************************************************
+  *              NtReadFile   (NTDLL.@)
+  */
+@@ -6220,6 +6825,7 @@ NTSTATUS WINAPI NtReadFile( HANDLE handle, HANDLE event, PIO_APC_ROUTINE apc, vo
+         if (offset && offset->QuadPart != FILE_USE_FILE_POINTER_POSITION)
+         {
+             /* async I/O doesn't make sense on regular files */
++            if (!read_ahead( handle, unix_handle, buffer, length, offset->QuadPart, &result ))
+             while ((result = virtual_locked_pread( unix_handle, buffer, length, offset->QuadPart )) == -1)
+             {
+                 if (errno != EINTR)
+diff --git a/dlls/ntdll/unix/sync.c b/dlls/ntdll/unix/sync.c
+index 653210d..27ced7c 100644
+--- a/dlls/ntdll/unix/sync.c
++++ b/dlls/ntdll/unix/sync.c
+@@ -2521,10 +2521,16 @@ NTSTATUS WINAPI NtDelayExecution( BOOLEAN alertable, const LARGE_INTEGER *timeou
+             when = now.QuadPart - when;
+         }
+ 
++#ifdef __PS4_WINE__
++        /* No yield before a sleep: with all the cores busy at this priority it lasts longer than a short sleep,
++         * which was then over before it started. Sleep(1) in a loop never let a thread of a lower priority run. */
++        if (!when) return NtYieldExecution();
++#else
+         /* Note that we yield after establishing the desired timeout, but
+            we only care about the result of the yield for zero timeouts */
+         status = NtYieldExecution();
+         if (!when) return status;
++#endif
+ 
+         for (;;)
+         {
+diff --git a/dlls/ntdll/unix/thread.c b/dlls/ntdll/unix/thread.c
+index b5321c8..6bde198 100644
+--- a/dlls/ntdll/unix/thread.c
++++ b/dlls/ntdll/unix/thread.c
+@@ -1121,9 +1121,16 @@ static DECLSPEC_NORETURN void pthread_exit_wrapper( int status )
+  * base priority (-15, -2..2, 15) moves it from the priority the process gives its threads
+  * (ps4_new_thread_priority: 700 for programs, 760 for launchers' web helpers; 256 highest .. 767 lowest)
+  * by 10 a step, 40 for time critical and idle, never above 650: the desktop (640) and wineserver (600)
+- * stay ahead of any program thread. A thread not started yet takes it in start_thread. */
++ * stay ahead of any program thread. A thread not started yet takes it in start_thread.
++ *
++ * (v01.54) The process's starvation guard may have the thread raised just now: told the new priority first, it
++ * puts the thread back to that one. WINEPS4_LOW_PRIORITY=normal: threads below normal run at the program's normal
++ * priority and take turns with the others at all times (a test: they then slow a busy game's frames). */
+ extern int scePthreadSetprio( pthread_t thread, int prio );
++extern int pthread_getthreadid_np(void);
+ extern int ps4_new_thread_priority;
++extern int ps4_teb_tid( void *teb );  /* (port/ps4_wine_port.c) */
++extern void ps4_guard_own_priority( int tid, int priority );  /* (ps4-kit's starvation guard) */
+ 
+ static void ps4_windows_priority( HANDLE handle, BOOL starting )
+ {
+@@ -1131,6 +1138,7 @@ static void ps4_windows_priority( HANDLE handle, BOOL starting )
+     unsigned int status;
+     TEB *teb = NULL;
+     int pid = 0, base = 0, running = 0, program, prio;
++    static int low_is_normal = -1;
+ 
+     SERVER_START_REQ( get_thread_info )
+     {
+@@ -1145,7 +1153,6 @@ static void ps4_windows_priority( HANDLE handle, BOOL starting )
+     }
+     SERVER_END_REQ;
+     if (status || !teb || !running || pid != HandleToULong( NtCurrentTeb()->ClientId.UniqueProcess )) return;
+-    if (starting && !base) return;
+     data = (struct ntdll_thread_data *)&teb->GdiTebBatch;
+     if (!data->pthread_id) return;
+     program = ps4_new_thread_priority > 0 ? ps4_new_thread_priority : 700;
+@@ -1154,6 +1161,14 @@ static void ps4_windows_priority( HANDLE handle, BOOL starting )
+     else prio = program - 10 * base;
+     if (prio < 650) prio = 650;
+     if (prio > 767) prio = 767;
++    if (low_is_normal < 0)
++    {
++        const char *env = getenv( "WINEPS4_LOW_PRIORITY" );
++        low_is_normal = env && !strcmp( env, "normal" );
++    }
++    if (low_is_normal && prio > program) prio = program;
++    ps4_guard_own_priority( teb == NtCurrentTeb() ? pthread_getthreadid_np() : ps4_teb_tid( teb ), prio );
++    if (starting && !base) return;  /* (it has the program's from its start) */
+     scePthreadSetprio( data->pthread_id, prio );
+ }
+ #endif
+@@ -2127,6 +2142,23 @@ static void set_native_thread_name( HANDLE handle, const UNICODE_STRING *name )
+     len = ntdll_wcstoumbs( name->Buffer, name->Length / sizeof(WCHAR), nameA, sizeof(nameA) - 1, FALSE );
+     nameA[len] = '\0';
+     pthread_setname_np( nameA );
++#elif defined(__PS4_WINE__)
++    /* the kernel's name for the thread: the starvation guard's lines, the thread profile and the freeze report
++     * show it (v01.54) */
++    extern int scePthreadRename( pthread_t thread, const char *name );
++    THREAD_BASIC_INFORMATION info;
++    char nameA[17];
++    TEB *teb;
++    int len;
++
++    if (NtQueryInformationThread( handle, ThreadBasicInformation, &info, sizeof(info), NULL )) return;
++    if (HandleToULong( info.ClientId.UniqueProcess ) != GetCurrentProcessId()) return;
++    if (!(teb = info.TebBaseAddress) || info.ExitStatus != STATUS_PENDING) return;
++    if (!((struct ntdll_thread_data *)&teb->GdiTebBatch)->pthread_id) return;
++    len = ntdll_wcstoumbs( name->Buffer, name->Length / sizeof(WCHAR), nameA, sizeof(nameA) - 1, FALSE );
++    if (len <= 0) return;
++    nameA[len] = 0;
++    scePthreadRename( ((struct ntdll_thread_data *)&teb->GdiTebBatch)->pthread_id, nameA );
+ #elif defined(__FreeBSD__)
+     unsigned int status;
+     char nameA[64];
 -- 
 2.53.0
 

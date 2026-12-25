@@ -109,6 +109,19 @@ void ps4_thread_unregister( void )
     pthread_mutex_unlock( &threads_lock );
 }
 
+/* the kernel id of the thread a TEB belongs to, 0 if it isn't in the table: no lock (ntdll's
+ * ps4_windows_priority, which may run while a starved thread holds it) */
+int ps4_teb_tid( void *teb )
+{
+    int i;
+
+    if (!teb) return 0;
+    for (i = 0; i < MAX_THREADS; i++)
+        if (__atomic_load_n( &threads[i].teb, __ATOMIC_ACQUIRE ) == teb)
+            return __atomic_load_n( &threads[i].tid, __ATOMIC_ACQUIRE );
+    return 0;
+}
+
 /* the calling thread's name in its place in the table, for the dumps (port/ps4_kstate.c's
  * ps4_thread_name gives it; one given before the thread registers is kept for its registration) */
 void ps4_thread_table_name( const char *name )

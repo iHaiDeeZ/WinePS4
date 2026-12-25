@@ -322,14 +322,15 @@ or media player.
 | Draws counted by the GPU | On | Direct3D 12 and OpenGL games may let the GPU say how many draws to make |
 | Freed memory goes back | On | Memory a program has freed goes back to the app while it runs, where its graphics can use it |
 | Threads take turns | On | Programs' threads get Windows-like time slices (round robin), so a game's busy threads don't keep a core from the others |
-| Starvation guard | On | A thread of the app left without a core for a second runs at a higher priority for a moment |
+| Starvation guard | On | A program's thread left without a core for a quarter second gets a share of one until its work is done |
+| Read big files ahead | Off | A game's reads of its big files are remembered and read into memory before it asks, the next time it runs |
 
 Below them, each of WinePS4's speed-ups and fixes has its own off switch, in case a program misbehaves with it: fast
 waits, frames in shared memory, full-screen games shown directly, DXVK's call batching, the sound buffer and XACT's
 streaming, launchers' windows waiting during games, and more. Each row says what it does and since which version.
 
-The switches are saved in `/data/WinePS4/env.txt` and apply to programs started afterwards; the Starvation guard and
-Direct shared memory after **Start > Power > Restart WinePS4**.
+The switches are saved in `/data/WinePS4/env.txt` and apply to programs started afterwards; Direct shared memory
+after **Start > Power > Restart WinePS4**.
 
 ## Your files
 

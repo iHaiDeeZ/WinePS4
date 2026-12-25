@@ -2085,27 +2085,50 @@ static void chromium_memory_margin( const char *image )
         }
 }
 
-/* ps4-kit's starvation guard in the desktop, over its threads and every program process's (v00.72): a
- * thread that stood ready with no core for a second runs at PS4_PRIO_GUARD_BOOST for a quarter of one.
+/* ps4-kit's starvation guard in the desktop, over its own threads (v00.72): a thread that stood ready
+ * with no core for a second runs at PS4_PRIO_GUARD_BOOST for a quarter of one.
  * The PS4 has neither Windows' time slices nor its starvation boost: v00.70 froze with the desktop's
  * loop, wineserver and the mixer ready and given no core for 44 s; GoW Ascension's threads waited 70 s
  * behind the system on the core it shares with the app. Its lines in wine.log ("[guard]");
  * WINEPS4_GUARD=0 (Settings > Diagnostics): off. */
-extern int ps4_child_name( int pid, char *name, size_t size );
-
-static int guard_watched( int pid )
-{
-    char name[4];
-    return ps4_child_name( pid, name, sizeof(name) );
-}
-
 static void start_guard( void )
 {
     const char *guard = getenv( "WINEPS4_GUARD" );
 
     if (guard && !strcmp( guard, "0" )) return;
-    ps4_guard_watch( guard_watched );
     ps4_kit_start_starvation_guard( 250, 1000, PS4_PRIO_GUARD_BOOST, 2 );
+}
+
+/* (v01.54) A guard in the program itself, over its own threads. The desktop's looked at the programs' too,
+ * but the kernel's rtprio_thread finds only threads of the caller's own process: it never raised one. The
+ * PS4 gives the cores to the highest priorities alone, so a program with seven busy threads at normal
+ * priority or above left its lower ones (DXVK's shader compilers, at Windows' lowest) no time for as long
+ * as they were busy. (v01.53's run of Granny Remake: nine threads ready with no core as the picture stopped,
+ * then 110 s with no frame and 95% of the cores in use; that the busy ones waited for those nine is inferred.)
+ * Windows gives such threads a turn every few seconds.
+ * Here one that got under 5% of a core for a quarter second shares the cores with the normal ones until it
+ * has slept (2 s at most, then again), and has a quarter second above them all if that wasn't enough.
+ *
+ * Not in Windows' background programs (wineps4-lite.bin, those outside the 7: no memory of the app's, no
+ * busy threads) nor launchers' web helpers, which run below the games on purpose. WINEPS4_GUARD=0: off. */
+static void program_guard( const char *image )
+{
+#ifndef WINEPS4_LITE
+    const char *guard = getenv( "WINEPS4_GUARD" ), *name = image, *p;
+    ps4_guard_options_t options =
+    {
+        .period_ms = 250, .busy_ms = 100, .starve_ms = 250, .low_share = 5,
+        .step = { PS4_PRIO_PROGRAM, PS4_PRIO_GUARD_TOP }, .hold_ms = 2000, .turn_ms = 250, .log_fd = 2,
+    };
+
+    if (guard && !strcmp( guard, "0" )) return;
+    if (ps4_outside_process || ps4_is_web_helper( image )) return;
+    for (p = image; *p; p++)
+        if (*p == '\\' || *p == '/') name = p + 1;
+    snprintf( options.label, sizeof(options.label), "%s", name );
+    if (ps4_kit_start_guard( &options ))
+        logf_( "wineps4: process %d: no starvation guard\n", (int)getpid() );
+#endif
 }
 
 /* A program's threads below the desktop's, a launcher's web helper below the games (include/
@@ -2498,6 +2521,7 @@ static int program_main( int argc, char **argv )
     dll_files_environment( argv[1] );  /* (v01.46: before the overrides, which it adds to) */
     if (profile_dlls[0]) add_dll_overrides( profile_dlls, profile_program );  /* (v01.33: last, over the others) */
     program_priority( argv[1] );
+    program_guard( argv[1] );  /* (before Wine lays out the address space and starts threads) */
     program_folder( argc, argv );
     __wine_main( argc, argv );
     ps4_process_exit_now( 0 );  /* (returning from main would be ps4-kit's exit: the whole app) */
