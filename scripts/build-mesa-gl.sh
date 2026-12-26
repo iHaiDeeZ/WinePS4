@@ -32,8 +32,24 @@ for ((have = ${#ALL[@]}; have > 0; have--)); do
 done
 for patch in "${ALL[@]:have}"; do git -C "$SRC" apply "$patch"; done
 BUILD_ID="$({ git -C "$SRC" rev-parse HEAD; cat "${PATCHES[@]}"; } | sha1sum | cut -c1-40)"
-[ "${1:-}" = setup ] && rm -rf "$B"
+# The compiler gets a profile of the driver at work (patches/mesa-radv.profdata, made by scripts/profile-mesa.sh on the
+# PC): which way its branches go and which functions are hot. It moves and inlines code, the driver does the same, so the
+# shader cache keeps its identity (BUILD_ID leaves the profile out). A function changed since is compiled without one until the
+# next profile. WINEPS4_MESA_PROFILE=0: without. The flags are fixed when the folder is set up, so other flags (or another
+# profile) mean a new folder.
+PROFILE="$PATCH_DIR/mesa-radv.profdata"
+extra="'-fomit-frame-pointer'"   # (clang keeps frame pointers for a FreeBSD target; nothing reads them)
+stamp=""
+if [ "${WINEPS4_MESA_PROFILE:-1}" != 0 ] && [ -f "$PROFILE" ]; then
+    extra="$extra, '-fprofile-use=$(realpath "$PROFILE")', '-mllvm', '-static-func-full-module-prefix=false', '-Wno-profile-instr-out-of-date', '-Wno-profile-instr-unprofiled'"
+    stamp="$(sha1sum < "$PROFILE")"
+fi
+MYCROSS="$B.cross.ini"
 mkdir -p "$(dirname "$B")"
+sed -E "s#^(c|cpp)_args = \\[#&$extra, #" "$CROSS" > "$MYCROSS"
+stamp="$stamp $(sha1sum < "$MYCROSS")"
+[ "$(cat "$B/.wineps4-flags" 2>/dev/null)" = "$stamp" ] || rm -rf "$B"
+[ "${1:-}" = setup ] && rm -rf "$B"
 if [ ! -f "$B/build.ninja" ]; then
     meson setup "$B" "$SRC" -Dbuildtype=release -Db_ndebug=true -Ddefault_library=static -Dvulkan-drivers=amd \
         -Dgallium-drivers=zink -Dplatforms= -Dllvm=disabled -Damd-use-llvm=false -Dopengl=true -Dgles1=disabled \
@@ -41,11 +57,12 @@ if [ ! -f "$B/build.ninja" ]; then
         -Dexpat=disabled -Dxmlconfig=disabled -Dvalgrind=disabled -Dlibunwind=disabled -Dlmsensors=disabled \
         -Dbuild-tests=false -Dshader-cache=enabled -Dvulkan-layers= -Dtools= -Dvideo-codecs= \
         -Dspirv-tools=disabled -Dperfetto=false -Dselinux=false -Dgallium-va=disabled -Dgallium-rusticl=false \
-        -Dgallium-extra-hud=false -Dps4-gl=false -Dradv-build-id="$BUILD_ID" --cross-file="$CROSS" \
+        -Dgallium-extra-hud=false -Dps4-gl=false -Dradv-build-id="$BUILD_ID" --cross-file="$MYCROSS" \
         > "$B.setup.log" 2>&1 || { tail -40 "$B.setup.log"; exit 1; }
 else
     meson configure "$B" -Dradv-build-id="$BUILD_ID" > /dev/null
 fi
+echo "$stamp" > "$B/.wineps4-flags"
 
 ninja -C "$B" -t targets all 2>/dev/null | cut -d: -f1 | grep '\.a$' | sort > "$B/.targets"
 grep -v -e '/tests\?/' -e 'gtest' "$B/.targets" > "$B/.libs"

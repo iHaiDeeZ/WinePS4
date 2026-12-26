@@ -1,0 +1,226 @@
+diff --git a/src/amd/drm-shim/amdgpu_noop_drm_shim.c b/src/amd/drm-shim/amdgpu_noop_drm_shim.c
+index a8f02ca..54d833d 100644
+--- a/src/amd/drm-shim/amdgpu_noop_drm_shim.c
++++ b/src/amd/drm-shim/amdgpu_noop_drm_shim.c
+@@ -53,6 +53,7 @@ amdgpu_ioctl_gem_mmap(int fd, unsigned long request, void *_arg)
+    struct shim_bo *bo = drm_shim_bo_lookup(shim_fd, arg->in.handle);
+ 
+    arg->out.addr_ptr = drm_shim_bo_get_mmap_offset(shim_fd, bo);
++   drm_shim_bo_put(bo);
+ 
+    return 0;
+ }
+diff --git a/src/amd/vulkan/meta/radv_meta_copy.c b/src/amd/vulkan/meta/radv_meta_copy.c
+index 3ff09da..3ed1a96 100644
+--- a/src/amd/vulkan/meta/radv_meta_copy.c
++++ b/src/amd/vulkan/meta/radv_meta_copy.c
+@@ -293,7 +293,7 @@ radv_CmdCopyBufferToImage2(VkCommandBuffer commandBuffer, const VkCopyBufferToIm
+    const enum radv_copy_flags src_copy_flags = radv_get_copy_flags_from_bo(src_buffer->bo);
+ 
+    bool compute_upload = false;
+-#ifdef __PS4__
++#if defined(__PS4__) || defined(AC_PS4_HOST_IDENTITY)
+    /* The Pro can stall in the graphics blit while uploading a mip chain.
+     * Use RADV's compute queue implementation on the general queue too.
+     * Keep depth/stencil and multisampled attachments on their normal path. */
+diff --git a/src/amd/vulkan/meta/radv_meta_fast_clear.c b/src/amd/vulkan/meta/radv_meta_fast_clear.c
+index 45768c3..6294e2d 100644
+--- a/src/amd/vulkan/meta/radv_meta_fast_clear.c
++++ b/src/amd/vulkan/meta/radv_meta_fast_clear.c
+@@ -375,7 +375,7 @@ radv_process_color_image(struct radv_cmd_buffer *cmd_buffer, struct radv_image *
+       pred_offset = 0;
+    }
+ 
+-#ifdef __PS4__
++#if defined(__PS4__) || defined(AC_PS4_HOST_IDENTITY)
+    pred_offset = 0; /* no SET_PREDICATION on the PS4 (radv_cmd_buffer.c): always run the pass */
+ #endif
+    radv_meta_save(&saved_state, cmd_buffer, RADV_META_SAVE_GRAPHICS_PIPELINE | RADV_META_SAVE_RENDER);
+diff --git a/src/amd/vulkan/radv_cmd_buffer.c b/src/amd/vulkan/radv_cmd_buffer.c
+index 9368b1d..e8d4a2e 100644
+--- a/src/amd/vulkan/radv_cmd_buffer.c
++++ b/src/amd/vulkan/radv_cmd_buffer.c
+@@ -1675,7 +1675,7 @@ radv_emit_thread_trace_marker(struct radv_device *device, struct radv_cmd_stream
+    radeon_end();
+ }
+ 
+-#ifdef __PS4__
++#if defined(__PS4__) || defined(AC_PS4_HOST_IDENTITY)
+ int ac_ps4_flush_all_draws = 0; /* Crema GPU Driver Checks: Flush Caches */
+ #endif
+ 
+@@ -1696,7 +1696,7 @@ radv_cmd_buffer_after_draw(struct radv_cmd_buffer *cmd_buffer, enum radv_cmd_flu
+       }
+    }
+ 
+-#ifdef __PS4__
++#if defined(__PS4__) || defined(AC_PS4_HOST_IDENTITY)
+    /* PS4 diagnostics (ac_ps4_flush_all_draws, Crema GPU Driver Checks: Flush Caches): after every draw
+     * the GPU waits, writes back and invalidates every cache (colour/depth, shader, vertex/texture, L2),
+     * to tell a missing cache flush on Liverpool from other causes of a picture drawn wrong. */
+@@ -2896,7 +2896,7 @@ radv_emit_vgt_gs_mode(struct radv_cmd_buffer *cmd_buffer)
+    if (info->stage == MESA_SHADER_GEOMETRY) {
+       vgt_gs_mode = ac_vgt_gs_mode(info->gs.vertices_out, pdev->info.gfx_level);
+    } else if (info->outinfo.export_prim_id || info->uses_prim_id) {
+-#ifdef __PS4__
++#if defined(__PS4__) || defined(AC_PS4_HOST_IDENTITY)
+       /* PS4 (radv_ps4_prim_id_safe): a vertex shader that exports the primitive ID for a pixel shader that
+        * doesn't read it (a pipeline library's). Without generation its VGPR2 holds InstanceID/StepRate1, which
+        * it exports into a parameter nothing reads. */
+@@ -7947,7 +7947,7 @@ radv_CmdBindVertexBuffers2(VkCommandBuffer commandBuffer, uint32_t firstBinding,
+    cmd_buffer->state.dirty |= RADV_CMD_DIRTY_VERTEX_BUFFER;
+ }
+ 
+-#ifdef __PS4__
++#if defined(__PS4__) || defined(AC_PS4_HOST_IDENTITY)
+ /* PS4 (Crema): big-endian indices as a Wii U game wrote them, byte-swapped by the VGT as it fetches
+  * them (VGT_DMA_INDEX_TYPE SWAP_MODE, GFX7) instead of converted by the CPU for every draw. Private
+  * index types, the same values in Crema (VulkanRendererCore.cpp kCremaIndexType*). */
+@@ -7965,7 +7965,7 @@ vk_to_index_type(VkIndexType type)
+       return V_028A7C_VGT_INDEX_16;
+    case VK_INDEX_TYPE_UINT32:
+       return V_028A7C_VGT_INDEX_32;
+-#ifdef __PS4__
++#if defined(__PS4__) || defined(AC_PS4_HOST_IDENTITY)
+    case RADV_PS4_INDEX_TYPE_UINT16_BE:
+       return V_028A7C_VGT_INDEX_16 | S_028A7C_SWAP_MODE(V_028A7C_VGT_DMA_SWAP_16_BIT);
+    case RADV_PS4_INDEX_TYPE_UINT32_BE:
+@@ -10674,7 +10674,7 @@ radv_cs_emit_indirect_draw_packet(struct radv_cmd_buffer *cmd_buffer, bool index
+    if (draw_id_enable)
+       draw_id_reg = ((base_reg + 4) - SI_SH_REG_OFFSET) >> 2;
+ 
+-#ifdef __PS4__
++#if defined(__PS4__) || defined(AC_PS4_HOST_IDENTITY)
+    if (!count_va && (draw_count != 1 || draw_id_enable)) {
+       /* The PS4's CP firmware (GFX7, 2013) hangs on DRAW_INDIRECT_MULTI: SPI, IA, WD busy, no wave (WinePS4
+        * v00.91: DXVK merged two indirect draws into one of drawCount 2 in GTA San Andreas' loading screen).
+@@ -10708,7 +10708,7 @@ radv_cs_emit_indirect_draw_packet(struct radv_cmd_buffer *cmd_buffer, bool index
+       radeon_emit(di_src_sel);
+    } else {
+       unsigned multi_op = indexed ? PKT3_DRAW_INDEX_INDIRECT_MULTI : PKT3_DRAW_INDIRECT_MULTI;
+-#ifdef __PS4__
++#if defined(__PS4__) || defined(AC_PS4_HOST_IDENTITY)
+       /* (WinePS4 v01.52) Only a draw with a count buffer comes here on the PS4. Its CP's 0x2C and 0x38 are an
+        * older, shorter packet (6 dwords, no count address: this one's 9 hang it); the one with a count address
+        * has opcodes of its own, 0x9C and 0x9D, and this body (Sony's sceGnmDrawIndirectCountMulti and
+@@ -15130,7 +15130,7 @@ radv_emit_set_predication_state(struct radv_cmd_buffer *cmd_buffer, bool draw_vi
+    struct radv_cmd_stream *cs = cmd_buffer->cs;
+    uint32_t op = 0;
+ 
+-#ifdef __PS4__
++#if defined(__PS4__) || defined(AC_PS4_HOST_IDENTITY)
+    /* The PS4's CP firmware hangs on SET_PREDICATION BOOL64 (Dolphin's first frame stopped at
+     * the first one). Without predication the predicated passes (fast clear eliminate, etc.)
+     * always run, which is correct; VK_EXT_conditional_rendering isn't exposed. */
+diff --git a/src/amd/vulkan/radv_pipeline_graphics.c b/src/amd/vulkan/radv_pipeline_graphics.c
+index af9785d..6093f81 100644
+--- a/src/amd/vulkan/radv_pipeline_graphics.c
++++ b/src/amd/vulkan/radv_pipeline_graphics.c
+@@ -463,7 +463,7 @@ radv_pipeline_needed_dynamic_state(const struct radv_device *device, const struc
+    return states;
+ }
+ 
+-#ifdef __PS4__
++#if defined(__PS4__) || defined(AC_PS4_HOST_IDENTITY)
+ /* WinePS4 v01.48. A vertex shader compiled without its pixel shader (a graphics pipeline library: DXVK's and
+  * Zink's fast-linked pipelines) exports the primitive ID whether or not the pixel shader reads it, and the VGT
+  * then generates primitive IDs (GS scenario A). The PS4 Pro froze its GPU at the first such draw in PROClient
+@@ -504,7 +504,7 @@ radv_compute_ia_multi_vgt_param(const struct radv_device *device, struct radv_sh
+          ia_multi_vgt_param.ia_switch_on_eoi = true;
+    }
+ 
+-#ifdef __PS4__
++#if defined(__PS4__) || defined(AC_PS4_HOST_IDENTITY)
+    if (radv_ps4_prim_id_safe() && !shaders[MESA_SHADER_TESS_CTRL] && !shaders[MESA_SHADER_GEOMETRY] &&
+        shaders[MESA_SHADER_FRAGMENT] && shaders[MESA_SHADER_FRAGMENT]->info.ps.prim_id_input) {
+       ia_multi_vgt_param.ia_switch_on_eoi = true;
+diff --git a/src/amd/vulkan/radv_pipeline_graphics.h b/src/amd/vulkan/radv_pipeline_graphics.h
+index 3311b56..ee99878 100644
+--- a/src/amd/vulkan/radv_pipeline_graphics.h
++++ b/src/amd/vulkan/radv_pipeline_graphics.h
+@@ -633,7 +633,7 @@ void radv_blend_remove_dst(VkBlendOp *func, VkBlendFactor *src_factor, VkBlendFa
+ 
+ unsigned radv_format_meta_fs_key(struct radv_device *device, VkFormat format);
+ 
+-#ifdef __PS4__
++#if defined(__PS4__) || defined(AC_PS4_HOST_IDENTITY)
+ /* WinePS4 v01.48: primitive IDs generated only where a pixel shader reads them (RADV_PS4_PRIM_ID_SAFE=0: off) */
+ bool radv_ps4_prim_id_safe(void);
+ #endif
+diff --git a/src/amd/vulkan/radv_shader.c b/src/amd/vulkan/radv_shader.c
+index 2ab6872..516e0b3 100644
+--- a/src/amd/vulkan/radv_shader.c
++++ b/src/amd/vulkan/radv_shader.c
+@@ -3784,7 +3784,7 @@ radv_compute_spi_ps_input(const struct radv_physical_device *pdev, const struct
+        */
+       if (pdev->info.gfx_level == GFX12)
+          spi_ps_input |= S_0286CC_PERSP_SAMPLE_ENA(1);
+-#ifdef __PS4__
++#if defined(__PS4__) || defined(AC_PS4_HOST_IDENTITY)
+       /* PS4 (WinePS4 v01.46): Ultimate Spider-Man (Zink) froze the GPU twice at the same pass: its draws' pixel
+        * shaders read only the sample coverage (SPI_PS_INPUT_ENA 0x6080, LINE_STIPPLE_TEX the only "barycentric"),
+        * after a clear whose shader reads nothing (0x80); the CP waited in the PS_PARTIAL_FLUSH after them. The
+diff --git a/src/drm-shim/device.c b/src/drm-shim/device.c
+index 2bb7402..eccf08a 100644
+--- a/src/drm-shim/device.c
++++ b/src/drm-shim/device.c
+@@ -42,7 +42,7 @@
+ #include "util/hash_table.h"
+ #include "util/u_atomic.h"
+ 
+-#define SHIM_MEM_SIZE (4ull * 1024 * 1024 * 1024)
++#define SHIM_MEM_SIZE (16ull * 1024 * 1024 * 1024)
+ 
+ #ifndef HAVE_MEMFD_CREATE
+ #include <sys/syscall.h>
+@@ -431,7 +431,7 @@ drm_shim_init_iomem_region(off64_t offset, size_t size,
+  * fd.
+  */
+ void *
+-drm_shim_mmap(struct shim_fd *shim_fd, size_t length, int prot, int flags,
++drm_shim_mmap(struct shim_fd *shim_fd, void *start, size_t length, int prot, int flags,
+               int fd, off64_t offset)
+ {
+    if (shim_device.iomem_region.mmap &&
+@@ -453,5 +453,5 @@ drm_shim_mmap(struct shim_fd *shim_fd, size_t length, int prot, int flags,
+    /* The offset we pass to mmap must be aligned to the page size */
+    assert((bo->mem_addr & (shim_page_size - 1)) == 0);
+ 
+-   return mmap(NULL, length, prot, flags, shim_device.mem_fd, bo->mem_addr);
++   return mmap(start, length, prot, flags, shim_device.mem_fd, bo->mem_addr);
+ }
+diff --git a/src/drm-shim/drm_shim.c b/src/drm-shim/drm_shim.c
+index 4547aa1..18d221a 100644
+--- a/src/drm-shim/drm_shim.c
++++ b/src/drm-shim/drm_shim.c
+@@ -837,7 +837,7 @@ mmap(void *addr, size_t length, int prot, int flags, int fd, off_t offset)
+ 
+    struct shim_fd *shim_fd = drm_shim_fd_lookup(fd);
+    if (shim_fd)
+-      return drm_shim_mmap(shim_fd, length, prot, flags, fd, offset);
++      return drm_shim_mmap(shim_fd, addr, length, prot, flags, fd, offset);
+ 
+    return real_mmap(addr, length, prot, flags, fd, offset);
+ }
+@@ -849,7 +849,7 @@ mmap64(void* addr, size_t length, int prot, int flags, int fd, off64_t offset)
+ 
+    struct shim_fd *shim_fd = drm_shim_fd_lookup(fd);
+    if (shim_fd)
+-      return drm_shim_mmap(shim_fd, length, prot, flags, fd, offset);
++      return drm_shim_mmap(shim_fd, addr, length, prot, flags, fd, offset);
+ 
+    return real_mmap64(addr, length, prot, flags, fd, offset);
+ }
+diff --git a/src/drm-shim/drm_shim.h b/src/drm-shim/drm_shim.h
+index 3176943..db73395 100644
+--- a/src/drm-shim/drm_shim.h
++++ b/src/drm-shim/drm_shim.h
+@@ -98,7 +98,7 @@ void drm_shim_fd_register(int fd, struct shim_fd *shim_fd);
+ void drm_shim_fd_unregister(int fd);
+ struct shim_fd *drm_shim_fd_lookup(int fd);
+ int drm_shim_ioctl(int fd, unsigned long request, void *arg);
+-void *drm_shim_mmap(struct shim_fd *shim_fd, size_t length, int prot, int flags,
++void *drm_shim_mmap(struct shim_fd *shim_fd, void *start, size_t length, int prot, int flags,
+                     int fd, off64_t offset);
+ 
+ int drm_shim_bo_init(struct shim_bo *bo, size_t size);

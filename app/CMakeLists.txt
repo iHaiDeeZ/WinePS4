@@ -4,6 +4,9 @@
 # (scripts/build-host-wine.sh) and is packaged next to the eboot.
 cmake_minimum_required(VERSION 3.20)
 project(wineps4 C CXX ASM)
+# clang keeps a frame pointer in every function for a FreeBSD target, also at -O3 (for Linux it does not). Nothing here
+# reads them: crash logs scan the stack, C++ exceptions use .eh_frame. (Before the include: the kit's runtime too.)
+add_compile_options($<$<COMPILE_LANGUAGE:C,CXX>:-fomit-frame-pointer>)
 include($ENV{HOME}/ps4-kit/ps4-kit.cmake)
 
 set(WINEPS4_VERSION "00.00" CACHE STRING "Version shown in the log")
@@ -20,6 +23,13 @@ if (HIGH_POS EQUAL -1)
     string(FIND "${HIGH_SCRIPT}" ". = ${WINEPS4_IMAGE_BASE};" HIGH_POS)
     if (HIGH_POS EQUAL -1)
         message(FATAL_ERROR "the linker script's SECTIONS { was not found")
+    endif ()
+    # Functions the driver's profile calls hot (.text.hot.<name>, scripts/build-mesa-gl.sh) go side by side at the start of
+    # the code; the plain rule leaves each between its file's cold ones. Without a profile there are none and nothing moves.
+    string(REPLACE "*(.text .text.*)" "*(.text.hot .text.hot.*) *(.text .text.*)" HIGH_SCRIPT "${HIGH_SCRIPT}")
+    string(FIND "${HIGH_SCRIPT}" "*(.text.hot .text.hot.*)" HIGH_POS)
+    if (HIGH_POS EQUAL -1)
+        message(WARNING "the linker script's .text rule was not found: the driver's hot functions stay spread out")
     endif ()
     file(WRITE ${PS4_LINK_SCRIPT} "${HIGH_SCRIPT}")
 endif ()

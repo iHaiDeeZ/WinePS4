@@ -1680,6 +1680,20 @@ static void add_registry_keys( const char *dir, const char *status, const char *
     free( delta );
 }
 
+/* Whether two DLLs start with the same 1 KB: the linker writes a checksum and the build's time there, so two builds
+ * of the same size (their sections are padded to 4 KB) are told apart without reading them whole. */
+static int same_dll_header( const char *a, const char *b )
+{
+    char x[1024], y[1024];
+    FILE *f = fopen( a, "rb" ), *g = fopen( b, "rb" );
+    const int same = f && g && fread( x, 1, sizeof(x), f ) == sizeof(x) && fread( y, 1, sizeof(y), g ) == sizeof(y) &&
+                     !memcmp( x, y, sizeof(x) );
+
+    if (f) fclose( f );
+    if (g) fclose( g );
+    return same;
+}
+
 /* DXVK (Direct3D 8 to 11 on Vulkan), from the package (app/package.sh) into the prefix: its 64-bit DLLs
  * in system32, its 32-bit ones in syswow64, where Wine's own were; each when it isn't the same file
  * already (a new package's DXVK, or Wine's DLL a prefix copy put back). user.reg's DLL overrides make
@@ -1698,7 +1712,7 @@ static void install_dxvk( void )
             snprintf( from, sizeof(from), WINE_APP_DIR "/dxvk/%s/%s", sides[i][0], dlls[j] );
             snprintf( to, sizeof(to), PREFIX_DIR "/drive_c/windows/%s/%s", sides[i][1], dlls[j] );
             if (stat( from, &a )) continue;
-            if (!stat( to, &b ) && b.st_size == a.st_size) continue;
+            if (!stat( to, &b ) && b.st_size == a.st_size && same_dll_header( from, to )) continue;
             if (copy_file( from, to, 0644 )) copied++;
             else failed++;
         }

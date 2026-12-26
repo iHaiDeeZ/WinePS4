@@ -3249,3 +3249,67 @@ the 10, or a suspended thread keeps the table's lock and everything stands still
   port, which has the closed one's handle value. Held for the test's own race, by its source and by where its threads
   stood, but it happened with the first version of the new waits, whose SetEvent could lose a wake-up. It didn't come
   again in 60 runs under load with that mended (nor in 364 of the first version and 1,062 of the old waits), so which it was isn't known.
+
+## The driver compiled with a profile, no frame pointers (v01.58, 2026-12-26)
+
+**Why.** The CPU is the limit in GTA IV and most games. For each draw the Vulkan driver (RADV) ran 1550-1750 instructions, and
+its code is spread so widely that a Jaguar core, with 32 KB of 2-way instruction cache, would fetch much of it again for every
+draw: 31 to 52 lines a draw in a model of that cache. No source change was needed for most of that, only another build.
+
+**What changed** (WinePS4 only; ps4-kit and Mesa's source stay as they are)
+- `scripts/build-mesa-gl.sh` compiles Mesa with a profile, `patches/mesa-radv.profdata` (2.3 MB): the compiler knows which way
+  each branch goes and which functions are hot, inlines those and moves the rest out of the way. The PS4's own functions of
+  RADV that differ from the PC's (submission, memory) are compiled without one. `WINEPS4_MESA_PROFILE=0` leaves it out.
+  The shader cache stays valid: BUILD_ID leaves the profile out, and the compiled shaders are the same (below).
+- `scripts/profile-mesa.sh` makes the profile, on the PC, without a PS4 or a graphics card (8 minutes): the same driver with
+  counters in it, DXVK 3.1.1, four test programs (`scripts/profile/`) and Wine's Direct3D 8 and 9 tests. It takes the patches of
+  build-mesa-gl.sh's PATCHES and LATER lists, and makes its source and build anew when they changed. It needs a Wine with X11
+  and Vulkan (WINE_PC; the PS4's has neither). Run it again after a change of Mesa or its patches; with an old profile the
+  changed functions only lose their gain (a profile of v01.57's source served v01.58's as well: only 3 functions of the shader
+  cache on disk no longer fitted).
+- One of the four, `vksets.c`, is a Vulkan program without DXVK: descriptor sets, render passes, secondary command buffers, draws in
+  lists. Direct3D 12, OpenGL and Vulkan games record that way, DXVK never does, and functions no program ran are compiled for size.
+- `app/CMakeLists.txt`: `-fomit-frame-pointer` for Wine's Unix side and the kit's runtime. clang keeps a frame pointer in every
+  function for a FreeBSD target, even at -O3 (for Linux it does not); 67412 of v01.57's 77068 functions had one. Nothing reads them:
+  crash logs scan the stack, C++ exceptions use .eh_frame, no assembly here pushes and then reads a local. 20372 are left, in
+  libraries built earlier (OpenSSL, libc++, curl, FreeType...). An existing build folder takes the new flags by itself.
+- `app/CMakeLists.txt`: the linker script puts the functions a profile calls hot (.text.hot.*) side by side at the start of the code;
+  the driver's part that records draws lies within 200 KB there. Without a profile there are none and nothing moves.
+- `install_dxvk` also compares the first KB of a DLL (it has the linker's checksum and time), not only the size: two builds of one DLL can
+  have the same size (two builds of ucrtbase.dll here do), and the old one would then stay in the prefix.
+
+**Measured** on the PC, DXVK's `dxvk-cs`, 1000-2000 draws a frame. Instructions and cache misses from single steps through 5
+million instructions, repeated: instructions within 0.1%, misses within 0.4. The misses are a model of the Jaguar's cache (mean of four
+places in memory) and move by some lines a draw with each link of the driver. NOT measured on a PS4.
+
+| the driver, a draw | Direct3D 9 (32 bit) | Direct3D 11 (64 bit) | Vulkan with descriptor sets |
+|---|---|---|---|
+| as v01.57 | 1751 instructions, 31 misses | 1547, 52 | 5568, 179 |
+| first profile (DXVK only) | 1418-1421, 3-5 | 1302-1306, 18-22 | 4682-4696, 79-82 |
+| this one | 1419 (-19%), 6 (-81%) | 1311 (-15%), 22 (-58%) | 4405 (-21%), 58 (-68%) |
+
+A profile made only from the other Direct3D did as well (1414 and 1268): it is no fit to the test.
+Time of the whole thread on the PC (DXVK's part unchanged), 14 rounds in turn: Direct3D 9 -8.4% (rounds from -15.0 to +0.2),
+Direct3D 11 -8.7% (-12.2 to -5.2, and one round of +36). That CPU rarely misses its instruction cache, a Jaguar pays some 25 cycles for each, so it could gain more
+there; only the PS4 can tell. A frame gains less than the thread: the driver is about a fifth to a third of it.
+
+**The same shaders.** The shaders of Wine's Direct3D 9 picture tests and three of the programs, compiled by both drivers: 897 cache files and the driver's own 79 shaders are the same byte for
+byte (99 more files differ in a random id only, and the runs met 3 and 5 shaders the other did not). Wine's Direct3D 8 and 9 state block tests and the Direct3D 8
+device test end alike with both drivers (the Direct3D 9 device test crashes with either: no graphics card).
+The PS4's eboot builds, "segments OK"; the 310 functions with instructions a first PS4 lacks (AVX2, BMI2, FMA... in OpenSSL, zstd,
+BLAKE3 and FFmpeg, which ask the CPU first) are the same ones as in v01.57. The driver's stack frames did not grow where it matters
+(sum 1.45 to 1.43 MB; the pipeline compiler's largest 72 KB, as before).
+
+**Tried and left out**
+- **LTO**: 4-5% fewer instructions by itself, 2-4% on top of the profile. The PS4's linker is LLD 12 and can't read clang 21's
+  files, so it would mean another linker for that.
+- **-O2 for Mesa instead of -O3**: with the profile 6% more instructions and twice the misses. -O3 stays.
+- **Wine's DLLs for the Jaguar** (winevulkan, kernelbase, ucrtbase, ntdll, 32 bit; -O2 and -O3 with -march=btver2): the same
+  number of instructions a draw within 0.5%. Their hot code is short and straight; nothing to widen. They stay for any x86 CPU.
+  In 64-bit programs all of Wine's DLLs together are 2% of the thread. No sound DLL shows in the 30 busiest threads of GTA IV's logs.
+- **-fno-plt, -fno-semantic-interposition**: the eboot is one static file, thread variables are read directly; nothing to remove.
+- **-march**: ps4-kit, Mesa and Wine's Unix side already had -march=btver2, the kit its own memcpy. (Wine's: see "wine".)
+
+**Not done: DXVK's own code** (25-35% of the thread in Direct3D 9, 35-38% in 11; upstream's release, for any x86 CPU). Its source here
+lacks two submodules (dxbc-spirv, libdisplay-info) and 32-bit mingw is not installed; both are downloads. A build script and a
+package switch are kept outside the repository until a DLL has come out of them and been measured.
