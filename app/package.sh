@@ -37,6 +37,20 @@ grep -q "^WINEPS4_VERSION:STRING=$VERSION\$" "$B/CMakeCache.txt" && [ "$B/wineps
     || { echo "the built eboot isn't v$VERSION's: app/build.sh first (did it fail?)" >&2; exit 1; }
 [ -f "$PREFIX/system.reg" ] || { echo "no prefix at $PREFIX" >&2; exit 1; }
 
+# The Windows DLLs must be the ones of Wine's build beside the eboot (v01.58): winevulkan.dll, ntdll.dll and wow64.dll
+# share structures with Wine's Unix side in the eboot, and one left from the last version crashes every program
+if [ -z "${WINEPS4_HOSTWINE:-}" ] && [ -d "$HOME/wine-ps4-build/build/wine-wow64/dlls" ]; then
+    stale=0
+    for arch in x86_64-windows i386-windows; do
+        for f in "$HOME"/wine-ps4-build/build/wine-wow64/{dlls,programs}/*/"$arch"/*; do
+            installed="$HOSTWINE/lib/wine/$arch/${f##*/}"
+            case "$f" in *.a) continue ;; esac
+            [ -f "$installed" ] && ! cmp -s "$f" "$installed" && { echo "not installed since it was built: $arch/${f##*/}" >&2; stale=1; }
+        done
+    done
+    [ $stale = 0 ] || { echo "install Wine's build first: the package would mix two versions of Wine" >&2; exit 1; }
+fi
+
 STAGE="$B/stage"
 rm -rf "$STAGE"
 mkdir -p "$STAGE/sce_sys" "$STAGE/wine/lib/wine/x86_64-windows" "$STAGE/wine/lib/wine/i386-windows" "$STAGE/wine/share"

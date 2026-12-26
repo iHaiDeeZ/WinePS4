@@ -5,7 +5,7 @@ WinePS4 is a port. Nearly everything that runs the programs is other people's wo
 ## Wine and the Windows side
 
 - **[Wine](https://www.winehq.org)** 11.0 by the Wine project (LGPL-2.1-or-later): runs the Windows programs.
-  WinePS4 applies `patches/wine-ps4.patch` (81 commits) to Wine's `wine-11.0` tag. The patch's new files, the PS4
+  WinePS4 applies `patches/wine-ps4.patch` to Wine's `wine-11.0` tag. The patch's new files, the PS4
   display, input and audio driver `wineps4.drv` and the server's PS4 input, are also in `wine-overlay/`.
 - **[DXVK](https://github.com/doitsujin/dxvk)** 3.1.1 by Philip Rebohle and contributors (zlib): Direct3D 8, 9, 10
   and 11 on Vulkan. Its release DLLs are in the package, unchanged.
@@ -17,6 +17,8 @@ WinePS4 is a port. Nearly everything that runs the programs is other people's wo
   XACT.
 - **[OpenSSL](https://www.openssl.org)** (Apache-2.0) and **[zlib](https://zlib.net)**: the sysroot's libssl and
   libcrypto, under Schannel's (HTTPS) and bcrypt's PS4 halves, and zlib.
+- **[curl](https://curl.se)** (curl licence) and **[Zstandard](https://github.com/facebook/zstd)** (BSD): the desktop's
+  downloads, WinePS4's own updates and other versions of DXVK and VKD3D-Proton.
 - **[Wine Mono](https://gitlab.winehq.org/mono/wine-mono)** 10.4.1 (MIT, with parts under their own licences) and
   **[wine-gecko](https://gitlab.winehq.org/wine/wine-gecko)** 2.47.4 (MPL 2.0): .NET programs and XNA games, and web
   pages inside programs. WineHQ's release files, unchanged, fetched by `scripts/fetch-addons.sh`.

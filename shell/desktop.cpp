@@ -1392,10 +1392,10 @@ const Toggle TOGGLES[] = {
     {"Fast yields for 32-bit programs", "A 32-bit program's Sleep(0) and SwitchToThread go straight to the kernel from wow64.dll, with no crossing; off: as before v01.17; needs Fast waits for 32-bit programs; applies to programs started after", "WINEPS4_FAST_YIELD", "", "0"},
     {"Fast waits: walk every wait", "The older, slower way: every SetEvent, ReleaseMutex and ReleaseSemaphore looks through all sleeping waits of all programs for those it wakes, and wakes them while it holds the table; off: only those that wait for it, as from v01.58; applies when WinePS4 starts again", "WINEPS4_SYNC_WALK", "1", ""},
     {"Fast waits: block signals","The older, slower way for fast waits' lock: every lock and unlock blocks the thread's signals (two system calls more each), as v01.09-v01.12; off: Wine's signals that come meanwhile wait until the unlock; applies when WinePS4 starts again", "WINEPS4_SYNC_SIGMASK", "1", ""},
-    {"Vulkan call batching","A 32-bit program's drawing calls (DXVK's Direct3D 9-11) go to the GPU's driver in batches, not one crossing each: each crossing costs a 32-bit program two system calls on the PS4; off: one by one, as before v01.06; the command thread below is off then too; applies to programs started after", "WINEPS4_VK_BATCH", "", "0"},
+    {"Vulkan call batching","A 32-bit program's drawing calls (DXVK's Direct3D 9-11) go to the GPU's driver in batches, not one crossing each: each crossing costs a 32-bit program two system calls on the PS4; off: one by one, as before v01.06, and Vulkan command thread and Vulkan descriptors made here are off too, in 64-bit programs as well; applies to programs started after", "WINEPS4_VK_BATCH", "", "0"},
     {"Vulkan command thread", "A second thread hands DXVK's drawing calls to the GPU's driver while DXVK's own prepares the next ones: for Direct3D 9-11 games that wait for the CPU, if a core is free; where the two would only wait for each other it pauses for 10 s and says so in wine.log; off: one thread does both, as before v01.58; applies to programs started after", "WINEPS4_VK_THREAD", "", "0"},
     {"Vulkan descriptors made here", "A buffer's descriptor (four numbers, checked against the driver's own at the start) is written without calling the driver for each; off: the driver writes each, as before v01.58; applies to programs started after", "WINEPS4_VK_DESCRIPTORS", "", "0"},
-    {"Vulkan batch log", "Every 10 s in wine.log: how many of a 32-bit program's Vulkan calls went in batches, how many batches, and which calls sent them", "WINEPS4_VK_BATCH_LOG", "1", ""},
+    {"Vulkan batch log", "Every 10 s in wine.log: how many of a program's Vulkan calls went in batches or to the command thread, and which calls sent the batches or waited for the thread", "WINEPS4_VK_BATCH_LOG", "1", ""},
     {"Server request profile", "Every 10 s in wine.log: how many requests Wine's server (wineserver) handled, how much of a core they took, which requests took the most, how many waits had to wait, and which processes asked; applies when WinePS4 starts again", "WINEPS4_SERVER_PROFILE", "1", ""},
     {"32-bit call test","Measures what a 32-bit program's call into Wine costs (DXVK makes thousands a frame) and whether the PS4 allows the cheaper way Linux uses (an LDT selector), in wine.log as each program starts", "WINEPS4_CALL_PROBE", "1", ""},
     {"Main thread first", "A program's first thread, which runs a game's logic in most engines, gets a core before the program's other threads of the same Windows priority, and SetThreadPriority works on it; for a game whose main thread is short of a core (the thread profile's \"ready with no core\"); a game whose main thread waits by yielding may get slower; off: it takes its turn with them; applies to programs started after", "WINEPS4_MAIN_FIRST", "1", ""},
@@ -8889,8 +8889,10 @@ void draw_settings(Canvas &c, Window &w) {
             const int by = top + (h - bh) * first / scroll_max;
             c.fill_round_rect(a.x + a.w + 10, top, 6, h, 3, CARD);
             c.fill_round_rect(a.x + a.w + 10, by, 6, bh, 3, TEXT3);
-            if (first < scroll_max)
-                c.text(a.x + a.w - 330, a.y + 40, "More below: D-pad, right stick or wheel", 13, TEXT3);
+            if (first < scroll_max) {  // (left of the button: it was drawn over it)
+                const char *const hint = "More below: D-pad, right stick or wheel";
+                c.text(diag_off_rect(w).x - 16 - c.text_width(hint, 13), a.y + 32, hint, 13, TEXT3);
+            }
         }
     }
 }

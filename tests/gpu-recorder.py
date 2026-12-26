@@ -124,7 +124,7 @@ with tempfile.TemporaryDirectory() as tmp:
     text, files = hang("next")
     assert named(text) == (77, 101, 1) and "ib-5.bin" in files
     walk = text[text.index("execution check"):text.index("decoded command buffers")]
-    assert len(re.findall("<- 0x\w+, memory 0x4d done", walk)) == 320, walk[:3000]
+    assert len(re.findall(r"<- 0x\w+, memory 0x4d done", walk)) == 320, walk[:3000]
     # a report of a wait that took long came first, a thread holds the device's lock, a second device came and went
     for how in ("waited", "held", "device"):
         text, files = hang(how)

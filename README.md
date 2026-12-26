@@ -357,6 +357,11 @@ or media player.
 | Threads take turns | On | Programs' threads get Windows-like time slices (round robin), so a game's busy threads don't keep a core from the others |
 | Starvation guard | On | A program's thread left without a core for a quarter second gets a share of one until its work is done |
 | Read big files ahead | Off | A game's reads of its big files are remembered and read into memory before it asks, the next time it runs |
+| Vulkan command thread | On | Direct3D 8 to 11 games: a second thread hands DXVK's drawing calls to the GPU's driver (v01.58). Try it off if a game crashes, or is slower than before |
+| Main thread first | Off | A game's first thread gets a core before its other threads. For one game that is short of cores, on its own page |
+| Frame rate report | Off | Every 10 s in `wine.log`: what a game's frame costs on its busiest threads, and where. For finding out why a game is slow |
+| GPU hang trace | Off | Only for a game that hangs the GPU: `gpu-hang.txt` then shows the draw it stopped on. Every game is slower while it is on |
+| GPU flight recorder | Off | Only for a game the PS4 closes with a GPU fault. Games run many times slower while it is on |
 | Frames overlap | On | A game works on its next frame while the GPU finishes the last one, and one with VSync gives a frame for each refresh of the screen |
 | Low resolutions fill the screen | On | A game in a lower display mode (800x600, 1280x720) is made larger to fill the screen, its shape kept |
 | Settings for known game engines | On | Unreal Engine 4 and 5 and Unity games start with what those engines need here; a game's settings page has the same switch for that game |

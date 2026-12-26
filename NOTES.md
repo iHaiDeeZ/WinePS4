@@ -2916,7 +2916,62 @@ vm-trim, vm-release, gpu-hang, ime-worker; ps4-kit: heap, signals), and those th
 made). Granny Remake comes through its menus into a level on DXVK (5.5 minutes, no crash). The package's Wine is built with
 `make -k`: three files of wineps4.drv's Unix side only compile for the PS4, and without -k everything after them stays old.
 
-## v01.58: updates from GitHub (2026-12-26, untested on a console)
+## v01.58: the whole of it (2026-12-26, untested on a console)
+
+Built and tested on a PC only; no figure below is a console's. Each part has a section of its own after this one.
+
+| Part | What a game or the user gets | Off or on, and where |
+|---|---|---|
+| Vulkan command thread | the driver's half of DXVK's recording on a second thread, `vk-commands` (Direct3D 8 to 11, 32 and 64 bits) | WINEPS4_VK_THREAD=0, WINEPS4_VK_DESCRIPTORS=0; WINEPS4_VK_BATCH=0 is all three off |
+| Fast waits | a wake looks at its object's own waiters | the old way: WINEPS4_SYNC_WALK=1 (general only, WinePS4 started again) |
+| Memory copies | ntdll's and the C runtimes' memcpy, memmove, memcmp | WINEPS4_FAST_COPY=0 |
+| A thread's own priority | no wineserver requests | WINEPS4_QUICK_PRIORITY=0 |
+| Main thread first | off at first; for one game that is short of cores | WINEPS4_MAIN_FIRST=1 |
+| The driver | compiled with a profile; no frame pointers in the eboot | at the build: WINEPS4_MESA_PROFILE=0 |
+| GPU hang trace | writes no file while the GPU runs; the full recorder is a switch of its own | RADV_PS4_TRACE=1, RADV_PS4_FLIGHT=1 (both off at first) |
+| Frame rate report | what a frame costs, by thread and place | WINEPS4_FRAME_REPORT=1 (off at first) |
+| Updates | the newest release is looked up and downloaded to /data/pkg | WINEPS4_UPDATE_CHECK=0, WINEPS4_UPDATE_DOWNLOAD=0 |
+| Starting | a program chosen again while Windows or it starts is started once | - |
+
+All but the general ones are also on a game's own page. An empty value there (`RADV_PS4_TRACE=`) takes the general one away
+for that game: the default, so off for the trace, the recorder, the report and Main thread first, on for the rest.
+
+**Threads that are new**: in a game's process one `vk-commands` for each Direct3D device (four at most), and with the report
+on its own one; in the desktop one for the updates (below every program's threads, and it does nothing while one runs).
+
+**A game crashes, stands still or draws wrong and did not in v01.57**: on its page, one after the other, 1. Vulkan command
+thread off, 2. Vulkan call batching off, 3. Fast memory copies off, 4. Quick thread priorities off; then in Settings >
+Diagnostics 5. Fast waits: walk every wait on, and WinePS4 started again. The first that helps names the part. If the GPU hung (the
+program was closed after 2 s, /data/Crema/gpu/gpu-hang.txt), the GPU hang trace for one more run; the flight recorder only
+when the PS4 closed the app and there is no gpu-hang.txt.
+
+**A game is slow**: first that neither GPU switch is on (a toast says so as it starts). Then Frame rate report for one run; then
+Vulkan command thread off and on in the same place, above all for a 32-bit Direct3D 9 game that fills all cores, and
+Main thread first for one whose main thread is "ready with no core". One switch at a time.
+
+**From v01.57 to this**: the prefix, the settings and the shader cache stay. app/package.sh lists every DLL of system32 and syswow64
+with its checksum, and the console copies those whose line is new; sizes don't count. Tried on the PC with the app's own functions and
+both builds' DLLs: 68 copied (42 of them have the size they had), all 1421 this build's after it but DXVK's ten and one the user
+had put there. A setting saved as RADV_PS4_TRACE=1 stays on, and is the light one now.
+
+**Seen only with the parts together**
+- The report's samples come with the profiling timer's signal, which the kernel gives to the thread that used the time only when it
+  takes it. `vk-commands` had it blocked: on the PC all 455 samples of such a thread were its sleeping neighbour's, whose sleep each one
+  also broke off; with the signal taken, none. A thread that works for a game must not block SIGPROF, nor SIGXCPU (hang.log's stacks).
+- With the command thread on, the report has the driver's work under `vk-commands`, and few Vulkan crossings on `dxvk-cs`.
+
+**To rebuild**: everything (Wine's DLLs of both widths, installed; Mesa; the eboot). winevulkan.dll, ntdll.dll, wow64.dll and the eboot must be of
+one build; app/package.sh stops when an installed DLL isn't the one built. Before the package, from Wine's `ps4` branch as it is built:
+
+    W=~/wine-ps4-build/src/wine
+    git -C $W format-patch --stdout wine-11.0..ps4 > patches/wine-ps4.patch
+    cp $W/dlls/wineps4.drv/*.[ch] $W/dlls/wineps4.drv/Makefile.in wine-overlay/dlls/wineps4.drv/
+    cp $W/server/ps4_input.inc wine-overlay/server/
+
+**To look at on the console first**: "Windows' DLLs: ... copied" in wine.log at the first start; a 32-bit and a 64-bit Direct3D game with every switch
+as it comes; "DXVK's command thread had to wait" in wine.log; then the lists at the end of the sections.
+
+### Updates from GitHub
 
 User: a detector for new updates on GitHub that downloads them to /data/pkg.
 
@@ -2958,10 +3013,12 @@ User: a detector for new updates on GitHub that downloads them to /data/pkg.
   newest release then; restart WinePS4 after it). A build without a version (00.00) checks and downloads nothing by itself. Another address or
   folder only by macros at the build (WINEPS4_UPDATE_API, _RULES, WINEPS4_PKG, ...: updates.cpp), as tests/updates-net.cpp does.
 - **Tested on a PC**: tests/updates.cpp; tests/updates-net.py, 43 cases with a local server (cut connections, no Range, a wrong Range, wrong checksum, size and
-  certificate, 404, 403, 5xx, a program starting, stop, kill, restart, someone else's file, no space, leaving meanwhile). Run on Windows
-  with small stand-ins for the POSIX calls; **still to be run on Linux**, with --sanitize too. The card was drawn on the PC with the desktop's own code.
+  certificate, 404, 403, 5xx, a program starting, stop, kill, restart, someone else's file, no space, leaving meanwhile). All pass on Linux, with
+  --sanitize too. The card was drawn on the PC with the desktop's own code.
 - **To look at on the console**: the check a few seconds after the start (wine.log: "wineps4: updates:"), a download with a game started and
   ended in the middle, rest mode in the middle, the time reading a 1.9 GB part takes after a restart, GoldHEN's Package Installer seeing the package.
+
+### The GPU hang trace and the flight recorder
 
 **GTA IV at 2-4 frames a second in the city: a switch left on, not v01.57's changes.** Settings > Diagnostics > "GPU hang
 trace" (RADV_PS4_TRACE=1) was on for every program, from Granny Remake's hangs. With it Mesa's PS4 layer also ran its
@@ -3081,10 +3138,10 @@ without the crossings' and signals' part.
 Files: port/ps4_framereport.c, port/include/ps4_framereport.h, port/ps4_codeprof.c, ps4_main.c, app/CMakeLists.txt,
 shell/desktop.cpp (the switch, the page's, "Profilers and logs off"); Wine: ntdll/unix (loader.c, virtual.c the modules,
 signal_x86_64.c, server.c, thread.c, unix_private.h), wineps4.drv/vulkan.c (a frame shown); ps4-kit: ps4_kstate.c,
-ps4_kit_diag.h. **To rebuild**: ntdll's and wineps4.drv's Unix sides and the app, no Windows DLL; wineps4.drv/vulkan.c
+ps4_kit_diag.h. **To rebuild** for this part alone: ntdll's and wineps4.drv's Unix sides and the app, no Windows DLL; wineps4.drv/vulkan.c
 changed: remake wine-overlay's copy and patches/wine-ps4.patch.
 
-## A draw's way to the GPU: DXVK's command thread halved in two (v01.58, 2026-12-26)
+### A draw's way to the GPU: DXVK's command thread halved in two
 
 **Why.** A game with many draws waits for one thread, DXVK's `dxvk-cs`: about half of its time is DXVK's own work, the
 rest the crossing into Wine's Unix side and the driver (RADV), one after the other on one core. In GTA IV's slow stretch
@@ -3116,7 +3173,7 @@ it ran 88% of a core while the seven cores were 59-63% used.
 **Off switches** (Settings > Diagnostics, and per game): "Vulkan command thread" WINEPS4_VK_THREAD=0; "Vulkan descriptors made here"
 WINEPS4_VK_DESCRIPTORS=0; "Vulkan call batching" WINEPS4_VK_BATCH=0 turns all of it off. "Vulkan batch log" also says which calls waited.
 
-**Measured on the PC** (test programs d9.c with GTA IV's habits and d11.c with Unreal's; DXVK, winevulkan and RADV as on the PS4,
+**Measured on the PC** (test programs, not in this repository: d9.c with GTA IV's habits and d11.c with Unreal's; DXVK, winevulkan and RADV as on the PS4,
 no GPU). `dxvk-cs` stepped through 12 million instructions, so other jobs don't matter; instructions for a draw (the program's side for each draw recorded, the driver's for each it ran):
 
 | test | before | now | only the thread off | batching off |
@@ -3151,7 +3208,7 @@ over and over beside other jobs, a query or a counter now and then reads 0 or is
 visual: the same 1,280 and 217. 32-bit d3d11 in 17 parts: the same, less the four blend factor failures. 32-bit d3d8 visual and d3d9
 stateblock the same; d3d9 visual the same 821 lines up to the same crash in DXVK. Pictures of d9.c and d11.c (32 and 64 bits, also with a texture made and
 destroyed every few draws): the same bits before, now, with each switch off, and with a build that gives the ring up at the second wait and takes it again after 30 ms.
-The ring's code of both sides alone (tests/ringtest.py): random sizes, delays and start positions, also over the 4 GB wrap, and the thread sanitizer:
+The ring's code of both sides alone (taken out of the source for a test that is not in this repository): random sizes, delays and start positions, also over the 4 GB wrap, and the thread sanitizer:
 nothing. Left out, as they crash DXVK before and after: the texture creation, shared resource, keyed mutex, input layout and h264 tests. vulkan.c,
 vulkan_thunks.c and desktop.cpp compile for the PS4 and use no instruction the Jaguar lacks.
 
@@ -3169,7 +3226,7 @@ vulkan_thunks.c and desktop.cpp compile for the PS4 and use no instruction the J
 generated: `gen-vk-batch.py [--flat] <dlls/winevulkan> <mesa's vk.xml>`. make_vulkan writes the VK_WORDS lines in loader_thunks.c.
 patches/wine-ps4.patch has to be made again. All parts have to be of one version: the batch call's parameters grew by one field.
 
-### What Wine adds on a game's threads (v01.58, Granny Remake measured on a PC; untested on a console)
+### What Wine adds on a game's threads (Granny Remake measured on a PC)
 
 **Where a frame's crossings go** (PC, RADV without a GPU, the PS4's settings, in the level, capped at 60; 1201 frames):
 - 6,023 crossings into the Unix side a frame. 5,450 of them are SwitchToThread, and 5,336 of those come from one loop:
@@ -3250,7 +3307,7 @@ the 10, or a suspended thread keeps the table's lock and everything stands still
   stood, but it happened with the first version of the new waits, whose SetEvent could lose a wake-up. It didn't come
   again in 60 runs under load with that mended (nor in 364 of the first version and 1,062 of the old waits), so which it was isn't known.
 
-## The driver compiled with a profile, no frame pointers (v01.58, 2026-12-26)
+### The driver compiled with a profile, no frame pointers
 
 **Why.** The CPU is the limit in GTA IV and most games. For each draw the Vulkan driver (RADV) ran 1550-1750 instructions, and
 its code is spread so widely that a Jaguar core, with 32 KB of 2-way instruction cache, would fetch much of it again for every
@@ -3308,7 +3365,7 @@ BLAKE3 and FFmpeg, which ask the CPU first) are the same ones as in v01.57. The 
   number of instructions a draw within 0.5%. Their hot code is short and straight; nothing to widen. They stay for any x86 CPU.
   In 64-bit programs all of Wine's DLLs together are 2% of the thread. No sound DLL shows in the 30 busiest threads of GTA IV's logs.
 - **-fno-plt, -fno-semantic-interposition**: the eboot is one static file, thread variables are read directly; nothing to remove.
-- **-march**: ps4-kit, Mesa and Wine's Unix side already had -march=btver2, the kit its own memcpy. (Wine's: see "wine".)
+- **-march**: ps4-kit, Mesa and Wine's Unix side already had -march=btver2, the kit its own memcpy. (Wine's DLLs: above.)
 
 **Not done: DXVK's own code** (25-35% of the thread in Direct3D 9, 35-38% in 11; upstream's release, for any x86 CPU). Its source here
 lacks two submodules (dxbc-spirv, libdisplay-info) and 32-bit mingw is not installed; both are downloads. A build script and a

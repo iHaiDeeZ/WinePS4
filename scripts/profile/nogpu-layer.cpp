@@ -1,4 +1,5 @@
-// timeline layer (fix-game): one line per present; TLNULL=1 leaves draws and dispatches out (no GPU cost) unless $L/real exists
+// A Vulkan layer for profile-mesa.sh: TLNULL=1 leaves draws and dispatches out, as there is no GPU (not while $L/real
+// exists), RADVNOOP lets a program show frames without a screen; each frame is a line in $L/tl.log
 #include "vulkan/vulkan.h"
 #include "vulkan/vk_layer.h"
 #include <cstdio>
