@@ -42,7 +42,8 @@ int32_t sceKernelAllocateDirectMemory( off_t start, off_t end, size_t len, size_
 {
     unsigned int i, run = 0, n = len >> PAGE_SHIFT;
     assert( n && !(len & (HOST_PAGE - 1)) );
-    for (i = 0; i < PHYS_PAGES; i++)
+    if (!end) end = (off_t)PHYS_PAGES << PAGE_SHIFT;  /* (the test's own calls: anywhere) */
+    for (i = start >> PAGE_SHIFT; i < (unsigned int)(end >> PAGE_SHIFT); i++)
         if ((run = allocated[i] ? 0 : run + 1) == n)
         {
             for (unsigned int k = i + 1 - n; k <= i; k++) allocated[k] = 1, zero[k] = 0, owner[k] = allocations + 1;

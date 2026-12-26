@@ -1,0 +1,514 @@
+diff --git a/src/amd/common/ac_ps4_drm.c b/src/amd/common/ac_ps4_drm.c
+index ceceb0e..37424cb 100644
+--- a/src/amd/common/ac_ps4_drm.c
++++ b/src/amd/common/ac_ps4_drm.c
+@@ -85,11 +85,14 @@ int sceKernelVirtualQuery(const void *addr, int flags, struct ps4_vq_info *info,
+ /* The tiling tables and the rest the queries answer: ac_ps4_info.h (shared with the PC build
+  * that fills the shader cache) */
+ #include "ac_ps4_info.h"
++#include "ac_ps4_pieces.h"
+ 
+ struct amdgpu_bo {
+    uint32_t handle;
+    uint64_t size;
+-   off_t phys;
++   off_t phys;    /* its direct memory, or the first piece's */
++   struct ps4_piece *pieces; /* NULL, or the runs it is made of (ac_ps4_pieces.h), the tail in the last */
++   unsigned num_pieces;
+    void *cpu;     /* mapping address (= GPU VA) once mapped */
+    bool cpu_owned; /* mapped by bo_cpu_map rather than a VA op */
+    uint32_t heap;
+@@ -360,6 +363,21 @@ ps4_describe_va(ac_drm_device *dev, FILE *f, uint64_t va)
+    }
+ }
+ 
++/* Two buffers with a page in common. Each is one run of direct memory, or several (ac_ps4_pieces.h). */
++static bool
++ps4_share_memory(const struct amdgpu_bo *x, const struct amdgpu_bo *y)
++{
++   const struct ps4_piece one_x = {x->phys, x->size}, one_y = {y->phys, y->size};
++   const struct ps4_piece *p = x->pieces ? x->pieces : &one_x, *q = y->pieces ? y->pieces : &one_y;
++   const unsigned n = x->pieces ? x->num_pieces : 1, m = y->pieces ? y->num_pieces : 1;
++
++   for (unsigned i = 0; i < n; i++)
++      for (unsigned k = 0; k < m; k++)
++         if (p[i].phys < q[k].phys + (off_t)q[k].size && q[k].phys < p[i].phys + (off_t)p[i].size)
++            return true;
++   return false;
++}
++
+ /* Live buffers sharing physical memory (with direct memory aliasing enabled for fastmem, a
+  * stale or double allocation wouldn't fail any more - it would silently share memory). */
+ static void
+@@ -372,7 +390,7 @@ ps4_check_overlaps(ac_drm_device *dev, FILE *f)
+          continue;
+       for (unsigned c = a + 1; c < dev->num_bos && found < 20; c++) {
+          struct amdgpu_bo *y = dev->bos[c];
+-         if (y && x->phys < y->phys + (off_t)y->size && y->phys < x->phys + (off_t)x->size) {
++         if (y && ps4_share_memory(x, y)) {
+             fprintf(f, "  PHYS OVERLAP: bo %u [%#llx+%#llx] and bo %u [%#llx+%#llx]\n", x->handle,
+                     (unsigned long long)x->phys, (unsigned long long)x->size, y->handle,
+                     (unsigned long long)y->phys, (unsigned long long)y->size);
+@@ -1568,6 +1586,96 @@ ac_ps4_reclaim_memory(uint64_t size)
+    return 0;
+ }
+ 
++/* Buffers of several runs of direct memory (WinePS4 v01.58; RADV_PS4_PIECES=0: off). */
++static bool
++ps4_pieces_on(void)
++{
++   static int on = -1;
++   if (on < 0) {
++      const char *v = getenv("RADV_PS4_PIECES");
++      on = !v || atoi(v) != 0;
++   }
++   return on > 0;
++}
++
++static int
++ps4_bo_memory(struct amdgpu_bo *bo, uint64_t align, int type, uint64_t leave)
++{
++   const uint64_t need = bo->size + PS4_TAIL;
++   int r = sceKernelAllocateDirectMemory(0, sceKernelGetDirectMemorySize(), need, align, type, &bo->phys);
++
++   if (!r || !leave)
++      return r;
++   uint64_t free_bytes;
++   const int64_t start = os_time_get_nano();
++   if (!(bo->num_pieces = ps4_alloc_pieces(need, type, leave, &bo->pieces, &free_bytes)))
++      return r;
++   bo->phys = bo->pieces[0].phys;
++   static unsigned logged;
++   if (logged++ < 24)
++      ps4_log("radv/ps4: %llu KiB in %u pieces of direct memory, the first %llu KiB (%llu MiB were free; %.1f ms)\n",
++              (unsigned long long)bo->size >> 10, bo->num_pieces, (unsigned long long)bo->pieces[0].size >> 10,
++              (unsigned long long)free_bytes >> 20, (os_time_get_nano() - start) / 1e6);
++   return 0;
++}
++
++/* Maps size bytes of the buffer's memory from offset at *addr (flags as sceKernelMapDirectMemory's: fixed over a
++ * reservation, or 0: anywhere). A failure leaves nothing mapped, and the range reserved if it was. */
++static int
++ps4_map_memory(struct amdgpu_bo *b, void **addr, uint64_t offset, uint64_t size, int prot, int flags)
++{
++   if (!b->pieces)
++      return sceKernelMapDirectMemory(addr, size, prot, flags, b->phys + offset, PS4_PAGE);
++
++   const bool fixed = flags & PS4_MAP_FIXED;
++   uint8_t *base = *addr;
++   if (!fixed) {
++      void *at = NULL;
++      const int r = sceKernelReserveVirtualRange(&at, size, 0, PS4_PAGE);
++      if (r)
++         return r;
++      base = at;
++   }
++   uint64_t done = 0, piece_start = 0;
++   int r = 0;
++   for (unsigned i = 0; i < b->num_pieces && done < size && !r; i++) {
++      const struct ps4_piece *p = &b->pieces[i];
++      const uint64_t from = offset + done;
++
++      if (from < piece_start + p->size) {
++         const uint64_t in = from - piece_start, len = MIN2(p->size - in, size - done);
++         void *at = base + done;
++         r = sceKernelMapDirectMemory(&at, len, prot, PS4_MAP_FIXED, p->phys + in, PS4_PAGE);
++         if (!r && at != base + done)
++            r = -1;
++         if (!r)
++            done += len;
++      }
++      piece_start += p->size;
++   }
++   if (r || done < size) {
++      if (!fixed || done)
++         sceKernelMunmap(base, fixed ? done : size);
++      if (fixed && done)
++         ps4_reserve((uintptr_t)base, done);
++      return r ? r : -1;
++   }
++   *addr = base;
++   return 0;
++}
++
++/* A refused chunk of DXVK's is one line of the driver's in a hundred, not nine each (a game asked 80 times in a
++ * minute): whether the last buffer this thread failed to get was one. */
++static unsigned ps4_chunks_refused;
++bool ac_ps4_asks_for_half; /* DXVK's process: others (vkd3d-proton's heaps) are given what there is, as before */
++static __thread bool ps4_quiet_failure;
++bool ac_ps4_alloc_quiet(void);
++bool
++ac_ps4_alloc_quiet(void)
++{
++   return ps4_quiet_failure;
++}
++
+ int
+ ac_drm_bo_alloc(ac_drm_device *dev, struct amdgpu_bo_alloc_request *req, ac_drm_bo *out)
+ {
+@@ -1587,12 +1695,26 @@ ac_drm_bo_alloc(ac_drm_device *dev, struct amdgpu_bo_alloc_request *req, ac_drm_
+                        : PS4_WB_ONION;
+    bo->write_combined = type == PS4_WC_GARLIC;
+    const uint64_t align = MAX2(util_next_power_of_two64(MAX2(req->phys_alignment, 1)), PS4_PAGE);
++   /* a chunk of DXVK's in video memory: refused, it comes again at half the size. (A single buffer that happens to
++    * be a power of two comes again as system memory, which is the same memory here, and is not refused then.) */
++   const bool chunk = ps4_pieces_on() && ac_ps4_asks_for_half && (req->preferred_heap & AMDGPU_GEM_DOMAIN_VRAM) &&
++                      ps4_is_chunk(bo->size);
++   ps4_quiet_failure = false;
++   const uint64_t leave = ps4_pieces_on() ? PS4_PIECES_LEAVE : 0;
+    simple_mtx_lock(&dev->lock);
+    ps4_run_deferred(dev);
+    simple_mtx_unlock(&dev->lock);
+-   int r = sceKernelAllocateDirectMemory(0, sceKernelGetDirectMemorySize(), bo->size + PS4_TAIL,
+-                                         align, type, &bo->phys);
+-   if (r && dev->num_deferred) {
++   bool give_up = chunk && ps4_chunk_too_big(bo->size);
++   int r = give_up ? -1 : ps4_bo_memory(bo, align, type, leave);
++   /* Waiting for the GPU and asking the app for memory: for a chunk once a second at most. */
++   static int64_t chunk_tried;
++   if (r && chunk && !give_up) {
++      const int64_t now = os_time_get_nano();
++      give_up = now - __atomic_load_n(&chunk_tried, __ATOMIC_RELAXED) < 1000000000ll;
++      if (!give_up)
++         __atomic_store_n(&chunk_tried, now, __ATOMIC_RELAXED);
++   }
++   if (r && !give_up && dev->num_deferred) {
+       /* Memory still waiting for the GPU (or in quarantine): let it finish, then release the
+        * quarantine's older half at a time (the newest stays protected longest) until it fits. */
+       ps4_wait_seq(dev, dev->last_seq, INT64_MAX);
+@@ -1600,8 +1722,7 @@ ac_drm_bo_alloc(ac_drm_device *dev, struct amdgpu_bo_alloc_request *req, ac_drm_
+          simple_mtx_lock(&dev->lock);
+          ps4_run_deferred_ex(dev, keep);
+          simple_mtx_unlock(&dev->lock);
+-         r = sceKernelAllocateDirectMemory(0, sceKernelGetDirectMemorySize(), bo->size + PS4_TAIL,
+-                                           align, type, &bo->phys);
++         r = ps4_bo_memory(bo, align, type, leave);
+          if (!keep)
+             break;
+       }
+@@ -1610,12 +1731,16 @@ ac_drm_bo_alloc(ac_drm_device *dev, struct amdgpu_bo_alloc_request *req, ac_drm_
+          ps4_log("radv/ps4: %llu bytes did not fit: quarantine released (%s)\n",
+                  (unsigned long long)bo->size, r ? "still no memory" : "fits now");
+    }
+-   if (r && ac_ps4_reclaim_memory(bo->size + PS4_TAIL))
+-      r = sceKernelAllocateDirectMemory(0, sceKernelGetDirectMemorySize(), bo->size + PS4_TAIL,
+-                                        align, type, &bo->phys);
++   if (r && !give_up && ac_ps4_reclaim_memory(bo->size + PS4_TAIL))
++      r = ps4_bo_memory(bo, align, type, leave);
++   /* the last of it, for what nothing smaller can stand in for */
++   if (r && !chunk && leave)
++      r = ps4_bo_memory(bo, align, type, PS4_PIECES_LEAVE_LAST);
+    if (r) {
+-      ps4_log("radv/ps4: allocating %llu bytes of direct memory failed (%#x)\n",
+-              (unsigned long long)bo->size, r);
++      ps4_quiet_failure = chunk;
++      if (!chunk || __atomic_fetch_add(&ps4_chunks_refused, 1, __ATOMIC_RELAXED) % 100 == 0)
++         ps4_log("radv/ps4: allocating %llu bytes of direct memory failed (%#x)%s\n",
++                 (unsigned long long)bo->size, r, chunk ? ": DXVK asks for half" : "");
+       free(bo);
+       return -ENOMEM;
+    }
+@@ -1665,7 +1790,11 @@ ps4_do_free(ac_drm_device *dev, struct amdgpu_bo *b)
+ {
+    if (b->cpu_owned)
+       sceKernelMunmap(b->cpu, b->size);
+-   const int rr = sceKernelReleaseDirectMemory(b->phys, b->size + PS4_TAIL);
++   int rr = 0;
++   if (b->pieces)
++      ps4_release_pieces(b->pieces, b->num_pieces);
++   else
++      rr = sceKernelReleaseDirectMemory(b->phys, b->size + PS4_TAIL);
+    if (rr) {
+       static unsigned logged;
+       if (logged++ < 16)
+@@ -1679,6 +1808,7 @@ ps4_do_free(ac_drm_device *dev, struct amdgpu_bo *b)
+    ps4_record(dev, 'F', b, b->last_va, b->size);
+    dev->bos[b->handle] = NULL;
+    free(b->metadata);
++   free(b->pieces);
+    free(b);
+ }
+ 
+@@ -1823,8 +1953,7 @@ ac_drm_bo_cpu_map(ac_drm_device *dev, ac_drm_bo bo, void **cpu)
+    struct amdgpu_bo *b = bo.abo;
+    if (!b->cpu) {
+       void *addr = NULL;
+-      if (sceKernelMapDirectMemory(&addr, b->size, PS4_PROT_CPU_RW | PS4_PROT_GPU_RW, 0, b->phys,
+-                                   PS4_PAGE)) {
++      if (ps4_map_memory(b, &addr, 0, b->size, PS4_PROT_CPU_RW | PS4_PROT_GPU_RW, 0)) {
+          ps4_log("radv/ps4: cpu map of bo %u failed\n", b->handle);
+          return -ENOMEM;
+       }
+@@ -1868,7 +1997,7 @@ ac_ps4_bo_cpu_map_placed(ac_drm_device *dev, ac_drm_bo bo, void *addr)
+ 
+    ps4_dmem_aliasing();
+    if (b->placed || ((uintptr_t)addr & (PS4_PAGE - 1)) ||
+-       (ret = sceKernelMapDirectMemory(&at, b->size, PS4_PROT_CPU_RW, PS4_MAP_FIXED, b->phys, PS4_PAGE)) ||
++       (ret = ps4_map_memory(b, &at, 0, b->size, PS4_PROT_CPU_RW, PS4_MAP_FIXED)) ||
+        at != addr) {
+       ps4_log("radv/ps4: placed cpu map of bo %u at %p (%#llx bytes) failed (%#x, at %p)\n", b->handle, addr,
+               (unsigned long long)b->size, (unsigned)ret, at);
+@@ -2046,12 +2175,19 @@ ps4_va_op(ac_drm_device *dev, uint32_t bo_handle, uint64_t offset, uint64_t size
+             ps4_log("radv/ps4: bo %u mapped GPU read-only at %#llx\n", b->handle,
+                     (unsigned long long)addr);
+       }
+-      int r = sceKernelMapDirectMemory(&a, map_size,
+-                                       PS4_PROT_CPU_RW | (gpu_ro ? PS4_PROT_GPU_READ : PS4_PROT_GPU_RW),
+-                                       PS4_MAP_FIXED, b->phys + offset, PS4_PAGE);
++      const int64_t map_start = os_time_get_nano();
++      int r = ps4_map_memory(b, &a, offset, map_size,
++                             PS4_PROT_CPU_RW | (gpu_ro ? PS4_PROT_GPU_READ : PS4_PROT_GPU_RW), PS4_MAP_FIXED);
+       /* write-combined memory: no stale cached lines of an earlier owner (see ps4_flush_cpu_cache) */
++      const int64_t map_end = os_time_get_nano();
+       if (!r && whole && a == (void *)(uintptr_t)addr && b->write_combined)
+          ps4_flush_cpu_cache(a, map_size);
++      static unsigned times_logged;
++      if (size >= (16ull << 20) && times_logged < 24) { /* (part of the frame it falls in) */
++         times_logged++;
++         ps4_log("radv/ps4: %llu MiB mapped in %.1f ms, its cache lines cleaned in %.1f ms\n",
++                 (unsigned long long)size >> 20, (map_end - map_start) / 1e6, (os_time_get_nano() - map_end) / 1e6);
++      }
+       if (!r && whole && a == (void *)(uintptr_t)addr) {
+          memset((uint8_t *)a + size, 0, PS4_TAIL);
+          b->tail_mapped = true;
+diff --git a/src/amd/common/ac_ps4_pieces.h b/src/amd/common/ac_ps4_pieces.h
+new file mode 100644
+index 0000000..050e4e5
+--- /dev/null
++++ b/src/amd/common/ac_ps4_pieces.h
+@@ -0,0 +1,188 @@
++/*
++ * PS4: direct memory for one buffer from several free runs.
++ *
++ * sceKernelAllocateDirectMemory gives physically consecutive memory only. The app's programs, their
++ * GPU buffers and the desktop share one pool; once it is cut in pieces a buffer is refused with
++ * hundreds of MiB free (WinePS4 v01.57, Granny Remake: 1001 MiB free, the largest run 117 MiB; later
++ * 514 MiB free, the largest 14). The GPU and the CPU see virtual addresses, and each run is an
++ * allocation of its own that can be mapped at the next address (the page after a buffer always was
++ * one: RADEON_FLAG_VM_PAD_1PAGE), so a buffer can be made of several.
++ *
++ * No Mesa in here: tests/gpu-pieces.c (WinePS4) runs it on a simulated pool.
++ *
++ * Copyright 2026 DolphinPS4. SPDX-License-Identifier: MIT
++ */
++#ifndef AC_PS4_PIECES_H
++#define AC_PS4_PIECES_H
++
++#include <stdbool.h>
++#include <stdint.h>
++#include <stdlib.h>
++#include <string.h>
++#include <sys/types.h>
++
++int sceKernelAllocateDirectMemory(off_t search_start, off_t search_end, size_t len, size_t align,
++                                  int type, off_t *phys);
++int sceKernelAvailableDirectMemorySize(off_t start, off_t end, size_t align, off_t *start_out,
++                                       size_t *size_out);
++int sceKernelReleaseDirectMemory(off_t start, size_t len);
++size_t sceKernelGetDirectMemorySize(void);
++
++#define PS4_PIECE_MIN (256ull << 10) /* shorter runs are left alone: too many maps for what they hold */
++#define PS4_PIECE_ALIGN (64ull << 10)
++#define PS4_PIECE_BIG (2ull << 20) /* long runs are taken in whole large pages */
++#define PS4_PIECES_MAX 256
++
++struct ps4_piece {
++   off_t phys;
++   uint64_t size;
++};
++
++struct ps4_free_run {
++   uint64_t start, end;
++};
++
++/* The pool's free runs of PS4_PIECE_MIN and more, at most max of them; *total is their sum. The kernel
++ * says only a range's largest free run, so both sides of each one are asked again. */
++static unsigned
++ps4_free_runs(struct ps4_free_run *runs, unsigned max, uint64_t *total)
++{
++   struct ps4_free_run todo[128];
++   unsigned depth = 0, count = 0, asks = 0;
++
++   *total = 0;
++   todo[depth++] = (struct ps4_free_run){0, sceKernelGetDirectMemorySize()};
++   while (depth && count < max && asks < 1024) {
++      const struct ps4_free_run r = todo[--depth];
++      off_t at = 0;
++      size_t size = 0;
++
++      if (r.end - r.start < PS4_PIECE_MIN)
++         continue;
++      asks++;
++      if (sceKernelAvailableDirectMemorySize((off_t)r.start, (off_t)r.end, 0x4000, &at, &size) || !size)
++         continue;
++      const uint64_t lo = (uint64_t)at > r.start ? (uint64_t)at : r.start;
++      const uint64_t hi = (uint64_t)at + size < r.end ? (uint64_t)at + size : r.end;
++      if (hi <= lo || hi - lo < PS4_PIECE_MIN)
++         continue; /* the largest in here is too short: so are the others */
++      runs[count++] = (struct ps4_free_run){lo, hi};
++      *total += hi - lo;
++      if (depth + 2 > sizeof(todo) / sizeof(todo[0]))
++         continue;
++      todo[depth++] = (struct ps4_free_run){r.start, lo};
++      todo[depth++] = (struct ps4_free_run){hi, r.end};
++   }
++   return count;
++}
++
++/* DXVK's allocator takes video memory in chunks, a power of two from 4 to 256 MiB, and asks for half when
++ * one is refused. (Below 4 MiB it gives up, so those are treated as any buffer.) A large chunk is a long
++ * frame (its CPU cache lines are cleaned, ps4_flush_cpu_cache) and mostly stays empty, which the programs'
++ * memory misses later: over PS4_CHUNK_TIGHT only with PS4_CHUNK_PLENTY free, and over PS4_CHUNK_SMALL
++ * never into what is left to the programs. */
++#define PS4_PIECES_LEAVE (384ull << 20) /* (WinePS4's programs stop at 256 MiB themselves) */
++#define PS4_PIECES_LEAVE_LAST (64ull << 20)
++#define PS4_CHUNK_PLENTY (1024ull << 20)
++#define PS4_CHUNK_TIGHT (64ull << 20)
++#define PS4_CHUNK_SMALL (16ull << 20)
++#define PS4_CHUNK_LAST (4ull << 20)
++
++static bool
++ps4_is_chunk(uint64_t size)
++{
++   return size >= PS4_CHUNK_LAST * 2 && !(size & (size - 1));
++}
++
++static bool
++ps4_chunk_too_big(uint64_t size)
++{
++   struct ps4_free_run *runs;
++   uint64_t free_bytes;
++
++   if (size <= PS4_CHUNK_SMALL || !(runs = malloc(1024 * sizeof(*runs))))
++      return false;
++   ps4_free_runs(runs, 1024, &free_bytes);
++   free(runs);
++   return (size > PS4_CHUNK_TIGHT && free_bytes < PS4_CHUNK_PLENTY) || free_bytes < size + PS4_PIECES_LEAVE;
++}
++
++static int
++ps4_run_order(const void *a, const void *b)
++{
++   const struct ps4_free_run *x = a, *y = b;
++   const uint64_t n = x->end - x->start, m = y->end - y->start;
++   return n > m ? -1 : n < m;
++}
++
++static void
++ps4_release_pieces(const struct ps4_piece *pieces, unsigned count)
++{
++   for (unsigned i = 0; i < count; i++)
++      sceKernelReleaseDirectMemory(pieces[i].phys, pieces[i].size);
++}
++
++/* need bytes (a multiple of 16 KiB) of memory of this type in up to PS4_PIECES_MAX pieces, the longest
++ * runs first, and leave bytes stay free for the app's programs. The number of pieces (*out: malloc'd),
++ * 0 if there isn't that much; *free_bytes: what was free. */
++static unsigned
++ps4_alloc_pieces(uint64_t need, int type, uint64_t leave, struct ps4_piece **out, uint64_t *free_bytes)
++{
++   struct ps4_free_run *runs = malloc(1024 * sizeof(*runs));
++   struct ps4_piece *pieces = malloc(PS4_PIECES_MAX * sizeof(*pieces));
++   unsigned count = 0;
++
++   *out = NULL;
++   *free_bytes = 0;
++   if (!runs || !pieces)
++      goto fail;
++   for (int attempt = 0; attempt < 3; attempt++) {
++      uint64_t left = need;
++      const unsigned num = ps4_free_runs(runs, 1024, free_bytes);
++
++      if (*free_bytes < need + leave)
++         break;
++      qsort(runs, num, sizeof(*runs), ps4_run_order);
++      for (unsigned i = 0; i < num && left && count < PS4_PIECES_MAX; i++) {
++         unsigned pick = i;
++         uint64_t start, size;
++
++         /* the last piece: the shortest run that holds it, not the start of a longer one */
++         if (runs[i].end - runs[i].start >= left + PS4_PIECE_ALIGN)
++            while (pick + 1 < num && runs[pick + 1].end - runs[pick + 1].start >= left + PS4_PIECE_ALIGN)
++               pick++;
++         const uint64_t align = pick == i && runs[i].end - runs[i].start >= 4 * PS4_PIECE_BIG &&
++                                      left >= PS4_PIECE_BIG
++                                   ? PS4_PIECE_BIG
++                                   : PS4_PIECE_ALIGN;
++         start = (runs[pick].start + align - 1) & ~(align - 1);
++         if (start >= runs[pick].end)
++            continue;
++         size = runs[pick].end - start;
++         if (size >= left)
++            size = left;
++         else
++            size &= ~(align - 1);
++         if (!size)
++            continue;
++         off_t phys;
++         if (sceKernelAllocateDirectMemory((off_t)start, (off_t)(start + size), size, 0x4000, type, &phys))
++            break; /* another process was faster */
++         pieces[count++] = (struct ps4_piece){phys, size};
++         left -= size;
++      }
++      if (!left) {
++         free(runs);
++         *out = pieces;
++         return count;
++      }
++      ps4_release_pieces(pieces, count);
++      count = 0;
++   }
++fail:
++   free(runs);
++   free(pieces);
++   return 0;
++}
++
++#endif
+diff --git a/src/amd/vulkan/radv_device_memory.c b/src/amd/vulkan/radv_device_memory.c
+index f397704..5ee570a 100644
+--- a/src/amd/vulkan/radv_device_memory.c
++++ b/src/amd/vulkan/radv_device_memory.c
+@@ -329,7 +329,8 @@ fail:
+    {
+       /* WinePS4: say why (DXVK only reports that its allocation failed) */
+       static unsigned logged;
+-      if (logged++ < 32)
++      extern bool ac_ps4_alloc_quiet(void); /* (a chunk DXVK asks half of next) */
++      if (!(result == VK_ERROR_OUT_OF_DEVICE_MEMORY && ac_ps4_alloc_quiet()) && logged++ < 32)
+          fprintf(stderr, "radv/ps4: vkAllocateMemory failed (%d): %llu bytes, memory type %u, flags %#x%s\n",
+                  result, (unsigned long long)pAllocateInfo->allocationSize, pAllocateInfo->memoryTypeIndex,
+                  flags_info ? flags_info->flags : 0, is_internal ? ", internal" : "");
+diff --git a/src/amd/vulkan/radv_instance.c b/src/amd/vulkan/radv_instance.c
+index 374a752..fd2ae73 100644
+--- a/src/amd/vulkan/radv_instance.c
++++ b/src/amd/vulkan/radv_instance.c
+@@ -235,6 +235,10 @@ radv_init_dri_debug_options(struct radv_instance *instance)
+       const bool is_d3d9 = instance->vk.app_info.app_version & 0x1;
+ 
+       drirc->debug.disable_trunc_coord &= !is_d3d9;
++#ifdef __PS4__
++      extern bool ac_ps4_asks_for_half;
++      ac_ps4_asks_for_half = true; /* (common/ac_ps4_drm.c: its chunks may be refused) */
++#endif
+    }
+ 
+    drirc->debug.enable_mrt_output_nan_fixup = driQueryOptionb(&drirc->options, "radv_enable_mrt_output_nan_fixup");
+diff --git a/src/amd/vulkan/winsys/amdgpu/radv_amdgpu_bo.c b/src/amd/vulkan/winsys/amdgpu/radv_amdgpu_bo.c
+index feb9cde..b4b1967 100644
+--- a/src/amd/vulkan/winsys/amdgpu/radv_amdgpu_bo.c
++++ b/src/amd/vulkan/winsys/amdgpu/radv_amdgpu_bo.c
+@@ -713,6 +713,13 @@ radv_amdgpu_winsys_bo_create(struct radeon_winsys *_ws, uint64_t size, unsigned
+ 
+    r = ac_drm_bo_alloc(ws->dev, &request, &buf_handle);
+    if (r) {
++#ifdef __PS4__
++      extern bool ac_ps4_alloc_quiet(void);
++      if (ac_ps4_alloc_quiet()) {
++         result = VK_ERROR_OUT_OF_DEVICE_MEMORY;
++         goto error_bo_alloc;
++      }
++#endif
+       fprintf(stderr, "radv/amdgpu: Failed to allocate a buffer:\n");
+       fprintf(stderr, "radv/amdgpu:    size      : %" PRIu64 " bytes\n", size);
+       fprintf(stderr, "radv/amdgpu:    alignment : %u bytes\n", alignment);

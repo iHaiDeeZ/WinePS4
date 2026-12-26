@@ -29,7 +29,8 @@
  *  WINEPS4_OUTSIDE_MAX_MB=n       the most a process outside the 7 backs (default 256)
  *  WINEPS4_VM_REPLACE=0           memory given back is unmapped, then reserved again (as before v01.57)
  *  WINEPS4_VM_TRIM_MB=n           freed memory a program keeps for itself; past it, it goes back to the app
- *                                 (default 128; 0: kept until the program ends, as up to v01.52) */
+ *                                 (default 128; 0: kept until the program ends, as up to v01.52)
+ *  WINEPS4_VM_PIECES=0            as up to v01.57: chunks from the pool's start, never under 4 MiB (see gather_pieces) */
 #include <errno.h>
 #include <pthread.h>
 #include <setjmp.h>
@@ -228,6 +229,16 @@ static int is_edge( uint32_t page )
 static unsigned int given_back;
 #define KEEP_PAGES (unsigned int)((16u << 20) / HOST_PAGE)  /* what ac_ps4_reclaim_memory leaves the program */
 
+/* (v01.58) The pool is the programs' and the GPU driver's. Both took the first run that fits, from its start, so a
+ * program's chunks lay between the GPU's buffers, and as either gave memory back it stayed in pieces nobody could use: a
+ * chunk is 4 MiB at least, a buffer (until v01.57) one run. Granny Remake on the console: 1001 MiB free with a largest
+ * run of 117, a minute later 514 MiB with 14, and 80 refused buffers. Now a program takes its 64 MiB from the end of the
+ * largest run, away from the GPU's, and while the free memory is in pieces those first, the short ones before the long. */
+static int pieces_on = 1;                            /* WINEPS4_VM_PIECES=0: off */
+#define PIECE_PAGES  16u                             /* 256 KiB: the shortest run taken, and given back */
+#define GATHER_PAGES ((16u << 20) / HOST_PAGE)       /* taken at a time: asking the kernel for them costs a call each */
+#define SCATTERED    ((unsigned long long)64 << 20)  /* this much free outside the largest run: pieces first */
+
 /* may the program take a chunk this large, with total bytes free in all? */
 static int chunk_allowed( unsigned int pages, unsigned long long total )
 {
@@ -235,11 +246,92 @@ static int chunk_allowed( unsigned int pages, unsigned long long total )
     return total >= size + (given_back >= pages ? 0 : direct_reserve);
 }
 
+/* pages of direct memory that are the program's from now on; runs of them end where the allocation does */
+static int add_chunk( off_t phys, unsigned int pages )
+{
+    const unsigned long long first = phys / HOST_PAGE;
+    uint32_t page;
+
+    if (first + pages > MAX_DIRECT)
+    {
+        fprintf( stderr, "wineps4 vm: direct memory at %#llx is past what WinePS4 counts\n", (unsigned long long)phys );
+        sceKernelReleaseDirectMemory( phys, (size_t)pages * HOST_PAGE );
+        return 0;
+    }
+    for (page = first; page <= first + pages; page++)  /* (its first page, and the one behind it) */
+    {
+        const uint32_t bit = 1u << (page % 32);
+        if (page == first || page == first + pages) edges[page / 32] |= bit;
+        else edges[page / 32] &= ~bit;
+    }
+    given_back -= given_back < pages ? given_back : pages;
+    chunk_count++;
+    LOG( "direct memory chunk %u at %#llx, %u pages\n", chunk_count, (unsigned long long)phys, pages );
+    return 1;
+}
+
+struct free_run { off_t start, end; };
+
+static int run_order( const void *a, const void *b )  /* the shortest first */
+{
+    const struct free_run *x = a, *y = b;
+    const off_t n = x->end - x->start, m = y->end - y->start;
+    return n < m ? -1 : n > m;
+}
+
+static void give_direct( uint32_t first, unsigned int n );
+
+/* Up to GATHER_PAGES from the pool's free runs, the shortest first, into the free pages. Pages taken. */
+static unsigned int gather_pieces( unsigned long long total )
+{
+    static struct free_run runs[512], taken[64], todo[128];  /* (vm_lock held) */
+    unsigned int count = 0, depth = 0, asks = 0, pages = 0, n = 0, i;
+
+    todo[depth++] = (struct free_run){ 0, (off_t)sceKernelGetDirectMemorySize() };
+    while (depth && count < 512 && asks < 1024)
+    {
+        const struct free_run r = todo[--depth];
+        off_t start = 0, lo, hi;
+        size_t size = 0;
+
+        if (r.end - r.start < (off_t)PIECE_PAGES * HOST_PAGE) continue;
+        asks++;
+        if (sceKernelAvailableDirectMemorySize( r.start, r.end, HOST_PAGE, &start, &size ) || !size) continue;
+        lo = start > r.start ? start : r.start;
+        hi = start + (off_t)size < r.end ? start + (off_t)size : r.end;
+        if (hi - lo < (off_t)PIECE_PAGES * HOST_PAGE) continue;  /* (nor is any other in here longer) */
+        runs[count++] = (struct free_run){ lo, hi };
+        if (depth + 2 > sizeof(todo) / sizeof(todo[0])) continue;
+        todo[depth++] = (struct free_run){ r.start, lo };
+        todo[depth++] = (struct free_run){ hi, r.end };
+    }
+    qsort( runs, count, sizeof(runs[0]), run_order );
+    for (i = 0; i < count && pages < GATHER_PAGES && n < sizeof(taken) / sizeof(taken[0]); i++)
+    {
+        unsigned int len = (runs[i].end - runs[i].start) / HOST_PAGE;
+        off_t phys;
+
+        if (len > GATHER_PAGES - pages) len = GATHER_PAGES - pages;
+        if (!chunk_allowed( len, total )) break;
+        if (sceKernelAllocateDirectMemory( runs[i].end - (off_t)len * HOST_PAGE, runs[i].end, (size_t)len * HOST_PAGE,
+                                           HOST_PAGE, 0, &phys ) || !add_chunk( phys, len ))
+            continue;  /* (another process was faster) */
+        total -= (unsigned long long)len * HOST_PAGE;
+        taken[n].start = phys, taken[n].end = phys + (off_t)len * HOST_PAGE;
+        pages += len;
+        n++;
+    }
+    /* the longest last: take_direct takes from the end */
+    for (i = 0; i < n; i++)
+        give_direct( taken[i].start / HOST_PAGE, (taken[i].end - taken[i].start) / HOST_PAGE );
+    return pages;
+}
+
+/* More direct memory: the last chunk's, or free pages (gather_pieces). */
 static int new_chunk( void )
 {
     unsigned int pages = CHUNK_PAGES;
     unsigned long long total;
-    uint32_t page;
     off_t start = 0, phys;
     size_t size = 0;
 
@@ -249,6 +341,9 @@ static int new_chunk( void )
     if (sceKernelAvailableDirectMemorySize( 0, sceKernelGetDirectMemorySize(), HOST_PAGE, &start, &size )) size = 0;
     total = ps4_vm_direct_total_free();
     if (total < size) total = size;
+    if (pieces_on && (total - size >= SCATTERED || size < 2 * (size_t)CHUNK_PAGES * HOST_PAGE) &&
+        gather_pieces( total ))
+        return 1;
     /* (v01.53: a smaller piece when no run of 64 MiB is left, or not that much over what's kept for the app) */
     while (pages >= CHUNK_PAGES_MIN && (size < (size_t)pages * HOST_PAGE || !chunk_allowed( pages, total )))
         pages /= 2;
@@ -258,27 +353,13 @@ static int new_chunk( void )
                  "for the app)\n", total >> 20, size >> 20, direct_reserve >> 20 );
         return 0;
     }
-    if (sceKernelAllocateDirectMemory( 0, sceKernelGetDirectMemorySize(), (size_t)pages * HOST_PAGE,
-                                       HOST_PAGE, 0, &phys ))
+    if ((!pieces_on || sceKernelAllocateDirectMemory( start + (off_t)size - (off_t)pages * HOST_PAGE, start + (off_t)size,
+                                                      (size_t)pages * HOST_PAGE, HOST_PAGE, 0, &phys )) &&
+        sceKernelAllocateDirectMemory( 0, sceKernelGetDirectMemorySize(), (size_t)pages * HOST_PAGE, HOST_PAGE, 0, &phys ))
         return 0;
+    if (!add_chunk( phys, pages )) return 0;
     chunk_next = phys / HOST_PAGE;
     chunk_left = pages;
-    if (chunk_next + pages > MAX_DIRECT)
-    {
-        fprintf( stderr, "wineps4 vm: direct memory at %#llx is past what WinePS4 counts\n", (unsigned long long)phys );
-        sceKernelReleaseDirectMemory( phys, (size_t)pages * HOST_PAGE );
-        chunk_left = 0;
-        return 0;
-    }
-    for (page = chunk_next; page <= chunk_next + pages; page++)  /* (its first page, and the one behind it) */
-    {
-        const uint32_t bit = 1u << (page % 32);
-        if (page == chunk_next || page == chunk_next + pages) edges[page / 32] |= bit;
-        else edges[page / 32] &= ~bit;
-    }
-    given_back -= given_back < pages ? given_back : pages;
-    chunk_count++;
-    LOG( "direct memory chunk %u at %#llx, %u pages\n", chunk_count, (unsigned long long)phys, pages );
     return 1;
 }
 
@@ -290,6 +371,7 @@ static unsigned int take_direct( unsigned int max, uint32_t *first )
 {
     unsigned int n = 1;
 
+    if (!free_count && !chunk_left && !new_chunk()) return 0;
     if (free_count)
     {
         *first = free_pages[--free_count];
@@ -300,7 +382,6 @@ static unsigned int take_direct( unsigned int max, uint32_t *first )
         }
         return n;
     }
-    if (!chunk_left && !new_chunk()) return 0;
     n = chunk_left < max ? chunk_left : max;
     *first = chunk_next;
     chunk_next += n;
@@ -358,7 +439,7 @@ static unsigned int trim_free( unsigned int min_run, unsigned int keep )
 static void trim_if_much( void )
 {
     if (!trim_pages || free_count < trim_at) return;
-    trim_free( 16 /* 256 KiB */, trim_pages / 2 );
+    trim_free( PIECE_PAGES, trim_pages / 2 );
     trim_at = free_count + trim_pages / 2;
     if (trim_at < trim_pages) trim_at = trim_pages;
 }
@@ -689,6 +770,7 @@ static void vm_init( void )
     pthread_mutexattr_destroy( &attr );
     vm_log = (env = getenv( "WINEPS4_VM_LOG" )) && atoi( env );
     if ((env = getenv( "WINEPS4_DIRECT_RESERVE_MB" ))) direct_reserve = (size_t)atoi( env ) << 20;
+    if ((env = getenv( "WINEPS4_VM_PIECES" ))) pieces_on = atoi( env ) != 0;
     if ((env = getenv( "WINEPS4_VM_TRIM_MB" )))
         trim_at = trim_pages = atoi( env ) > 0 && atoi( env ) < 65536 ? ((unsigned int)atoi( env ) << 20 >> PAGE_SHIFT) : 0;
     if ((flexible_only = ps4_outside_process))
@@ -774,6 +856,7 @@ uint64_t ac_ps4_reclaim_memory( uint64_t size )
 {
     static unsigned int told;
     unsigned int pages = 0, n, keep;
+    struct timespec from, to;
     sigset_t block, old;
 
     if (flexible_only || !trim_pages || !chunk_count) return 0;
@@ -785,6 +868,7 @@ uint64_t ac_ps4_reclaim_memory( uint64_t size )
     sigdelset( &block, SIGFPE );
     sigdelset( &block, SIGTRAP );
     pthread_sigmask( SIG_BLOCK, &block, &old );
+    clock_gettime( CLOCK_MONOTONIC, &from );
     read_ahead_give_back();  /* (it unmaps: not with the lock held) */
     vm_enter();
     n = free_count + chunk_left > KEEP_PAGES ? free_count + chunk_left - KEEP_PAGES : 0;
@@ -799,15 +883,18 @@ uint64_t ac_ps4_reclaim_memory( uint64_t size )
     if (free_count > keep)
     {
         pages += trim_free( CHUNK_PAGES_MIN, keep );
-        pages += trim_free( 16, keep );
-        pages += trim_free( 1, keep );
+        pages += trim_free( PIECE_PAGES, keep );
+        /* (shorter ones no buffer can use, and none of the programs could take them back) */
+        if (!pieces_on) pages += trim_free( 1, keep );
     }
     trim_at = trim_pages;
     vm_leave();
+    clock_gettime( CLOCK_MONOTONIC, &to );
     pthread_sigmask( SIG_SETMASK, &old, NULL );
     if (told++ < 8)
-        fprintf( stderr, "wineps4 vm: the GPU needs %llu KiB: %llu KiB of freed memory given back for it\n",
-                 (unsigned long long)size >> 10, (unsigned long long)pages << (PAGE_SHIFT - 10) );
+        fprintf( stderr, "wineps4 vm: the GPU needs %llu KiB: %llu KiB of freed memory given back for it, in %lld ms\n",
+                 (unsigned long long)size >> 10, (unsigned long long)pages << (PAGE_SHIFT - 10),
+                 (long long)(to.tv_sec - from.tv_sec) * 1000 + (to.tv_nsec - from.tv_nsec) / 1000000 );
     return (uint64_t)pages * HOST_PAGE;
 }
 

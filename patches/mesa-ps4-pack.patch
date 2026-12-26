@@ -1,0 +1,594 @@
+diff --git a/src/util/disk_cache.c b/src/util/disk_cache.c
+index f0aa884..c61b828 100644
+--- a/src/util/disk_cache.c
++++ b/src/util/disk_cache.c
+@@ -50,6 +50,7 @@
+ 
+ #include "disk_cache.h"
+ #include "disk_cache_os.h"
++#include "disk_cache_pack.h"
+ 
+ /* The cache version should be bumped whenever a change is made to the
+  * structure of cache entries or the index. This will give any 3rd party
+@@ -65,6 +66,17 @@
+  */
+ #define CACHE_VERSION 1
+ 
++static bool
++start_pack_thread(int (*routine)(void *))
++{
++   thrd_t thread;
++
++   if (u_thread_create(&thread, routine, NULL) != thrd_success)
++      return false;
++   thrd_detach(thread);
++   return true;
++}
++
+ #define DRV_KEY_CPY(_dst, _src, _src_size) \
+ do {                                       \
+    memcpy(_dst, _src, _src_size);          \
+@@ -211,6 +223,9 @@ disk_cache_type_create(const char *gpu_name,
+    DRV_KEY_CPY(drv_key_blob, &ptr_size, ptr_size_size)
+    DRV_KEY_CPY(drv_key_blob, &driver_flags, driver_flags_size)
+ 
++   if (cache->type == DISK_CACHE_MULTI_FILE && !cache->path_init_failed)
++      pack_open(cache->driver_keys_blob, cache->driver_keys_blob_size, start_pack_thread);
++
+    /* Seed our rand function */
+    s_rand_xorshift128plus(cache->seed_xorshift128plus, true);
+ 
+@@ -482,6 +497,8 @@ cache_put(void *job, void *gdata, int thread_index)
+       }
+ 
+       disk_cache_write_item_to_disk(dc_job, filename);
++      if (pack_is_for(dc_job->cache->driver_keys_blob, dc_job->cache->driver_keys_blob_size))
++         pack_add(dc_job->key, filename);
+ 
+ done:
+       free(filename);
+@@ -609,6 +626,60 @@ disk_cache_put_nocopy(struct disk_cache *cache, const cache_key key,
+    }
+ }
+ 
++struct pack_job {
++   struct util_queue_fence fence;
++   cache_key key;
++   char *filename;
++};
++
++static void
++pack_job_run(void *data, void *gdata, int thread_index)
++{
++   struct pack_job *job = data;
++   pack_add(job->key, job->filename);
++}
++
++static void
++pack_job_free(void *data, void *gdata, int thread_index)
++{
++   struct pack_job *job = data;
++   free(job->filename);
++   free(job);
++}
++
++/* An item of the multi-file cache: from the program's pack, or from its file (and into the pack, later). */
++static void *
++load_item_with_pack(struct disk_cache *cache, const cache_key key, size_t *size)
++{
++   const bool packed = pack_is_for(cache->driver_keys_blob, cache->driver_keys_blob_size);
++   void *buf = NULL;
++
++   if (packed) {
++      struct pack_block *block;
++      size_t item_size;
++      uint8_t *item = pack_take(key, &item_size, &block);
++      if (item) {
++         buf = parse_and_validate_cache_item(cache, item, item_size, size);
++         pack_done(block);
++         if (buf)
++            return buf;
++      }
++   }
++   char *filename = disk_cache_get_cache_filename(cache, key);
++   if (filename)
++      buf = disk_cache_load_item(cache, filename, size); /* (frees the name) */
++   struct pack_job *job;
++   if (buf && packed && !pack_has(key) && (job = calloc(1, sizeof(*job)))) {
++      memcpy(job->key, key, sizeof(cache_key));
++      if ((job->filename = disk_cache_get_cache_filename(cache, key))) {
++         util_queue_fence_init(&job->fence);
++         util_queue_add_job(&cache->cache_queue, job, &job->fence, pack_job_run, pack_job_free, 0);
++      } else
++         free(job);
++   }
++   return buf;
++}
++
+ void *
+ disk_cache_get(struct disk_cache *cache, const cache_key key, size_t *size)
+ {
+@@ -628,9 +699,7 @@ disk_cache_get(struct disk_cache *cache, const cache_key key, size_t *size)
+       } else if (cache->type == DISK_CACHE_DATABASE) {
+          buf = disk_cache_db_load_item(cache, key, size);
+       } else if (cache->type == DISK_CACHE_MULTI_FILE) {
+-         char *filename = disk_cache_get_cache_filename(cache, key);
+-         if (filename)
+-            buf = disk_cache_load_item(cache, filename, size);
++         buf = load_item_with_pack(cache, key, size);
+       }
+    }
+ 
+@@ -649,7 +718,8 @@ disk_cache_get(struct disk_cache *cache, const cache_key key, size_t *size)
+       const uint32_t h = buf ? p_atomic_inc_return(&ps4_hits) : p_atomic_read(&ps4_hits);
+       const uint32_t m = buf ? p_atomic_read(&ps4_misses) : p_atomic_inc_return(&ps4_misses);
+       if (h + m <= 8 || (h + m) % 500 == 0)
+-         fprintf(stderr, "mesa: shader cache: %u found, %u not (%s)\n", h, m, cache->path ? cache->path : "?");
++         fprintf(stderr, "mesa: shader cache: %u found (%d of them in the pack), %u not (%s)\n", h, pack.given, m,
++                 cache->path ? cache->path : "?");
+    }
+ #endif
+ 
+diff --git a/src/util/disk_cache_os.c b/src/util/disk_cache_os.c
+index 6ea537a..2e653db 100644
+--- a/src/util/disk_cache_os.c
++++ b/src/util/disk_cache_os.c
+@@ -547,7 +547,7 @@ disk_cache_evict_item(struct disk_cache *cache, char *filename)
+       p_atomic_add(&cache->size->value, - (uint64_t)sb.st_blocks * 512);
+ }
+ 
+-static void *
++void *
+ parse_and_validate_cache_item(struct disk_cache *cache, void *cache_item,
+                               size_t cache_item_size, size_t *size)
+ {
+diff --git a/src/util/disk_cache_os.h b/src/util/disk_cache_os.h
+index 8950839..9d3a1c5 100644
+--- a/src/util/disk_cache_os.h
++++ b/src/util/disk_cache_os.h
+@@ -145,6 +145,10 @@ void *
+ disk_cache_load_item_foz(struct disk_cache *cache, const cache_key key,
+                          size_t *size);
+ 
++void *
++parse_and_validate_cache_item(struct disk_cache *cache, void *cache_item,
++                              size_t cache_item_size, size_t *size);
++
+ void *
+ disk_cache_load_item(struct disk_cache *cache, char *filename, size_t *size);
+ 
+diff --git a/src/util/disk_cache_pack.h b/src/util/disk_cache_pack.h
+new file mode 100755
+index 0000000..ab848d3
+--- /dev/null
++++ b/src/util/disk_cache_pack.h
+@@ -0,0 +1,417 @@
++/*
++ * One file with all the shaders a program uses, read once at its start (MESA_SHADER_PACK=<the file>;
++ * not set: off).
++ *
++ * The cache keeps one small file per shader (a few KiB, a folder for every first byte of the key), so
++ * each lookup costs the disk a few seeks. On a PS4's hard disk 500 lookups took 3.9 s, in the middle
++ * of a level load that wanted the same disk (WinePS4 v01.57, Granny Remake: 2500 shaders, 12 MB in
++ * all). The pack holds copies of those files in the order the program first asked for them: a thread
++ * reads it from start to end when the cache is opened, and disk_cache_get takes them from memory. The
++ * cache's own files stay as they are: what isn't in the pack, or doesn't check out, comes from there,
++ * and goes into the pack for the next start.
++ *
++ * A shader is asked for once as a rule (the driver keeps it then): the memory of a block of the pack is
++ * free again when all of it was taken.
++ *
++ * The file: PACK_MAGIC, the driver's identity (disk_cache's driver_keys_blob: another driver begins a new
++ * pack), then records. A process that is killed leaves half a record at the end at worst; it is cut off.
++ *
++ * One process writes at a time: the first that has something to add (not the first that opens it: a
++ * launcher of the same name, or an instance that only looks for a running one, may stand there idle).
++ *
++ * tests/shader-pack.c (WinePS4) runs this without the rest of Mesa.
++ *
++ * SPDX-License-Identifier: MIT
++ */
++#ifndef DISK_CACHE_PACK_H
++#define DISK_CACHE_PACK_H
++
++#include <errno.h>
++#include <fcntl.h>
++#include <pthread.h>
++#include <stdbool.h>
++#include <stdint.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include <sys/file.h>
++#include <sys/stat.h>
++#include <time.h>
++#include <unistd.h>
++
++uint32_t util_hash_crc32(const void *data, size_t size);
++
++#define PACK_MAGIC "SHPACK01"
++#define PACK_RECORD 0x4b504853u /* "SHPK" */
++#define PACK_BLOCK (1u << 20)
++#define PACK_ITEM_MAX (16u << 20)
++#define PACK_MAX (64u << 20) /* the longest pack: all of it is in memory after the start, and what isn't asked for stays */
++#define PACK_SLOTS (1u << 16)
++
++struct pack_record {
++   uint32_t magic, size;
++   uint8_t key[20];
++   uint32_t crc; /* the data's (the key is checked against it too: see pack_crc) */
++};
++
++struct pack_block {
++   unsigned left; /* records not taken yet, and one while it is being read */
++   uint8_t data[];
++};
++
++struct pack_item {
++   uint8_t key[20];
++   uint32_t size;
++   uint8_t *data;            /* NULL: taken, or written by this process */
++   struct pack_block *block;
++   int next;
++};
++
++static struct {
++   pthread_mutex_t mutex;
++   pthread_cond_t cond;
++   pthread_mutex_t writing; /* taken before mutex: a write may take the disk's time, a lookup must not wait for it */
++   enum { PACK_NEW, PACK_OFF, PACK_LOADING, PACK_READY } state;
++   int fd;
++   bool writes; /* may, or does once it is locked */
++   bool locked;
++   uint64_t found; /* the file's size when it was read */
++   uint8_t *id;
++   size_t id_size;
++   uint64_t size; /* the file's */
++   struct pack_item *items;
++   int *slots;
++   int count, max, given;
++} pack = {PTHREAD_MUTEX_INITIALIZER, PTHREAD_COND_INITIALIZER, PTHREAD_MUTEX_INITIALIZER};
++
++static uint32_t
++pack_crc(const uint8_t *key, const void *data, size_t size)
++{
++   return util_hash_crc32(data, size) ^ util_hash_crc32(key, 20);
++}
++
++static unsigned
++pack_slot(const uint8_t *key)
++{
++   return (key[0] | key[1] << 8) & (PACK_SLOTS - 1); /* (a hash itself) */
++}
++
++static int
++pack_find(const uint8_t *key)
++{
++   int i = pack.slots[pack_slot(key)];
++   while (i != -1 && memcmp(pack.items[i].key, key, 20))
++      i = pack.items[i].next;
++   return i;
++}
++
++static bool
++pack_insert(const uint8_t *key, uint32_t size, uint8_t *data, struct pack_block *block)
++{
++   if (pack.count == pack.max) {
++      const int max = pack.max ? pack.max * 2 : 4096;
++      struct pack_item *items = realloc(pack.items, max * sizeof(*items));
++      if (!items)
++         return false;
++      pack.items = items;
++      pack.max = max;
++   }
++   struct pack_item *item = &pack.items[pack.count];
++   memcpy(item->key, key, 20);
++   item->size = size;
++   item->data = data;
++   item->block = block;
++   item->next = pack.slots[pack_slot(key)];
++   pack.slots[pack_slot(key)] = pack.count++;
++   return true;
++}
++
++static ssize_t
++pack_read(int fd, void *buffer, size_t size)
++{
++   size_t done = 0;
++   while (done < size) {
++      const ssize_t n = read(fd, (uint8_t *)buffer + done, size - done);
++      if (n < 0 && errno == EINTR)
++         continue;
++      if (n <= 0)
++         break;
++      done += n;
++   }
++   return done;
++}
++
++static bool
++pack_write(const void *data, size_t size)
++{
++   const ssize_t n = write(pack.fd, data, size);
++   if (n == (ssize_t)size) {
++      pack.size += size;
++      return true;
++   }
++   /* (the disk is full?) what is there of it goes again, and nothing more is written */
++   if (ftruncate(pack.fd, pack.size)) {}
++   pthread_mutex_lock(&pack.mutex);
++   pack.writes = false;
++   pthread_mutex_unlock(&pack.mutex);
++   return false;
++}
++
++/* Before the first write (pack.writing held): the file is this process's, unless another one writes or wrote to it
++ * since it was read. Half a record at its end goes, another driver's pack too. */
++static bool
++pack_lock(void)
++{
++   struct stat st;
++
++   if (pack.locked)
++      return true;
++   /* (a file system without locks: every process writes; a record is one write) */
++   if (flock(pack.fd, LOCK_EX | LOCK_NB) && (errno == EWOULDBLOCK || errno == EINTR))
++      return false;
++   if (fstat(pack.fd, &st) || (uint64_t)st.st_size != pack.found ||
++       (pack.found != pack.size && ftruncate(pack.fd, pack.size))) {
++      flock(pack.fd, LOCK_UN); /* (it won't write: the next process may) */
++      return false;
++   }
++   pack.locked = true;
++   if (!pack.size) {
++      uint8_t head[256];
++      memcpy(head, PACK_MAGIC, 8);
++      const uint32_t id[2] = {pack.id_size, util_hash_crc32(pack.id, pack.id_size)};
++      memcpy(head + 8, id, sizeof(id));
++      memcpy(head + 8 + sizeof(id), pack.id, pack.id_size);
++      return pack_write(head, 8 + sizeof(id) + pack.id_size);
++   }
++   return true;
++}
++
++/* The file's records into the table; returns where the good ones end. */
++static uint64_t
++pack_load(uint64_t at)
++{
++   struct pack_block *block = NULL;
++   size_t filled = 0, room = 0;
++   bool good = true, eof = false;
++
++   while (good && !eof) {
++      /* a new block: with the piece of a record the last one ended with */
++      size_t rest = 0, want = PACK_BLOCK;
++      uint8_t *from = NULL;
++      struct pack_block *last = block;
++
++      if (block) {
++         from = block->data + filled;
++         rest = room - filled;
++         if (rest >= sizeof(struct pack_record)) {
++            struct pack_record r;
++            memcpy(&r, from, sizeof(r));
++            if (sizeof(r) + r.size > want)
++               want = sizeof(r) + r.size;
++         }
++      }
++      block = malloc(sizeof(*block) + want);
++      if (block) {
++         block->left = 1;
++         if (rest)
++            memcpy(block->data, from, rest);
++         const size_t n = pack_read(pack.fd, block->data + rest, want - rest);
++         eof = n < want - rest;
++         room = rest + n;
++      }
++      pthread_mutex_lock(&pack.mutex);
++      if (last && !--last->left)
++         free(last);
++      filled = 0;
++      while (block && room - filled >= sizeof(struct pack_record)) {
++         struct pack_record r;
++         memcpy(&r, block->data + filled, sizeof(r));
++         if (r.magic != PACK_RECORD || !r.size || r.size > PACK_ITEM_MAX) {
++            good = false;
++            break;
++         }
++         if (room - filled < sizeof(r) + r.size)
++            break;
++         uint8_t *data = block->data + filled + sizeof(r);
++         if (r.crc != pack_crc(r.key, data, r.size)) {
++            good = false;
++            break;
++         }
++         if (pack_find(r.key) == -1) { /* (two processes may have written the same) */
++            if (!pack_insert(r.key, r.size, data, block)) {
++               good = false;
++               break;
++            }
++            block->left++;
++         }
++         filled += sizeof(r) + r.size;
++         at += sizeof(r) + r.size;
++      }
++      pthread_cond_broadcast(&pack.cond);
++      pthread_mutex_unlock(&pack.mutex);
++      if (!block) /* no memory for the rest: it stays in the file, and nothing is added behind it */
++         return UINT64_MAX;
++   }
++   pthread_mutex_lock(&pack.mutex);
++   if (block && !--block->left)
++      free(block);
++   pthread_mutex_unlock(&pack.mutex);
++   return at;
++}
++
++static int
++pack_thread(void *arg)
++{
++   struct timespec from, to;
++   struct stat st;
++   uint8_t head[256];
++   uint32_t id[2] = {pack.id_size, util_hash_crc32(pack.id, pack.id_size)};
++   const size_t head_size = 8 + sizeof(id) + pack.id_size;
++   uint64_t end = 0;
++   const char *what = "a new one";
++
++   clock_gettime(CLOCK_MONOTONIC, &from);
++   if (fstat(pack.fd, &st))
++      st.st_size = 0;
++   if (st.st_size >= (off_t)head_size && st.st_size <= PACK_MAX + PACK_ITEM_MAX &&
++       pack_read(pack.fd, head, head_size) == (ssize_t)head_size && !memcmp(head, PACK_MAGIC, 8) &&
++       !memcmp(head + 8, id, sizeof(id)) && !memcmp(head + 8 + sizeof(id), pack.id, pack.id_size)) {
++      what = "read";
++      end = pack_load(head_size);
++   }
++   pthread_mutex_lock(&pack.mutex);
++   if (end == UINT64_MAX) {
++      pack.writes = false;
++      end = st.st_size;
++      what = "read in part (no memory)";
++   }
++   pack.found = st.st_size;
++   pack.size = end;
++   pack.state = PACK_READY;
++   pthread_cond_broadcast(&pack.cond);
++   const int count = pack.count;
++   pthread_mutex_unlock(&pack.mutex);
++   clock_gettime(CLOCK_MONOTONIC, &to);
++   fprintf(stderr, "mesa: shader pack: %s, %d shaders, %llu KiB, %lld ms\n", what, count,
++           (unsigned long long)end >> 10,
++           (long long)(to.tv_sec - from.tv_sec) * 1000 + (to.tv_nsec - from.tv_nsec) / 1000000);
++   return 0;
++}
++
++/* Opens the program's pack, for the first cache that asks. start: starts a thread. */
++static void
++pack_open(const void *id, size_t id_size, bool (*start)(int (*)(void *)))
++{
++   const char *name = getenv("MESA_SHADER_PACK");
++
++   pthread_mutex_lock(&pack.mutex);
++   if (pack.state == PACK_NEW) {
++      pack.state = PACK_OFF;
++      pack.fd = -1;
++      if (name && *name && id_size <= 200 && (pack.id = malloc(id_size)) &&
++          (pack.slots = malloc(PACK_SLOTS * sizeof(int))) &&
++          (pack.fd = open(name, O_RDWR | O_CREAT | O_APPEND | O_CLOEXEC, 0644)) != -1) {
++         memcpy(pack.id, id, id_size);
++         pack.id_size = id_size;
++         memset(pack.slots, 0xff, PACK_SLOTS * sizeof(int));
++         pack.writes = true;
++         pack.state = PACK_LOADING;
++         if (!start(pack_thread)) {
++            pack.state = PACK_OFF;
++            close(pack.fd);
++         }
++      } else if (name && *name)
++         fprintf(stderr, "mesa: shader pack: %s could not be opened (%s)\n", name, strerror(errno));
++   }
++   pthread_mutex_unlock(&pack.mutex);
++}
++
++/* Is this cache the pack's? */
++static bool
++pack_is_for(const void *id, size_t id_size)
++{
++   pthread_mutex_lock(&pack.mutex);
++   const bool on = pack.state >= PACK_LOADING;
++   pthread_mutex_unlock(&pack.mutex);
++   return on && pack.id_size == id_size && !memcmp(pack.id, id, id_size);
++}
++
++/* The cache file of this key, if it is in the pack and wasn't taken before; then pack_done(*block). Waits while
++ * the pack is being read. */
++static uint8_t *
++pack_take(const uint8_t *key, size_t *size, struct pack_block **block)
++{
++   uint8_t *data = NULL;
++   int i;
++
++   pthread_mutex_lock(&pack.mutex);
++   while ((i = pack_find(key)) == -1 && pack.state == PACK_LOADING)
++      pthread_cond_wait(&pack.cond, &pack.mutex);
++   if (i != -1 && pack.items[i].data) {
++      data = pack.items[i].data;
++      *size = pack.items[i].size;
++      *block = pack.items[i].block;
++      pack.items[i].data = NULL;
++      pack.given++;
++   }
++   pthread_mutex_unlock(&pack.mutex);
++   return data;
++}
++
++static void
++pack_done(struct pack_block *block)
++{
++   pthread_mutex_lock(&pack.mutex);
++   if (!--block->left)
++      free(block);
++   pthread_mutex_unlock(&pack.mutex);
++}
++
++static bool
++pack_has(const uint8_t *key)
++{
++   pthread_mutex_lock(&pack.mutex);
++   while (pack.state == PACK_LOADING)
++      pthread_cond_wait(&pack.cond, &pack.mutex);
++   const bool has = !pack.writes || pack_find(key) != -1;
++   pthread_mutex_unlock(&pack.mutex);
++   return has;
++}
++
++/* The cache's file of this key goes into the pack too. (Not on a thread that is in a hurry.) */
++static void
++pack_add(const uint8_t *key, const char *file)
++{
++   struct stat st;
++   uint8_t *data = NULL;
++
++   if (pack_has(key))
++      return;
++   const int fd = open(file, O_RDONLY | O_CLOEXEC);
++   if (fd == -1)
++      return;
++   if (!fstat(fd, &st) && st.st_size > 0 && st.st_size <= PACK_ITEM_MAX &&
++       (data = malloc(sizeof(struct pack_record) + st.st_size)) &&
++       pack_read(fd, data + sizeof(struct pack_record), st.st_size) == st.st_size) {
++      struct pack_record r = {PACK_RECORD, st.st_size};
++      memcpy(r.key, key, 20);
++      r.crc = pack_crc(key, data + sizeof(r), r.size);
++      memcpy(data, &r, sizeof(r));
++      pthread_mutex_lock(&pack.writing);
++      if (!pack_has(key) && !pack_lock()) {
++         pthread_mutex_lock(&pack.mutex);
++         pack.writes = false;
++         pthread_mutex_unlock(&pack.mutex);
++         fprintf(stderr, "mesa: shader pack: another process writes to it\n");
++      } else if (!pack_has(key) && pack.size + sizeof(r) + r.size <= PACK_MAX && pack_write(data, sizeof(r) + r.size)) {
++         pthread_mutex_lock(&pack.mutex);
++         pack_insert(key, r.size, NULL, NULL);
++         pthread_mutex_unlock(&pack.mutex);
++      }
++      pthread_mutex_unlock(&pack.writing);
++   }
++   free(data);
++   close(fd);
++}
++
++#endif
+diff --git a/src/util/meson.build b/src/util/meson.build
+index 62fc844..15eca46 100644
+--- a/src/util/meson.build
++++ b/src/util/meson.build
+@@ -40,6 +40,7 @@ files_mesa_util = files(
+   'disk_cache.h',
+   'disk_cache_os.c',
+   'disk_cache_os.h',
++  'disk_cache_pack.h',
+   'double.c',
+   'double.h',
+   'enum_operators.h',

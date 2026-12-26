@@ -23,8 +23,8 @@ export PATH="$PSB/host-tools/bin:$PSB/mesa-venv/bin:$PATH"
 
 PATCH_DIR="$(cd "$(dirname "$0")" && pwd)/../patches"
 PATCHES=("$PATCH_DIR/mesa-ps4-trace.patch" "$PATCH_DIR/mesa-ps4-upload.patch" "$PATCH_DIR/mesa-ps4-hang.patch" "$PATCH_DIR/mesa-ps4-reclaim.patch" "$PATCH_DIR/mesa-ps4-vgprs.patch" "$PATCH_DIR/mesa-ps4-klog.patch")
-# (not in the build's identity below: it changes no shader, and a new identity throws every console's shader cache away)
-LATER=("$PATCH_DIR/mesa-ps4-recorder.patch")
+# (not in the build's identity below: they change no shader, and a new identity throws every console's shader cache away)
+LATER=("$PATCH_DIR/mesa-ps4-recorder.patch" "$PATCH_DIR/mesa-ps4-pieces.patch" "$PATCH_DIR/mesa-ps4-pack.patch")
 # how many of the series the tree has already (undone together, as one patch: they touch the same lines), then the rest
 ALL=("${PATCHES[@]}" "${LATER[@]}")
 for ((have = ${#ALL[@]}; have > 0; have--)); do

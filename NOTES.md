@@ -3370,3 +3370,199 @@ BLAKE3 and FFmpeg, which ask the CPU first) are the same ones as in v01.57. The 
 **Not done: DXVK's own code** (25-35% of the thread in Direct3D 9, 35-38% in 11; upstream's release, for any x86 CPU). Its source here
 lacks two submodules (dxbc-spirv, libdisplay-info) and 32-bit mingw is not installed; both are downloads. A build script and a
 package switch are kept outside the repository until a DLL has come out of them and been measured.
+
+### Stutters: memory in pieces, shaders from the disk, the level's reads
+
+From logs/run4 and run5 of Granny Remake (v01.57 on a PS4 Pro). Built for the PS4 ("segments OK") and tested on a PC only.
+
+**The 80 failed GPU allocations.** They are 40 requests of DXVK's, each asked twice, between 272 and 331 s: chunks of 256,
+128, 64 and 32 MiB, one after the other, until a smaller one fitted. Nothing was lost by it, but every refusal waited for
+the GPU to finish, gave back the memory in quarantine, had Wine's memory layer sort and return its free pages, and ended
+reading ahead for good. In run5 one such round took about 70 ms, in run4 40 and 330 ms. They explain part of the frames of
+100-300 ms; the one of 1396 ms isn't explained.
+
+**Why 514 MiB free had no run longer than 14.** Direct memory is asked for as one physical run each time, and programs and
+the GPU both took theirs from the start of the memory. What came back in between was too short for either (a program's chunk
+needs 4 MiB, a GPU buffer its whole size): 1550 MiB free (largest run 1263) at the menu, 1001 (117) and 514 (14) in the level.
+
+- **Programs' memory from many pieces** (WINEPS4_VM_PIECES=0 off; port/ps4_wine_vm.c): new memory is put together from short
+  runs, down to a page; only when there are none is a chunk cut, from the end of the largest run.
+- **GPU buffers from many pieces** (RADV_PS4_PIECES=0 off; patches/mesa-ps4-pieces.patch): when no run is long enough, a buffer is
+  mapped from several, at one address: the GPU sees addresses only. One of DXVK's chunks that is far too big for what is
+  free is refused at once, and the wait for the GPU comes at most once a second for a chunk. The early refusal is for DXVK only
+  (by its engine's name); other programs' buffers and Vulkan's own get the pieces, and are refused as before.
+- tests/gpu-pieces.c plays the game's requests against a model of the kernel's memory. Up to v01.57: 740 GPU requests refused, 49 of
+  them with nothing smaller either, 292 of the program's own; 1151 MiB free, largest run 6; a buffer of 31 MiB refused.
+  Now: 60, all on purpose, none lost, none of the program's; 752 MiB free, largest run 118; the 31 MiB buffer is made. A tenth
+  of the kernel calls. It is a model: its demand is harsher than the game's. tests/vm-trim.c: 2020 refusals before, 0 now.
+- Not known: programs' memory from pieces means more and smaller mappings (from 16 KiB up), which may cost the processor's address
+  translation something; only the console can tell (compare with WINEPS4_VM_PIECES=0). With less than 384 MiB free and no
+  run long enough, a small GPU buffer still waits for the GPU each time before it is made from pieces.
+- The hang report compares the physical memory of buffers; those of several pieces are left out of that (they gave a false overlap).
+- New lines in wine.log: "... MiB mapped in ... ms, its cache lines cleaned in ... ms", "... KiB in ... pieces". Cleaning
+  a 256 MiB chunk's cache lines may be a good part of a long frame (about 70 ms, reckoned, not measured); these tell.
+
+**Shaders in one file** (WINEPS4_SHADER_PACK=0 off; patches/mesa-ps4-pack.patch, src/util/disk_cache_pack.h). Mesa's cache is a file
+a shader. In run5 the 1500th to 2000th came from the disk in 3.9 s in the middle of the level's load, about 8 ms each;
+that was dxvk-shader's biord and getblk. A program's shaders are also written to /data/WinePS4/shadercache/packs/<program>.pack now,
+in the order it asks for them, and read in one go by a thread as the program starts (12 MB). The old cache stays and is
+asked when the pack doesn't have one; with that cache away the pack alone is enough. A half-written or damaged record is cut off, another driver's pack is begun anew, one process
+writes, the first that has something to add, 64 MiB at most. **The first start fills the pack from the old cache; the gain comes with the second.** The driver's
+build id stays v01.57's (scripts/build-mesa-gl.sh: LATER), so the shaders on the console stay valid. tests/shader-pack.c;
+and RADV itself on the PC with 20 of a program's shaders: 20 files opened by the second start without the pack, none with it.
+The shaders of the pack that nobody asked for stay in memory until the program ends (of the 12 MB; 64 MiB at most).
+
+**Reading ahead lost its place in the menu** (WINEPS4_READ_AHEAD_STEADY=0 off; dlls/ntdll/unix/file.c). Many places of a file are in the
+list more than once. One read again, a menu's music or pictures, was taken for its next time in the list, up to 2048 reads
+further on; the place went there at once, and the level's reads before it were thrown away unread. A game run on the PC
+showed it: 243 MiB lay ready as the level began to load, nearly none of it what the program asked for first. Reads far ahead move the place now
+only when 64 come with none near the place, and a place read before doesn't count. (16 in a row were tried first and were too few:
+in two of two game runs the menu read as many pictures one after the other that the list has only later, and the level was thrown
+away again. Replayed: 64 keeps the place on three recorded runs, 32 and 128 on the two they were tried on. Waiting costs little: what is there is given all the same.)
+- What is held goes back when the app has less than 448 MiB of direct memory left (looked at every 2 s), and no more is read ahead
+  in that program: up to v01.57 the refused GPU buffers did that, and those are gone. "read ahead: ... MiB of memory left" in wine.log.
+- tests/read-ahead.c: of a level's 400 reads after a menu none were there before, all are now; a part that is left out is followed,
+  quickly or slowly; short of memory, all of it goes back.
+
+**The game's settings threw away what the console had learned.** ps4-setup/copy-to-ps4.py sent the PC's read list with each copy of
+the settings; the console's own (4375 reads by run4), with the levels played there, was overwritten. That and the lost
+place above are the likely reasons why 324 MiB in run4 and 344 in run5 came from the disk while the program waited, after the menu
+had stood idle for 50 s (which of the two did how much isn't known). The script puts the console's reads behind the PC's now, and read-list.txt is a new recording that goes on into the level (5635
+reads, 1313 MiB).
+
+**256 or 384 MiB** (granny-win64-shipping.exe.ini: 384 now). The level's load replayed on a model of the disk against its own list, the
+best case (from before the change to 64, not repeated): 9.8 s of waiting without, 6.0 with 256, 3.6 with 384, 1.3 with 512. At the
+menu run5 had 1550 MiB free, and reading ahead stops by itself below 640; 512 would come near that. Not measured on a console.
+
+**The game itself on the PC** (a model of the disk, no GPU, the new read list; what came from where is exact, times say nothing: others
+used the PC too). The level's load starts with some 290 MiB asked for within a few seconds; then about 450 more follow in 3 minutes:
+
+| | the first 290 MiB: from memory / read by the program | the whole level |
+|---|---|---|
+| v01.57's code, 256 MiB | 0 / 281 | 226 / 495 |
+| the place moves after 16 reads, 256 MiB | 1 / 264 | 194 / 446 |
+| the place moves after 16 reads, 384 MiB | 0 / 280 | 224 / 348 |
+| this version (64), 384 MiB | 285 / 6 | 656 / 84 |
+| this version (64), 384 MiB, again (cut off before its end) | 284 / 5 | 388 / 33 |
+
+How much shorter the load is on a console isn't known. The pack in the game: 1023 shader files read without it, 2 with it (one run, not repeated).
+
+**9 submits a frame: left as they are.** Each costs about 0.6 ms of processor time (0.4 of it in the system's call, says a comment in the driver; run4, the menu: 190 a
+second, 11-12% of a core), on the driver's own thread. The game's main thread, which is the limit, does none of it. DXVK has
+no setting for fewer. Joining those that wait would be possible, but it would gain nothing where the time is lost.
+
+**To look for in the next console log:** "mesa: shader pack: read, ... shaders" (from the second start), "found (... of them in the
+pack)", "read ahead: ... given" growing during the level's load, no "vkAllocateMemory failed" of the driver's
+(radv/ps4), and what is left of the frames over 100 ms. Wine's own line, "win32u_vkAllocateMemory Failed to allocate memory, res -2",
+still comes for DXVK's chunks of 32 to 256 MiB that are refused on purpose: harmless, DXVK asks for a smaller one. GPU buffers from pieces have never run on a console: with a wrong picture or a GPU hang, RADV_PS4_PIECES=0 first.
+
+### Granny Remake: what the main thread does, and what settings can do about it
+
+The level runs at 33-39 a second on the PS4 Pro in base mode (v01.57, logs/run5) with the GPU busy 7.4-9.9 ms a frame, so
+the main thread is the limit. It was sampled on a PC in the level (UE 5.6.1, D3D11, DXVK on RADV with a kernel that does
+nothing, so no GPU time and no picture; no frame limit), and the engine's variables were switched back and forth in the
+running game. A second person measured the main points again on a rig of their own. **Nothing here ran on a console.**
+
+**Where its time goes** (6305 samples with the in-process waits, as on the PS4; a second start with 2406 samples agrees to
+2-3 points)
+
+| part | share of its running time |
+|---|---|
+| line and sphere traces started by the game's Blueprints (an "is it hidden from the camera" test and a plain line trace) | 22% |
+| the Blueprints' own code | 17% |
+| Slate: input, layout, paint | 14% |
+| the scene's view, handing the frame to the renderer | 8% |
+| the tick queue | 6% |
+| Niagara | 5% |
+| skeletal meshes, animation, cloth | 5% |
+| cables against the level's collision | 3.5% |
+| physics step | 3% |
+| waiting for tick tasks, its running part | 3% |
+| world tick, component sweeps, end of frame, timers, the rest | 13% |
+
+- Two fifths are the game's own Blueprints and their traces. One function, the walk through the collision tree, is 15% of
+  everything. No setting changes how often the game asks. Two more starts (7037 and 6770 samples, with the server's waits)
+  give 37% for the Blueprints and their traces; the walk is 17-20% in nine more.
+- It also sleeps 12-16% of the time, half of it for tick tasks. The console's main thread sleeps more: 24-34% in run 4's level
+  (458-482 s, at 19-26 a second, so below that run's limit of 30), and waits for a core 4-8%. What it sleeps for isn't known.
+- **Only on the PC:** GetCursorPos is 9% of the time (6% with the server's waits), since the X server answers it. The PS4 uses
+  the null driver, so there it is a read of shared memory. The game asks about 7 times a frame. Slate's 14% is therefore too
+  high for the PS4.
+- With the server's waits instead of the in-process ones, SetEvent, waits and ResetEvent are a quarter of the main
+  thread's time on the PC (27%, 28%). A profile from a PC without them says nothing about the PS4.
+- **What looked like 1% of garbage collection isn't.** It is there in every frame: gc.LowMemory.MemoryThresholdMB above 0 (400
+  in our Engine.ini) makes the engine ask for the free memory each frame (QueryMemoryResourceNotification and
+  GetProcessMemoryInfo, 1.1-1.2% of the time here). On the PC that is a server call and /proc/self/status. On the PS4 the wait
+  is in-process and the second call fills in nothing, so it should cost next to nothing there (read in the source, not
+  measured). It stays: it is what makes the engine collect sooner when memory runs out.
+- A collection itself is short: with one every 8 s, no frame was mostly collection while the PC was quiet (over 2.2 usual
+  frames, about 35 ms, would have been seen). Our gc.TimeBetweenPurgingPendingKillObjects=45 is more often than Unreal's 60.
+- **Run 5 does have pauses in the level**: 6 of the 14 lines from 324 to 454 s have a frame over 100 ms (131, 190, 115, 358, 342,
+  184), one more has 97; the others' longest are 45-64 ms. What they are isn't known; the log has a figure for each 10 s only. The
+  "longest frame" with a thread profile beside it would tell.
+
+**The variables**, new against old, in the running game. Work = the main thread's work a frame measured against
+the Blueprints' work, which none of them touches: other programs on the PC move the frame time by a factor of five, but not this
+ratio. Old against old, ten times: -2.1 to +4.6% (each +-4 to 5), together +0.2% (+-1.3).
+
+| variable | work | |
+|---|---|---|
+| Slate.EnableGlobalInvalidation=1 | **-1.9% (+-1.0)** | ten comparisons, four and six on two rigs; -2.2% (+-1.6) and -1.7% (+-1.3); Slate's part fell in each |
+| tick.AllowBatchedTicks=1 | 0.0, -0.4% (+-4 to 5) | |
+| tick.IdleTaskWorkMS=1 / -1 | +1.8 / +0.5% (+-5) | -1 only moves time from the queue to the wait |
+| a.ParallelAnimEvaluation=0 | +1.9, -1.7% (+-4 to 5) | |
+| tick.DoAsyncEndOfFrameTasks=1 | +0.4% (+-4) | |
+| tick.AllowAsyncTickDispatch=1 with ...Cleanup=1 | +0.2% (+-4) | |
+| p.DeferCharacterMeshMovement=1 | +0.6% (+-4) | |
+| r.RenderCommandFenceBundling=0 | +0.9% (+-4) | |
+| r.RenderCommandPipeMode 2 (as it is) against 1 | -0.6% (+-4) | flipped in memory, the value the engine keeps |
+| Slate.EnableCursorQueries=0 | +1.3% (+-4) | |
+| p.ClothPhysics=0 | -2.1% (+-4) | would change the picture |
+| p.MaxChildrenInLeaf=2, 12 against 5 | none | by restart, nine starts; the walk against the Blueprints' code: 0.95-1.20 with 5, 0.95-1.10 with 12, 1.09-1.19 with 2 |
+
+- An effect under about 4% can't be seen here, except for the one that was repeated. The values were written into the game's
+  memory, which leaves out what the engine does when a variable changes. That one takes effect at once shows in the split only for
+  IdleTaskWorkMS=-1 and the invalidation; for the others it is assumed.
+- **Global invalidation works from Engine.ini** (read back as on in the level). If the share holds on the PS4, 0.5 ms
+  of 27-30 (reckoned), under one frame a second. It touches only how the menus and the HUD are drawn: no physics, AI, controls, saves
+  or speed. **The picture was checked** with software Vulkan, one walk with it and one without, 70 pictures each: warning,
+  settings and its pages, the Play page with a switch pressed, the level's key hints, the subtitles that write themselves, the
+  low-fps notice, flashlight, pause menu, back and again. The same but for the snowflakes, the seed and the timing; nothing stayed
+  as it was. Not looked at: picking up items, dying, achievements, the leaderboard. It is in Engine.ini but **off**: too small
+  a gain for a text that might stay.
+- **The game writes Engine.ini anew at its first start and keeps none of the comments**, so a switched-off line is gone on the
+  console. Switch it on in the PC's copy and send that, or add the line under [SystemSettings] on the console.
+- Not tried: tick.AllowConcurrentTickQueue has no usable result (6 pairs, +-18%) and may change the order of ticks, so it
+  stays off. Left alone since they are best as they are: r.OneFrameThreadLag=1, a.URO.Enable=1, the parallel animation
+  switches. TaskGraph.UseBackgroundThreads is a cheat variable, an ini can't set it. **The audio's variables (au.*) were not
+  measured at all**; AudioMixerRender takes 30-40% of a core in run 4's level, but beside the main thread, not on it.
+- **Worker threads: undecided.** -corelimit/-foregroundworkers 5/2, 4/2 and 7/3 were started twice each on 4 CPUs. The
+  PC's other work made the same setting (7/3) run at 22 and at 61 a second, so the six starts say nothing. 5/2 stays: it
+  was chosen against starvation (v01.53), and nothing speaks against it.
+
+**The picture's scale** (GameViewport=55). Counted from a logged frame range on the PC, menus among it: 86% of the compute groups with a
+known image size and 73% of the pixels drawn follow the scale; the rest is the 1920x1080 output, shadows and fixed volumes.
+(Not counted again.) From run 5's GPU times, between "80% follows" and "all of it" (**reckoned, not measured**):
+
+| scale | level (now 7.4-9.9 ms) | the scene at 192-252 s (now 11.8-12.6 ms) |
+|---|---|---|
+| 60 | 8.5-12 ms | 14.5-15 ms |
+| 67 | 10-15 ms | 17.5-19 ms |
+| 75 | 12.5-18 ms | 21-23 ms |
+
+About 60 is the most that keeps the GPU clearly under 16.7 ms everywhere. 67 is enough for the level but would take that scene
+from 59 a second to under 60. What costs with it: the full-screen compute passes (lighting, SSGI, temporal AA) and the base pass.
+The file stays at 55: a higher scale gives no frame rate, needs larger render targets while 256 MiB allocations already
+fail, and the CPU shares the memory's bandwidth with the GPU (its cost for the main thread is unknown).
+
+**Pacing.** With VSync and ~27 ms of work a frame is shown for one refresh or for two. Run 5, 10 s in the level (324-454 s, without the line at
+434 s): 46-168 frames under 25 ms, 205-269 under 42 ms, 1-30 longer. The average is above 30, the motion uneven. No setting makes 37 a
+second even at 60 Hz. The choices are this, or an even 30: rhi.SyncInterval=2 in Engine.ini, FrameRateLimit=30 in
+GameUserSettings.ini and dxgi.maxFrameRate = 30 in the profile, which run 4 held at 29.9 in the menus and before the level, but not in it
+(19-27). It isn't set, as more frames were asked for.
+
+**Files.** Engine.ini has new comments and the switched-off line, no value changed; GameUserSettings.ini is the same byte for byte.
+granny-win64-shipping.exe.ini needs nothing from here.
+
+**So 60 a second is not in the engine's settings.** At 27-30 ms a frame the main thread would need 40% less. What is left is
+making the same work cheaper: the exe's own code can't be changed, Wine's, DXVK's and the driver's share can.

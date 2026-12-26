@@ -2104,11 +2104,31 @@ static void *setup_thread( void *arg )
 }
 
 /* A program process: Wine, on the main thread, for the program in argv[1] */
+/* (v01.58) A copy of all the shaders a program uses in one file, in the order it asks for them, read at its start (Mesa's
+ * util/disk_cache_pack.h): the cache is a file for each, and 500 of them took the disk 3.9 s in the middle of a level's
+ * load (Granny Remake). WINEPS4_SHADER_PACK=0: off */
+static void shader_pack( const char *image )
+{
+    const char *on = getenv( "WINEPS4_SHADER_PACK" ), *name, *p;
+    char path[512];
+    size_t n;
+
+    unsetenv( "MESA_SHADER_PACK" );  /* (the parent program's) */
+    if ((on && !strcmp( on, "0" )) || !image) return;
+    for (name = p = image; *p; p++) if (*p == '/' || *p == '\\') name = p + 1;
+    if (!*name) return;
+    mkdir( DATA_DIR "/shadercache/packs", 0777 );
+    n = snprintf( path, sizeof(path), DATA_DIR "/shadercache/packs/" );
+    for (; *name && n < sizeof(path) - 6; name++) path[n++] = *name >= 'A' && *name <= 'Z' ? *name + 32 : *name;
+    strcpy( path + n, ".pack" );
+    setenv( "MESA_SHADER_PACK", path, 1 );
+}
+
 /* A program's GPU (Vulkan on RADV, Direct3D on DXVK): RADV keeps the shaders it compiles in the data
  * folder (DXVK's games compile thousands; a cache makes the next start quick), and Settings > Apps can
  * give programs Wine's own Direct3D again (WINEPS4_DXVK=0; the registry's overrides are DXVK's,
  * add_user_defaults) */
-static void gpu_environment( void )
+static void gpu_environment( const char *image )
 {
     const char *dxvk = getenv( "WINEPS4_DXVK" );
 
@@ -2116,6 +2136,7 @@ static void gpu_environment( void )
 
     mkdir( DATA_DIR "/shadercache", 0777 );
     setenv( "MESA_SHADER_CACHE_DIR", DATA_DIR "/shadercache", 0 );
+    shader_pack( image );
     if (dxvk && !strcmp( dxvk, "0" ))
     {
         /* (v01.23: added to the desktop's WINEDLLOVERRIDES, winemenubuilder.exe=d; until then it was
@@ -2615,7 +2636,7 @@ static int program_main( int argc, char **argv )
     program_engine( argv[1] );
     ps4_thread_register();  /* for the hang dump; ntdll registers the threads it starts */
     ps4_start_hang_watch();
-    gpu_environment();
+    gpu_environment( argv[1] );
     chromium_memory_margin( argv[1] );
     program_env( argv[1] );
     dll_files_environment( argv[1] );  /* (v01.46: before the overrides, which it adds to) */
