@@ -2930,7 +2930,7 @@ Built and tested on a PC only; no figure below is a console's. Each part has a s
 | The driver | compiled with a profile; no frame pointers in the eboot | at the build: WINEPS4_MESA_PROFILE=0 |
 | GPU hang trace | writes no file while the GPU runs; the full recorder is a switch of its own | RADV_PS4_TRACE=1, RADV_PS4_FLIGHT=1 (both off at first) |
 | Frame rate report | what a frame costs, by thread and place | WINEPS4_FRAME_REPORT=1 (off at first) |
-| Memory from many pieces | programs and the GPU's driver put new memory together from short runs | WINEPS4_VM_PIECES=0; RADV_PS4_PIECES=0 |
+| Memory from many pieces | programs and the GPU's driver put new memory together from short runs | the programs' part is off since v01.60: WINEPS4_VM_PIECES=1; RADV_PS4_PIECES=0 |
 | Shaders in one file | a program's compiled shaders read in one go as it starts, from its second start on | WINEPS4_SHADER_PACK=0 |
 | Reading ahead keeps its place | only with WINEPS4_READ_AHEAD on: the level's data isn't thrown away in the menu | WINEPS4_READ_AHEAD_STEADY=0 |
 | Updates | the newest release is looked up and downloaded to /data/pkg | WINEPS4_UPDATE_CHECK=0, WINEPS4_UPDATE_DOWNLOAD=0 |
@@ -3406,7 +3406,7 @@ reading ahead for good. In run5 one such round took about 70 ms, in run4 40 and 
 the GPU both took theirs from the start of the memory. What came back in between was too short for either (a program's chunk
 needs 4 MiB, a GPU buffer its whole size): 1550 MiB free (largest run 1263) at the menu, 1001 (117) and 514 (14) in the level.
 
-- **Programs' memory from many pieces** (WINEPS4_VM_PIECES=0 off; port/ps4_wine_vm.c): new memory is put together from short
+- **Programs' memory from many pieces** (since v01.60 off unless WINEPS4_VM_PIECES=1; port/ps4_wine_vm.c): new memory is put together from short
   runs, down to a page; only when there are none is a chunk cut, from the end of the largest run.
 - **GPU buffers from many pieces** (RADV_PS4_PIECES=0 off; patches/mesa-ps4-pieces.patch): when no run is long enough, a buffer is
   mapped from several, at one address: the GPU sees addresses only. One of DXVK's chunks that is far too big for what is
@@ -3613,3 +3613,22 @@ network, not WinePS4.
 
 **"DirectX 12 is not supported on your system"** (a user's Granny Remake): Unreal Engine 5 without -d3d11. v01.57 and later add it by
 themselves (port/ps4_engine.c); v01.51, the newest release, doesn't and has no launch options (v01.53).
+
+## v01.60: memory the PS4 refuses a program (2026-12-26, untested on a console)
+
+v01.59's first run on the Pro (.137), the first of anything from v01.58 on: at 15.57 s wineboot could not load shell32.dll, at 15.60 s
+explorer could not load ole32.dll, and both ended: "backing ... (5 pages, direct) failed: 0x8002000d" (EACCES), 3.6 GiB free. Granny
+Remake, started 200 s later without a Windows desktop, was refused nothing, but wrote "user_callback_handler ignoring exception
+c0000005" 1694 times in 95 s and ended with a stack overflow. Neither line is in any of the 18 kept logs of v01.51 to v01.57.
+
+- **Why it ended there**: freed pages are taken from the end of a list, and a refused run went back to that end. The same pages came
+  at each try, so one refusal was the end of all memory. port/ps4_wine_vm.c's map_direct tries a refused run in halves, sets a page
+  aside that is refused by itself, and goes on with others (4096 pages at most; given back at the end). tests/vm-trim.c, test_refused.
+- **Why the PS4 refused them: not known.** Pages of the program's own, in one chunk by the list's edges. EACCES was seen before for a run
+  past its chunk's end (v00.46) and for another process's memory (v00.69). What had changed is where chunks come from
+  (Memory from many pieces: the pool's end), so that is off again, WINEPS4_VM_PIECES=1 brings it back. Against it: Granny's
+  chunks came from there too. If the new line "backing ... at 0x... refused" shows up with it off, it was something else.
+- **Granny's exceptions**: where they were wasn't logged. ntdll's user_callback_handler now says the address, the DLL and what was
+  accessed for the first 16, then every 1000th.
+- The name lookup worked there (the updates were checked), with "DNS none none" from sceNetCtl: the console names no DNS server, which
+  may be what v01.57's "could not resolve host" was.

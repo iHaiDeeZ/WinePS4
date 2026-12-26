@@ -30,7 +30,9 @@
  *  WINEPS4_VM_REPLACE=0           memory given back is unmapped, then reserved again (as before v01.57)
  *  WINEPS4_VM_TRIM_MB=n           freed memory a program keeps for itself; past it, it goes back to the app
  *                                 (default 128; 0: kept until the program ends, as up to v01.52)
- *  WINEPS4_VM_PIECES=0            as up to v01.57: chunks from the pool's start, never under 4 MiB (see gather_pieces) */
+ *  WINEPS4_VM_PIECES=1            chunks from the pool's end and, while it is in pieces, from the short ones (see
+ *                                 gather_pieces); v01.58 and v01.59 had it on, v01.60 as up to v01.57: chunks from the
+ *                                 pool's start, never under 4 MiB */
 #include <errno.h>
 #include <pthread.h>
 #include <setjmp.h>
@@ -234,7 +236,9 @@ static unsigned int given_back;
  * chunk is 4 MiB at least, a buffer (until v01.57) one run. Granny Remake on the console: 1001 MiB free with a largest
  * run of 117, a minute later 514 MiB with 14, and 80 refused buffers. Now a program takes its 64 MiB from the end of the
  * largest run, away from the GPU's, and while the free memory is in pieces those first, the short ones before the long. */
-static int pieces_on = 1;                            /* WINEPS4_VM_PIECES=0: off */
+/* (v01.60: off unless asked for. In v01.59's first run on a console wineboot and explorer were refused pages of theirs
+ * (EACCES, see map_direct) and ended, which no run up to v01.57 shows; this is what had changed about them.) */
+static int pieces_on;                                /* WINEPS4_VM_PIECES=1: on */
 #define PIECE_PAGES  16u                             /* 256 KiB: the shortest run taken, and given back */
 #define GATHER_PAGES ((16u << 20) / HOST_PAGE)       /* taken at a time: asking the kernel for them costs a call each */
 #define SCATTERED    ((unsigned long long)64 << 20)  /* this much free outside the largest run: pieces first */
@@ -497,6 +501,48 @@ static int release_range( uintptr_t start, uintptr_t end )
     return 0;
 }
 
+/* (v01.60) Pages the kernel would not map though they are the program's: kept out of the free pages, which are taken
+ * from the end, so that the same ones came back at every try and one refusal was the end of the program (v01.59:
+ * wineboot without shell32.dll, explorer without ole32.dll). They go back to the app as the program ends. */
+#define REFUSED_MAX 4096u
+static uint32_t refused_pages[REFUSED_MAX];
+static unsigned int refused_count;
+
+/* Maps up to want pages of direct memory at addr: how many, 0 when there are none or the kernel takes none. A run it
+ * refuses is tried in halves; a page it refuses by itself is set aside. */
+static unsigned int map_direct( uintptr_t addr, unsigned int want, uint32_t *first )
+{
+    static unsigned int told;
+    unsigned int max = want, n;
+
+    while ((n = take_direct( max, first )))
+    {
+        void *base = (void *)addr;
+        const int ret = sceKernelMapDirectMemory( &base, (size_t)n << PAGE_SHIFT, PROT_READ | PROT_WRITE, SCE_FIXED,
+                                                  direct_phys( *first ), HOST_PAGE );
+
+        if (!ret && base == (void *)addr) return n;
+        if (told++ < 24)
+            fprintf( stderr, "wineps4 vm: backing %p (%u pages, direct, at %#llx) refused: %#x; %u free pages, %u left of "
+                     "chunk %u, %u set aside\n", (void *)addr, n, (unsigned long long)direct_phys( *first ),
+                     (unsigned int)ret, free_count, chunk_left, chunk_count, refused_count );
+        if (n > 1)
+        {
+            give_direct( *first, n );
+            max = n / 2;
+            continue;
+        }
+        if (refused_count == REFUSED_MAX)
+        {
+            give_direct( *first, 1 );
+            return 0;
+        }
+        refused_pages[refused_count++] = *first;
+        /* (max stays 1: the pages next to it are the likeliest to be refused too) */
+    }
+    return 0;
+}
+
 /* Backs reserved pages: zeroed while still inaccessible to everyone else, then given prot. */
 static int back_range( uintptr_t start, uintptr_t end, int prot )
 {
@@ -545,15 +591,13 @@ static int back_range( uintptr_t start, uintptr_t end, int prot )
         }
         else
         {
-            if (!(n = take_direct( want, &first ))) { errno = ENOMEM; return 0; }
-            ret = sceKernelMapDirectMemory( &base, (size_t)n << PAGE_SHIFT, PROT_READ | PROT_WRITE, SCE_FIXED,
-                                            direct_phys( first ), HOST_PAGE );
+            if (!(n = map_direct( addr, want, &first ))) { errno = ENOMEM; return 0; }
+            ret = 0;
         }
         if (ret || base != (void *)addr)
         {
             fprintf( stderr, "wineps4 vm: backing %p (%u pages, %s) failed: %#x\n", (void *)addr, n,
-                     flexible_only ? "regular flexible" : flexible ? "flexible" : "direct", (unsigned int)ret );
-            if (!flexible) give_direct( first, n );
+                     flexible_only ? "regular flexible" : "flexible", (unsigned int)ret );
             errno = ENOMEM;
             return 0;
         }
@@ -910,6 +954,7 @@ unsigned long long ps4_vm_give_back( unsigned int *refused )
 
     *refused = 0;
     if (!chunk_count || pthread_mutex_trylock( &vm_lock )) return 0;
+    while (refused_count) free_pages[free_count++] = refused_pages[--refused_count];
     qsort( free_pages, free_count, sizeof(free_pages[0]), page_order );
     for (i = 0; i < free_count; i += n)
     {

@@ -362,7 +362,7 @@ or media player.
 | Main thread first | Off | A game's first thread gets a core before its other threads. For one game that is short of cores, on its own page |
 | Frame rate report | Off | Every 10 s in `wine.log`: what a game's frame costs on its busiest threads, and where. For finding out why a game is slow |
 | Graphics memory from many pieces | On | A game's graphics memory may be put together from several free pieces (v01.58). Try it off first if a picture is wrong or a game hangs the GPU |
-| Memory from many pieces | On | The same for a program's own memory |
+| Memory from many pieces | Off | The same for a program's own memory (on in v01.58 and v01.59, where Windows' own programs were refused memory on a PS4) |
 | Shaders in one file | On | A game's compiled shaders are read in one go when it starts, from its second start on, so levels load faster |
 | GPU hang trace | Off | Only for a game that hangs the GPU: `gpu-hang.txt` then shows the draw it stopped on. Every game is slower while it is on |
 | GPU flight recorder | Off | Only for a game the PS4 closes with a GPU fault. Games run many times slower while it is on |

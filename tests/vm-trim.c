@@ -90,9 +90,16 @@ int32_t sceKernelMunmap( void *addr, size_t len )
     return 0;
 }
 
+/* (v01.60) pages the kernel doesn't map, as v01.59's first run on a console had it */
+static unsigned char bad[PHYS_PAGES];
+static unsigned int bad_count, map_refusals;
+
 int32_t sceKernelMapDirectMemory( void **addr, size_t len, int32_t prot, int32_t flags, off_t phys, size_t align )
 {
     unsigned int first = ((uintptr_t)*addr - VA_BASE) >> PAGE_SHIFT;
+    if (bad_count)
+        for (unsigned int i = 0; i < len >> PAGE_SHIFT; i++)
+            if (bad[(phys >> PAGE_SHIFT) + i]) { map_refusals++; return (int32_t)0x8002000d; }
     for (unsigned int i = 0; i < len >> PAGE_SHIFT; i++)
     {
         const unsigned int p = (phys >> PAGE_SHIFT) + i;
@@ -124,7 +131,7 @@ static void check( void )
     for (i = 0; i < PHYS_PAGES; i++) mapped += !!mapped_at[i], used += allocated[i];
     assert( mapped == backed_direct );
     /* what the app has allocated is mapped, in the free list, or the rest of the last chunk */
-    assert( used == mapped + free_count + chunk_left );
+    assert( used == mapped + free_count + chunk_left + refused_count );
     assert( used + free_phys == PHYS_PAGES );
 }
 
@@ -132,7 +139,7 @@ static void check_gpu( unsigned int theirs )  /* the same with theirs pages the 
 {
     unsigned int mapped = 0, i;
     for (i = 0; i < PHYS_PAGES; i++) mapped += !!mapped_at[i];
-    assert( mapped == backed_direct && PHYS_PAGES - free_phys == mapped + theirs + free_count + chunk_left );
+    assert( mapped == backed_direct && PHYS_PAGES - free_phys == mapped + theirs + free_count + chunk_left + refused_count );
 }
 
 static unsigned int seed = 1;
@@ -199,6 +206,41 @@ static void test_take_back( void )
     given_back = 0;
 }
 
+static void set_bad( unsigned int first, unsigned int n, int on )
+{
+    for (unsigned int i = first; i < first + n; i++) bad_count += on - bad[i], bad[i] = on;
+}
+
+/* (v01.60) Pages the kernel refuses: the program goes on with others, none is lost, and all go back at its end */
+static void test_refused( void )
+{
+    unsigned int i, refused, k;
+
+    /* a run in the middle of what is taken next, one page, every other page, and a chunk's last ones */
+    assert( get( &blocks[0], 64 ) == 1 );
+    k = chunk_next;
+    set_bad( k + 3, 5, 1 ), set_bad( k + 40, 1, 1 ), set_bad( k + chunk_left - 23, 23, 1 );
+    for (i = 100; i < 160; i += 2) set_bad( k + i, 1, 1 );
+    for (i = 1; i < 60; i++) assert( get( &blocks[i], 1 + i * 7 % 200 ) == 1 );
+    check();
+    assert( refused_count == 5 + 1 + 23 + 30 && map_refusals );
+    for (i = 0; i < 60; i++) drop( &blocks[i] );
+    check();
+    /* everything refused: no memory, not for ever, and it works again once the kernel maps */
+    set_bad( 0, PHYS_PAGES, 1 );
+    map_refusals = 0;
+    for (i = 0; i < 5; i++) assert( !get( &blocks[0], 300 ) );
+    assert( map_refusals < 2 * REFUSED_MAX );
+    check();
+    set_bad( 0, PHYS_PAGES, 0 );
+    assert( get( &blocks[0], 300 ) == 1 );
+    check();
+    drop( &blocks[0] );
+    ps4_vm_give_back( &refused );
+    assert( !refused && !refused_count && free_phys == PHYS_PAGES && !backed_direct );
+    printf( "refused pages: others taken, all given back\n" );
+}
+
 int main( void )
 {
     unsigned int i, refused, round, failed = 0;
@@ -208,6 +250,8 @@ int main( void )
     refuse = 0;
     check();
     test_take_back();
+    next_va = 0;
+    test_refused();
     next_va = 0;
     direct_reserve = 32u << 20;
 
@@ -261,7 +305,7 @@ int main( void )
             for (k = 0; k < PHYS_PAGES; k++) mapped += !!mapped_at[k];
             for (k = 0; k < 64; k++) theirs += gpu_len[k] >> PAGE_SHIFT;
             assert( mapped == backed_direct );
-            assert( PHYS_PAGES - free_phys == mapped + theirs + free_count + chunk_left );
+            assert( PHYS_PAGES - free_phys == mapped + theirs + free_count + chunk_left + refused_count );
         }
         if (round == 59999)
             for (i = 0; i < 64; i++) if (gpu_len[i]) sceKernelReleaseDirectMemory( gpu[i], gpu_len[i] );
