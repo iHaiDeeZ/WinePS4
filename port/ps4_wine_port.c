@@ -495,6 +495,24 @@ void ps4_wine_exit( int status )
     for (;;) sleep( 3600 );
 }
 
+/* (v01.58) ps4-kit's crash handler, after its report in crash.log: a fault on a thread Wine doesn't know (winevulkan's
+ * vk-commands, one of the driver's or DXVK's own) is no Windows exception, and the kit would end the process there and then.
+ * A program ends as it always does: once the GPU is done, its memory given back, by the system's hand. Not twice: a
+ * fault in here, and the handler's timer 15 s later, get the kit's plain end (the return). */
+void ps4_crash_restart( void )
+{
+    static int ending;
+    const int status = 139;  /* (128 + SIGSEGV) */
+
+    if (!ps4_program_process || __atomic_exchange_n( &ending, 1, __ATOMIC_SEQ_CST )) return;
+    __atomic_store_n( &program_ended, 1, __ATOMIC_SEQ_CST );
+    end_gpu();
+    give_back_memory();
+    tell_exit( status );
+    end_by_the_system( status, 50 );
+    for (;;) raw_syscall3( 1 /* SYS_exit */, status, 0, 0 );
+}
+
 /* --- Hang dump ---------------------------------------------------------------------------------
  * ps4-kit's thread dump signals with SIGUSR1, which is Wine's (and blocked during every server
  * call), so Wine's threads are dumped here with SIGXCPU, which Wine neither uses nor blocks. When

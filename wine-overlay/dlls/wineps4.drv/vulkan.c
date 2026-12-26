@@ -57,6 +57,7 @@ struct ps4kit_window_frame
     unsigned char app[192] __attribute__((aligned(8)));
 };
 C_ASSERT( sizeof(struct ps4_display_header) <= sizeof(((struct ps4kit_window_frame *)0)->app) );
+extern void ps4_frame_presented( void );  /* (port/ps4_framereport.c: the frame rate report counts them) */
 extern void ps4kit_set_window_frames( int (*begin)( struct ps4kit_window_frame *frame ),
                                       void (*show)( struct ps4kit_window_frame *frame ) );
 extern int ps4kit_gpu_load( unsigned *frame_us, unsigned *busy_permille );
@@ -701,6 +702,7 @@ void ps4drv_present_pixels( HWND hwnd, const void *pixels, unsigned width, unsig
 {
     struct ps4_display_header msg;
 
+    ps4_frame_presented();
     if (!frame_message( &msg, hwnd, width, height, bgra )) return;
     /* Multiple swapchains share the mapping and socket queue. Keep the mapping alive
      * through notification (including send failure) and reserve one producer at a time. */
@@ -795,6 +797,7 @@ static void show_frame( struct ps4kit_window_frame *frame )
     const struct ps4_display_header *msg = (const struct ps4_display_header *)frame->app;
 
     if (!msg->type) return;
+    ps4_frame_presented();
     pthread_mutex_lock( &present_lock );
     if (!shm_frame( msg, frame->pixels, frame->row_bytes, frame->width, frame->height, FALSE ))
         queue_frame( msg, frame->pixels, frame->row_bytes, frame->width, frame->height );
