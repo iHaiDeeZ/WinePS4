@@ -3659,6 +3659,9 @@ v01.60 on the Pro (.137): Granny Remake ran (it is in the task list) and got no 
 - On the PC (software Vulkan), Granny Remake 5.6.1 with no saved settings and nothing copied reached its first screen with the switch on and off.
   Read from the running game: on, distance field AO 0, both Lumen switches 0, CSM shadow maps 1024, the pool limit 1, the secondary
   screen percentage 67; off, 1, 1, 2048, 0 and 0. r.BloomQuality and r.Shadow.MaxResolution could not be read there.
+- Both runs then ended after Continue, at the menu's 3D scene: several threads, reading address 8, in code that is in no library loaded
+  at 80 s (likely a shader compiled by the software driver; not proven). 13 runs with ps4-setup's Engine.ini didn't. So nothing past the first
+  screen is tested for a game without files of its own.
 - Not in it: Granny's geometry shader settings (r.PostProcessing.PreferCompute and its like); they were measured with one game only.
 - The last line has the text's checksum. A file with another text, or none of that line, is the user's own and is left alone (wine.log
   says so). v01.57 to v01.60's text is known and replaced.
