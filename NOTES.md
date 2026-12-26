@@ -3669,3 +3669,35 @@ v01.60 on the Pro (.137): Granny Remake ran (it is in the task list) and got no 
 - The last line has the text's checksum. A file with another text, or none of that line, is the user's own and is left alone (wine.log
   says so). v01.57 to v01.60's text is known and replaced.
 - Off: Settings > Diagnostics > Graphics settings for Unreal Engine games (WINEPS4_ENGINE_GRAPHICS=0), or on the game's page.
+
+## v01.62: light mode, installers' eighth process, the windows' order (2026-12-26, untested on the console)
+
+From a v01.61 session on the Pro (.137): Steam installed Bully with its DirectX and Visual C++, then started it.
+
+- **What runs beside a game.** Outside the 7 (the system's memory, about 0% CPU): services, winedevice, rpcss, one or two steamservice.
+  Among the 7: explorer (47 MiB), steam.exe (108 MiB flexible, 1-2%), steamwebhelper.exe (240-390 MiB flexible, about 1 GiB of direct
+  memory). Bully played with 546 MiB free, the largest run 58, while the web window was still there: the wait of v01.27 only
+  held one that started again, nothing ended the first.
+- **Steam's window started 51 times in 9 minutes** (2096-2618 s), and never came up. The desktop put any program outside the 7 while the
+  largest run of direct memory, less 256 MiB, was under 384 MiB: 570 MiB then, with 1969 free in all. Outside, a program may back 57 MiB, and
+  libcef.dll is 212. A game would have gone there as well. Now the total counts, and a game or a web window never goes outside for memory.
+- **The Visual C++ setup installed nothing.** vcredist, its second stage and msiexec, with explorer, Steam, its window and a conhost: 7. The
+  32-bit msiexec was the 8th, refused (0x80aa0008); "RemoveExistingProducts returned 8", and vcredist still ended with 0, so Steam
+  takes it for installed. Now the web window gives its place and the start is tried again. conhost may go outside with 160 MiB of the
+  pool left (256 before). DXSETUP ended with 1: done, a restart asked for.
+- **Light mode** (port/include/ps4_light.h the rules, port/ps4_spawn_desk.c, ntdll's ps4_web_helper_wait). The web window ends when a
+  game (ps4_is_game_image, 4 s old) has shown a frame, when a game starts with little memory left, or when the 7 are taken. The one Steam starts
+  in its place gets WINEPS4_WEB_HOLD=1 and waits before any DLL, outside the 7 if the pool has room. The desktop ends it when the game
+  is over, or 486 MiB flexible, 1412 MiB direct and two places are free, or after 180 s; Steam then starts one that goes on. That Steam
+  does so after an end was seen 55 times in this log. Only Steam's and Epic's, not a game's own web views. Off: WINEPS4_LIGHT_MODE=0.
+- **The main thread first** by itself for 64-bit games in light mode. In Granny it stood ready with no core 0-2.9 ms of 27-39 ms a frame
+  (v01.61's frame reports), so 8% is the most there is to gain. SwitchToThread and Sleep(0) on it step back to the others' priority for
+  the yield. Not for 32-bit games: their yields don't come through ntdll's Unix side. The gain isn't measured.
+- **The windows' order.** The desktop drew the last window shown or activated on top. win32u doesn't change wineserver's order when a window
+  is activated (a PC's window manager does), so there the old one stayed on top and got the clicks: tests/zorder.c under Wine's null
+  driver shows it. Now wineps4.drv raises the activated window in wineserver too, its dialogs over it, and the desktop draws in wineserver's
+  order (ps4_server_zorder). Off: WINEPS4_WINDOW_ORDER=0.
+- Not changed: Windows' services keep running. They use memory a game can't have and no CPU to speak of, and programs need them.
+- Tests: tests/light.c (that log's figures, and the functions with a table of processes), tests/priority.c, tests/display.cpp, tests/zorder.c.
+- **To look for in the log**: "light mode: X is the game", "steamwebhelper.exe ... ended: a game runs", "(process N) waits", "the window that
+  waited ... ends: there is room". Not known: whether Steam leaves a waiting one alone for a whole game.

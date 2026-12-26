@@ -87,6 +87,7 @@ add_custom_command(
         --keep-global-symbol=ps4_park_stats --keep-global-symbol=ps4_request_seq
         --keep-global-symbol=ps4_server_where --keep-global-symbol=ps4_server_req --keep-global-symbol=ps4_server_req_pid
         --keep-global-symbol=ps4_request_name --keep-global-symbol=ps4_server_cursor
+        --keep-global-symbol=ps4_server_zorder
         ${SERVER_ONE}.tmp ${SERVER_ONE}
     DEPENDS $<TARGET_OBJECTS:wine_server>
     COMMAND_EXPAND_LISTS

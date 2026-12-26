@@ -6,6 +6,7 @@
 volatile int ps4_windows_lock_holder;
 void *volatile ps4_windows_lock_caller;
 int pthread_getthreadid_np() { return 1; }
+struct ps4_server_zorder ps4_server_zorder;  // (wineserver's)
 
 int main() {
     using namespace shell;
@@ -104,4 +105,41 @@ int main() {
     handle_frame_shm(m, shm);
     assert(shm.head->done[0] == 9 && gdi.changes == 2 && gdi.dx0 == 0 && gdi.dy1 == 120);
     assert(gdi.pixels[10 * 300 + 10] == white && gdi.pixels[20 * 300 + 10] == (0xff000000u | 1));
+    // (v01.62) the windows lie as wineserver has them, whatever was shown or raised last here
+    {
+        windows.clear();
+        for (uint64_t h : {11, 12, 13, 14}) {  // a game, its dialog, Steam, a window minimized
+            WinWindow &w = windows[h];
+            w.flags = PS4_WINDOW_VISIBLE | (h == 12 ? PS4_WINDOW_POPUP : 0) | (h == 14 ? PS4_WINDOW_MINIMIZED : 0);
+            w.w = w.h = w.bw = w.bh = 100;
+            w.pixels.resize(100 * 100);
+            w.order = next_order++;
+        }
+        const auto give = [](std::vector<unsigned> top_down) {
+            ps4_server_zorder.seq = ps4_server_zorder.seq + 1;
+            for (size_t i = 0; i < top_down.size(); i++)
+                ps4_server_zorder.windows[i] = top_down[i];
+            ps4_server_zorder.count = static_cast<unsigned>(top_down.size());
+            ps4_server_zorder.seq = ps4_server_zorder.seq + 1;
+        };
+        winwin_changed();
+        assert(winwin_at(50, 50) == 13);  // (no list yet: the last one shown)
+        give({99, 14, 12, 11, 13});       // (99: one the desktop has no pixels of)
+        assert(winwin_changed() && !winwin_changed());
+        assert(winwin_at(50, 50) == 12 && winwin_active() == 11 && layout_changed);
+        layout_changed = false;
+        assert(winwin_at(50, 50) == 12 && !layout_changed);  // (the same list: nothing to draw again)
+        ps4_server_zorder.seq = ps4_server_zorder.seq + 1;   // (being written: the one before)
+        ps4_server_zorder.windows[2] = 13;
+        assert(!winwin_changed() && winwin_at(50, 50) == 12 && !layout_changed);
+        ps4_server_zorder.seq = ps4_server_zorder.seq + 1;
+        give({13, 12, 11, 14});
+        assert(winwin_changed() && winwin_at(50, 50) == 13 && winwin_active() == 13);
+        WinWindow &fresh = windows[15] = windows[11];  // (not in the list yet: on top)
+        fresh.order = next_order++;
+        assert(winwin_at(50, 50) == 15);
+        assert(!ps4_shell_presents(0));
+        windows[11].pid = 77, windows[11].frames = 1;
+        assert(ps4_shell_presents(77) && !ps4_shell_presents(78));
+    }
 }

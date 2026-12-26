@@ -11,6 +11,7 @@
 #include <cstring>
 #include <ctime>
 #include <map>
+#include <unordered_map>
 #include <mutex>
 #include <set>
 
@@ -514,11 +515,54 @@ bool is_full_screen(const WinWindow &w) {
 // The windows bottom to top (minimized ones aren't drawn): topmost ones over the others, else as they
 // were shown or raised, full-screen ones too (v00.67 kept those over all: a windowed game started from
 // Steam's Big Picture stayed under it)
+//
+// (v01.62) In wineserver's own order: it is the one that says which window gets a click, and SetWindowPos' order,
+// dialogs over their owners and windows sent to the back are in it. (WINEPS4_WINDOW_ORDER=0: the desktop's, as
+// before.) A window the server's list doesn't have yet goes on top, among those as they were shown or raised.
+std::unordered_map<uint32_t, int> &server_places = *new std::unordered_map<uint32_t, int>;  // (lock) 0: the bottom one
+unsigned server_places_seq = 0;                                                              // (lock)
+
+bool server_order() {
+    static const bool on = [] {
+        const char *v = std::getenv("WINEPS4_WINDOW_ORDER");
+        return !v || std::strcmp(v, "0") != 0;
+    }();
+    return on;
+}
+
+// With the lock: the server's list, when it is another one than the last
+void read_server_order() {
+    static unsigned handles[PS4_ZORDER_MAX];
+    unsigned seq = 0;
+    if (!server_order() || __atomic_load_n(&ps4_server_zorder.seq, __ATOMIC_SEQ_CST) == server_places_seq)
+        return;
+    const int n = ps4_zorder_read(&ps4_server_zorder, handles, &seq);
+    if (n < 0)
+        return;  // (being written: the one before, and the next look has it)
+    server_places.clear();
+    for (int i = 0; i < n; i++)
+        server_places[handles[i]] = n - 1 - i;
+    server_places_seq = seq;
+    layout_changed = true;
+}
+
 std::vector<std::pair<uint64_t, const WinWindow *>> stacked() {
     std::vector<std::pair<uint64_t, const WinWindow *>> list;
     for (const auto &[hwnd, w] : windows)
         if ((w.flags & PS4_WINDOW_VISIBLE) && !(w.flags & PS4_WINDOW_MINIMIZED) && w.w > 0 && w.h > 0 && !w.pixels.empty())
             list.emplace_back(hwnd, &w);
+    read_server_order();
+    if (!server_places.empty()) {
+        const auto place = [](uint64_t hwnd) {
+            const auto it = server_places.find(static_cast<uint32_t>(hwnd));
+            return it == server_places.end() ? PS4_ZORDER_MAX : it->second;
+        };
+        std::sort(list.begin(), list.end(), [&](const auto &a, const auto &b) {
+            const int pa = place(a.first), pb = place(b.first);
+            return pa != pb ? pa < pb : a.second->order < b.second->order;
+        });
+        return list;
+    }
     std::sort(list.begin(), list.end(), [](const auto &a, const auto &b) {
         const bool ta = a.second->flags & PS4_WINDOW_TOPMOST, tb = b.second->flags & PS4_WINDOW_TOPMOST;
         return ta != tb ? tb : a.second->order < b.second->order;
@@ -608,7 +652,15 @@ bool winwin_gpu(uint64_t hwnd, double *frame_ms, double *share) {
     return true;
 }
 
-bool winwin_changed() { return changed.exchange(false); }
+bool winwin_changed() {
+    // (the server's order alone changed, too: read by the next stacked())
+    static unsigned seen = 0;
+    const unsigned seq = server_order() ? __atomic_load_n(&ps4_server_zorder.seq, __ATOMIC_SEQ_CST) : 0;
+    const bool reordered = !(seq & 1) && seq != seen;
+    if (reordered)
+        seen = seq;
+    return changed.exchange(false) || reordered;
+}
 
 WinFrames winwin_frames(uint64_t hwnd) {
     std::lock_guard guard(lock);
@@ -967,6 +1019,15 @@ void winwin_text(const std::string &utf8) {
 }
 
 } // namespace shell
+
+// (v01.62) light mode's: whether the process has shown frames (Vulkan's or OpenGL's, so any Direct3D's)
+extern "C" int ps4_shell_presents(int pid) {
+    std::lock_guard guard(shell::lock);
+    for (const auto &[hwnd, w] : shell::windows)
+        if (w.pid == pid && w.frames)
+            return 1;
+    return 0;
+}
 
 extern "C" int ps4_shell_display_connected(int pid) {
     std::lock_guard guard(shell::lock);

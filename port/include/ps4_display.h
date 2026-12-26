@@ -135,6 +135,35 @@ extern "C" struct ps4_server_cursor_state ps4_server_cursor;
 extern struct ps4_server_cursor_state ps4_server_cursor;
 #endif
 
+/* (v01.62) the top-level windows from the top down (server/window.c), read by the desktop while the server may be
+ * writing it: seq is odd meanwhile, and another one after (ps4_zorder_read) */
+#define PS4_ZORDER_MAX 1024
+struct ps4_server_zorder
+{
+    volatile unsigned int seq;
+    volatile unsigned int count;
+    volatile unsigned int windows[PS4_ZORDER_MAX];  /* handles */
+};
+#ifdef __cplusplus
+extern "C" struct ps4_server_zorder ps4_server_zorder;
+#else
+extern struct ps4_server_zorder ps4_server_zorder;
+#endif
+
+/* the list into out (PS4_ZORDER_MAX of them): how many, or -1: it is being written, the next look has it */
+static inline int ps4_zorder_read( const struct ps4_server_zorder *z, unsigned int *out, unsigned int *seq )
+{
+    const unsigned int before = __atomic_load_n( &z->seq, __ATOMIC_SEQ_CST );
+    unsigned int i, count = z->count;
+
+    if ((before & 1) || count > PS4_ZORDER_MAX) return -1;
+    for (i = 0; i < count; i++) out[i] = z->windows[i];
+    __atomic_thread_fence( __ATOMIC_SEQ_CST );
+    if (__atomic_load_n( &z->seq, __ATOMIC_SEQ_CST ) != before) return -1;
+    *seq = before;
+    return (int)count;
+}
+
 /* a WM_SYSCOMMAND of WinePS4's own: the window comes to the front (restored if minimized), as Windows'
  * taskbar does it (wineps4.drv's SysCommand) */
 #define PS4_SC_ACTIVATE 0xf1f0

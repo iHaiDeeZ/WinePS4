@@ -986,6 +986,16 @@ unsigned long long ps4_vm_direct_free( void )
     return size > direct_reserve ? size - direct_reserve : 0;
 }
 
+/* (v01.62) the whole of that run, for light mode (include/ps4_light.h) */
+unsigned long long ps4_vm_direct_run( void )
+{
+    size_t size = 0;
+    off_t start = 0;
+
+    if (sceKernelAvailableDirectMemorySize( 0, sceKernelGetDirectMemorySize(), HOST_PAGE, &start, &size )) return 0;
+    return size;
+}
+
 /* Check before rounding the end up or indexing the two-level page table. */
 static int valid_range( const void *addr, size_t len )
 {

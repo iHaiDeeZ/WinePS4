@@ -8,6 +8,7 @@
  * (explorer.exe after window.exe, winemenubuilder after wineboot).
  *
  * Built with ps4_wine_compat.h: the kernel's (FreeBSD) msghdr, cmsghdr and sockaddr_un. */
+#include "ps4_light.h"
 #include "ps4_wine_compat.h"
 
 #include <errno.h>
@@ -147,7 +148,12 @@ struct local_stats
 /* the app's free direct memory (beyond what's kept for it) under which a new program is tried outside
  * the 7 first (ps4_wine_vm.c) */
 #define LOW_DIRECT_MEMORY (384ull << 20)
+/* (v01.62, light mode) a small one that only waits or hosts a console: the pool keeps 100 MiB after it */
+#define OUTSIDE_MIN_POOL_SMALL (160ull << 20)
 extern unsigned long long ps4_vm_direct_free( void );
+extern unsigned long long ps4_vm_direct_run( void );
+extern unsigned long long ps4_vm_direct_total_free( void );
+extern int ps4_shell_presents( int pid );  /* (shell/winwindows.cpp) */
 static uint64_t outside_pool = ~0ull;  /* the last figure one of them sent */
 
 extern int ps4_outside_process;
@@ -169,6 +175,8 @@ static struct
 {
     int local_id, pid, control, code;  /* local_id -1: a process outside the PS4's 7 */
     int ended_by_system;         /* MSG_END_ME: the system was asked to end it (no second kill at its end) */
+    int held;                    /* (v01.62) a launcher's window that waits, nothing loaded (light mode) */
+    long started;                /* when (now_s) */
     char image[260];             /* the program (argv[1]: a Windows or Unix path) */
     struct local_stats stats;    /* the last it sent */
 } locals[MAX_PROCS];
@@ -300,6 +308,7 @@ static void start_monitor( void )
 
 /* settings the desktop changes while programs run (Settings: the frame counter): every new process gets the
  * desktop's value of these, whatever its parent had (a game Steam starts has Steam's environment) */
+#define HOLD_ENV "WINEPS4_WEB_HOLD=1"  /* (v01.62) a held window's: it waits (Wine's ntdll/unix/server.c) */
 static const char *const live_env[] = { "DXVK_HUD", "WINEPS4_THREADS_RR", "WINEPS4_GUARD" };
 
 static int live_env_var( const char *var )
@@ -315,7 +324,8 @@ static int live_env_var( const char *var )
 
 static int skip_env( const char *var )  /* the child's own (the lifeline is the forked ones'), the live ones */
 {
-    return !strncmp( var, "WINESERVERSOCKET=", 17 ) || !strncmp( var, "WINEPS4_LIFELINE=", 17 ) || live_env_var( var );
+    return !strncmp( var, "WINESERVERSOCKET=", 17 ) || !strncmp( var, "WINEPS4_LIFELINE=", 17 ) ||
+           !strncmp( var, HOLD_ENV, sizeof(HOLD_ENV) - 2 ) || live_env_var( var );
 }
 
 /* the desktop's live settings as "KEY=value" (static strings; n of them) */
@@ -479,14 +489,14 @@ static int start_local( const char *bin, int *sock, int *id_out, int *pid_out )
 /* The desktop starts a process outside the PS4's 7 (/app0/wineps4.bin OUTSIDE_ARG, its socket as
  * descriptor 3, out of the app's budget), and it says HELLO: 1, with *sock and *pid. The first that
  * fails is tried again in the app's budget; when that fails too, none start outside any more. */
-static int start_outside( const char *bin, int *sock, int *pid_out )
+static int start_outside( const char *bin, int *sock, int *pid_out, uint64_t min_pool )
 {
     char *outside_argv[] = { (char *)bin, (char *)OUTSIDE_ARG, NULL };
     static char *no_env[] = { NULL };
     struct local_msg msg;
     int sv[2], pid;
 
-    if (outside_allowed() && outside_pool < OUTSIDE_MIN_POOL)
+    if (outside_allowed() && outside_pool < min_pool)
     {
         char text[512];
         int i, len;
@@ -536,6 +546,176 @@ static int start_outside( const char *bin, int *sock, int *pid_out )
     return 0;
 }
 
+/* --- light mode (v01.62; Settings > Apps > Light mode while games run, WINEPS4_LIGHT_MODE=0: off) -----------------
+ *
+ * What runs beside a game is ended or held, and an installer gets the memory and the places it needs: what
+ * is decided is include/ps4_light.h's. Only Steam's and Epic's windows: a game's own web views are the game's. */
+
+int ps4_is_web_helper( const char *image );
+int ps4_is_game_image( const char *image );
+static const char *image_name( const char *image );
+static int light_game;          /* the running game's pid (0: none; the light mode's thread writes it) */
+static long window_ended = -1;  /* when a launcher's window was last ended for room (now_s) */
+
+static long now_s( void )
+{
+    struct timespec now;
+    clock_gettime( CLOCK_MONOTONIC, &now );
+    return now.tv_sec;
+}
+
+static int light_mode( void )
+{
+    const char *off = getenv( "WINEPS4_LIGHT_MODE" ), *wait = getenv( "WINEPS4_WEB_HELPER_WAIT" );
+    return (!off || strcmp( off, "0" )) && (!wait || strcmp( wait, "0" ));
+}
+
+static int is_launcher_window( const char *image )
+{
+    return !strcasecmp( image_name( image ), "steamwebhelper.exe" ) || !strcasecmp( image_name( image ), "epicwebhelper.exe" );
+}
+
+/* the memory and places there are; held windows take none (they give theirs) */
+static void light_room( struct ps4_light_room *room )
+{
+    size_t flexible = 0;
+    int i;
+
+    if (sceKernelAvailableFlexibleMemorySize( &flexible )) flexible = 0;
+    room->flexible = flexible;
+    room->total = ps4_vm_direct_total_free();
+    room->run = ps4_vm_direct_run();
+    room->places = 0;
+    pthread_mutex_lock( &locals_lock );
+    for (i = 0; i < local_count; i++) room->places += locals[i].local_id >= 0 && !locals[i].held;
+    pthread_mutex_unlock( &locals_lock );
+}
+
+static int light_hold( void )
+{
+    const long ended = __atomic_load_n( &window_ended, __ATOMIC_SEQ_CST );
+    struct ps4_light_room room;
+
+    light_room( &room );
+    return ps4_light_hold( __atomic_load_n( &light_game, __ATOMIC_SEQ_CST ) != 0, ended < 0 ? -1 : now_s() - ended, &room );
+}
+
+/* Ends a launcher's window among the 7 (with_held: one that waits there too) and waits until it is gone, 2 s at
+ * most: its pid, 0 if there is none. Its launcher starts another, which is held (light_hold). */
+static int end_window( const char *why, int with_held )
+{
+    uint64_t memory = 0, flexible = 0;
+    char name[40] = "";
+    int i, tries, pid = 0, held = 0, there;
+
+    pthread_mutex_lock( &locals_lock );
+    for (i = 0; i < local_count; i++)
+    {
+        if (locals[i].local_id < 0 || !is_launcher_window( locals[i].image ) || (locals[i].held && !with_held)) continue;
+        if (pid && !held) continue;  /* (a whole one first) */
+        pid = locals[i].pid;
+        held = locals[i].held;
+        memory = locals[i].stats.memory;
+        flexible = locals[i].stats.flexible;
+        snprintf( name, sizeof(name), "%s", image_name( locals[i].image ) );
+    }
+    pthread_mutex_unlock( &locals_lock );
+    if (!pid) return 0;
+    __atomic_store_n( &window_ended, now_s(), __ATOMIC_SEQ_CST );
+    ps4_local_kill( pid );
+    for (tries = 0, there = 1; there && tries < 40; tries++)
+    {
+        nanosleep( &(struct timespec){ 0, 50000000 }, NULL );
+        pthread_mutex_lock( &locals_lock );
+        for (i = there = 0; i < local_count; i++) there |= locals[i].pid == pid;
+        pthread_mutex_unlock( &locals_lock );
+    }
+    fprintf( stderr, "wineps4: light mode: %s (process %d, %llu MiB of Wine's memory, %llu MiB flexible%s) ended: %s%s\n", name,
+             pid, (unsigned long long)(memory >> 20), (unsigned long long)(flexible >> 20), held ? ", it waited" : "", why,
+             there ? " (not gone after 2 s)" : "" );
+    return pid;
+}
+
+/* before a process starts: room is made for it if it needs some; returns whether it is tried outside the 7 first */
+static int light_place( const char *image, int *held, uint64_t *min_pool )
+{
+    struct ps4_light_room room;
+    enum ps4_light_kind kind = background_program( image ) ? PS4_LIGHT_BACKGROUND : ps4_is_web_helper( image ) ? PS4_LIGHT_WEB :
+                               ps4_is_game_image( image ) ? PS4_LIGHT_GAME : PS4_LIGHT_OTHER;
+
+    if (is_launcher_window( image ))
+    {
+        *held = light_hold();
+        if (!*held) __atomic_store_n( &window_ended, -1, __ATOMIC_SEQ_CST );
+    }
+    if (*held || !strcasecmp( image_name( image ), "conhost.exe" )) *min_pool = OUTSIDE_MIN_POOL_SMALL;
+    light_room( &room );
+    if (ps4_light_end_window_first( kind, &room ) && end_window( "its memory is needed for a program that starts", 0 ))
+    {
+        ps4_shell_notice( "Light mode: the launcher's window made room for a program; it comes back by itself" );
+        light_room( &room );
+    }
+    return ps4_light_outside_first( kind, *held, &room );
+}
+
+/* Once a second: the game that runs, whose start ends the launcher's window; and held windows, ended once there is
+ * room (their launcher starts one that goes on) or their launcher is gone */
+static void *light_thread( void *arg )
+{
+    (void)arg;
+    ps4_thread_register();
+    ps4_thread_name( "light mode" );
+    for (;;)
+    {
+        struct { int pid; char name[40]; } games[8];
+        int held[8], n = 0, holds = 0, launcher = 0, game = 0, i;
+        const int was = light_game, on = light_mode();
+        char name[40] = "", text[200];
+
+        nanosleep( &(struct timespec){ 1, 0 }, NULL );
+        pthread_mutex_lock( &locals_lock );
+        for (i = 0; i < local_count; i++)
+        {
+            const char *image = image_name( locals[i].image );
+
+            if (locals[i].held && holds < 8) held[holds++] = locals[i].pid;
+            launcher |= !strcasecmp( image, "steam.exe" ) || !strcasecmp( image, "epicgameslauncher.exe" );
+            if (locals[i].local_id < 0 || n == 8 || !ps4_is_game_image( locals[i].image )) continue;
+            if (locals[i].pid != was && now_s() - locals[i].started < PS4_LIGHT_GAME_SECONDS) continue;
+            games[n].pid = locals[i].pid;
+            snprintf( games[n++].name, sizeof(games[0].name), "%s", image );
+        }
+        pthread_mutex_unlock( &locals_lock );
+        /* (the shell's lock not under locals_lock; one that was a game stays one until it ends) */
+        for (i = 0; on && i < n && !game; i++)
+            if (games[i].pid == was) game = was;
+        for (i = 0; on && i < n && !game; i++)
+            if (ps4_shell_presents( games[i].pid )) game = games[i].pid, strcpy( name, games[i].name );
+        __atomic_store_n( &light_game, game, __ATOMIC_SEQ_CST );
+        if (game && game != was)
+        {
+            const int ended = end_window( "a game runs", 0 );
+
+            fprintf( stderr, "wineps4: light mode: %s (process %d) is the game\n", name, game );
+            if (ended)
+            {
+                snprintf( text, sizeof(text), "Light mode: the launcher's window is closed while %s runs; it comes back after", name );
+                ps4_shell_notice( text );
+            }
+        }
+        else if (was && !game) fprintf( stderr, "wineps4: light mode: no game runs any more\n" );
+        if (!holds || (on && launcher && light_hold())) continue;
+        for (i = 0; i < holds; i++)
+        {
+            fprintf( stderr, "wineps4: light mode: the window that waited (process %d) ends: %s\n", held[i],
+                     launcher ? "there is room, its launcher starts it again" : "its launcher is gone" );
+            ps4_local_kill( held[i] );
+        }
+        nanosleep( &(struct timespec){ 2, 0 }, NULL );  /* (they are gone from the list by then) */
+    }
+    return NULL;
+}
+
 /* Has the PS4 start argv (argv[0] /app0/wineps4.bin) as a local process with the environment envp,
  * fd0, fd1 and fd2 as its standard input, output and error and server_fd as its wineserver socket
  * (-1: none), or starts it outside the PS4's 7 (Windows' background programs first; any once the 7
@@ -552,6 +732,8 @@ int ps4_local_spawn( char *const argv[], char *const envp[], int fd0, int fd1, i
     struct cmsghdr *cmsg;
     struct iovec iov;
     int sock = -1, fds[4], nfds = 0, i, id = -1, pid = -1, ret = -EIO, started, outside_now = 0;
+    int held = 0, outside_first;
+    uint64_t min_pool = OUTSIDE_MIN_POOL;
     char *strings = NULL, *p;
 
     { void ps4_codeshare_probe_init( void ); ps4_codeshare_probe_init(); }  /* (Settings > Diagnostics > Shared code test) */
@@ -568,11 +750,15 @@ int ps4_local_spawn( char *const argv[], char *const envp[], int fd0, int fd1, i
     char live[sizeof(live_env) / sizeof(live_env[0])][256];
     const int live_count = live_env_values( live );
 
+    if (light_mode()) outside_first = light_place( image, &held, &min_pool );
+    else outside_first = background_program( image ) || ps4_vm_direct_free() < LOW_DIRECT_MEMORY;
+
     for (i = 0; argv[i]; i++) size += strlen( argv[i] ) + 1;
     header.argc = i;
     for (i = 0; envp[i]; i++)
         if (!skip_env( envp[i] )) size += strlen( envp[i] ) + 1, header.envc++;
     for (i = 0; i < live_count; i++) size += strlen( live[i] ) + 1, header.envc++;
+    if (held) size += sizeof(HOLD_ENV), header.envc++;
     header.size = size;
     for (i = 0; i < 4; i++)
         if (send_fds[i] >= 0) fds[nfds++] = send_fds[i], header.fds |= 1 << i;
@@ -581,23 +767,29 @@ int ps4_local_spawn( char *const argv[], char *const envp[], int fd0, int fd1, i
     for (i = 0; envp[i]; i++)
         if (!skip_env( envp[i] )) p = stpcpy( p, envp[i] ) + 1;
     for (i = 0; i < live_count; i++) p = stpcpy( p, live[i] ) + 1;
+    if (held) p = stpcpy( p, HOLD_ENV ) + 1;
 
     /* a background program outside the 7 if it can be; else a local process, outside once 7 run */
     /* where it runs: Windows' background programs and helpers outside the PS4's 7 first, and so does any
      * program while the app's direct memory is short (a local process takes its C library's heap and
      * Windows' memory from it, one outside takes the system's pool instead: v00.58's helpers, started
-     * with little of it left, took the rest and Steam's web helper died) */
+     * with little of it left, took the rest and Steam's web helper died); in light mode ps4_light.h's rule */
     bin = program_image_file( image );
-    started = (background_program( image ) || ps4_vm_direct_free() < LOW_DIRECT_MEMORY) && start_outside( bin, &sock, &pid );
+    started = outside_first && start_outside( bin, &sock, &pid, min_pool );
     if (!started)
     {
-        const int local = start_local( bin, &sock, &id, &pid );
+        int local = start_local( bin, &sock, &id, &pid );
 
-        if (local == -1 && start_outside( bin, &sock, &pid )) started = 1;
+        /* (v01.62) all 7 taken: a launcher's window gives its place. Steam's Visual C++ setup for Bully ended with
+         * nothing installed, as Windows Installer's second process was the 8th (v01.61). */
+        if (local == -1 && light_mode() && !is_launcher_window( image ) && end_window( "the PS4's 7 processes are taken", 1 ))
+            for (i = 0; i < 10 && (local = start_local( bin, &sock, &id, &pid )) == -1; i++)
+                nanosleep( &(struct timespec){ 0, 200000000 }, NULL );
+        if (local == -1 && start_outside( bin, &sock, &pid, min_pool )) started = 1;
         else if (local == 1) started = 1;
         else
         {
-            if (local == -1) ps4_shell_notice( "The PS4 runs 7 Windows processes at once at most: close a program first" );
+            if (local == -1 && !is_launcher_window( image )) ps4_shell_notice( "The PS4 runs 7 Windows processes at once at most: close a program first" );
             ret = local == -2 ? -ENOSYS : local == -1 ? -EAGAIN : -EIO;
             free( strings );
             return ret;
@@ -639,6 +831,8 @@ int ps4_local_spawn( char *const argv[], char *const envp[], int fd0, int fd1, i
         locals[local_count].pid = pid;
         locals[local_count].control = sock;
         locals[local_count].code = -1;
+        locals[local_count].held = held;
+        locals[local_count].started = now_s();
         snprintf( locals[local_count].image, sizeof(locals[local_count].image), "%s", image );
         local_count++;
         sock = -1;
@@ -648,6 +842,7 @@ int ps4_local_spawn( char *const argv[], char *const envp[], int fd0, int fd1, i
     if (sock != -1) goto failed;  /* (more than this table holds) */
     if (id < 0)  /* (after the lock: see start_outside) */
         fprintf( stderr, "wineps4: %s runs outside the PS4's 7 (process %d, %d outside now)\n", image, pid, outside_now );
+    if (held) fprintf( stderr, "wineps4: light mode: %s (process %d) waits\n", image_name( image ), pid );
     ps4_child_started( pid, image );
     if (wake[1] != -1) write( wake[1], "", 1 );
     ret = pid;
@@ -912,6 +1107,7 @@ static void direct_guard( time_t *last_end )
         guard_log( &l );
         return;
     }
+    __atomic_store_n( &window_ended, (long)now.tv_sec, __ATOMIC_SEQ_CST );  /* (light mode: the next one waits for room) */
     ps4_local_kill( victim );
     ps4_line_str( &l, ": " );
     ps4_line_str( &l, name );
@@ -991,6 +1187,7 @@ static void *memory_guard( void *arg )
             continue;
         }
         last_end = now.tv_sec;
+        __atomic_store_n( &window_ended, (long)now.tv_sec, __ATOMIC_SEQ_CST );
         ps4_local_kill( victim );  /* (first: the notice takes the desktop's lock) */
         ps4_line_str( &l, ": " );
         ps4_line_str( &l, name );
@@ -1010,6 +1207,7 @@ void ps4_memory_guard_start( void )
     const char *setting = getenv( "WINEPS4_MEMORY_GUARD" );
     pthread_t thread;
 
+    if (!pthread_create( &thread, NULL, light_thread, NULL )) pthread_detach( thread );
     if (setting && !strcmp( setting, "0" )) return;
     if (!pthread_create( &thread, NULL, memory_guard, NULL )) pthread_detach( thread );
 }

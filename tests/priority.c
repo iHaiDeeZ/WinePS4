@@ -5,7 +5,9 @@
  * W=$HOME/wine-ps4-build/src/wine; sed -n '/^static TEB \*ps4_main_teb/,/^#endif/p' $W/dlls/ntdll/unix/thread.c |
  *     sed '$d' > /tmp/priority-source.h
  * clang -O2 -g -Wall -DSOURCE='"/tmp/priority-source.h"' tests/priority.c -o /tmp/wineps4-priority -lpthread &&
- *     WINEPS4_MAIN_FIRST=1 /tmp/wineps4-priority && WINEPS4_QUICK_PRIORITY=0 /tmp/wineps4-priority (as before v01.58) */
+ *     WINEPS4_MAIN_FIRST=1 /tmp/wineps4-priority && WINEPS4_QUICK_PRIORITY=0 /tmp/wineps4-priority (as before v01.58),
+ *     and (v01.62: by itself for a 64-bit game) with nothing set, WINEPS4_MAIN_FIRST=0, WINEPS4_LIGHT_MODE=0, TEST_WOW64=1 */
+#include <sched.h>
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -58,6 +60,15 @@ static int ps4_teb_tid( TEB *teb ) { return HandleToULong( teb->ClientId.UniqueT
 static void ps4_guard_own_priority( int tid, int prio ) { tebs[tid / 4 - 1].told = prio; }
 static int scePthreadSetprio( pthread_t thread, int prio ) { tebs[thread - 1].prio = prio; return 0; }
 
+typedef unsigned short WCHAR;
+typedef struct { unsigned short Length, MaximumLength; WCHAR *Buffer; } UNICODE_STRING;
+static struct params { UNICODE_STRING ImagePathName; } params;
+static struct { struct params *ProcessParameters; } peb_, *peb = &peb_;
+static BOOL is_wow64( void ) { return getenv( "TEST_WOW64" ) != NULL; }
+int ps4_is_game_image( const char *image ) { return !strcmp( image, "Granny.exe" ); }
+static int yields, yield_prio;
+#define sched_yield() (yields++, yield_prio = current->prio)
+
 #include SOURCE
 
 #define check( cond ) do { if (!(cond)) { printf( "FAILED at line %d: %s\n", __LINE__, #cond ); exit( 1 ); } } while (0)
@@ -86,8 +97,15 @@ static int get_priority( HANDLE handle )
 int main( void )
 {
     const char *env = getenv( "WINEPS4_QUICK_PRIORITY" ), *env2 = getenv( "WINEPS4_MAIN_FIRST" );
-    const int quick = !(env && !strcmp( env, "0" )), first = env2 && !strcmp( env2, "1" );
+    const int quick = !(env && !strcmp( env, "0" ));
+    const int first = env2 ? !strcmp( env2, "1" ) : !getenv( "TEST_WOW64" ) && !getenv( "WINEPS4_LIGHT_MODE" );
+    static const char image[] = "C:\\Games\\Granny.exe";
+    static WCHAR wide[sizeof(image)];
     int i;
+
+    for (i = 0; image[i]; i++) wide[i] = image[i];
+    params.ImagePathName = (UNICODE_STRING){ i * 2, i * 2, wide };
+    peb->ProcessParameters = &params;
 
     for (i = 0; i < 4; i++)
     {
@@ -101,6 +119,13 @@ int main( void )
     set_priority( GetCurrentThread(), 1 );
     check( tebs[0].prio == (first ? 685 : 700) );  /* (before: no effect on the first thread) */
     set_priority( GetCurrentThread(), 0 );
+    /* it yields among the others, and goes before them again */
+    ps4_yield();
+    check( yields == 1 && yield_prio == 700 && tebs[0].prio == (first ? 695 : 700) );
+    set_priority( GetCurrentThread(), 1 ); ps4_yield();
+    check( yields == 2 && yield_prio == (first ? 690 : 700) && tebs[0].prio == (first ? 685 : 700) );
+    set_priority( GetCurrentThread(), 0 );
+    current = &tebs[1]; ps4_yield(); check( yields == 3 && yield_prio == 700 && tebs[1].prio == 700 ); current = &tebs[0];
 
     /* a worker that moves itself down and up around each task, by its own handle */
     current = &tebs[1];

@@ -359,7 +359,9 @@ or media player.
 | Read big files ahead | Off | A game's reads of its big files are remembered and read into memory before it asks, the next time it runs |
 | Public DNS for WinePS4's downloads | On | When the PS4's own DNS doesn't find a server WinePS4 itself downloads from (Windows components, Direct3D versions, updates), it is asked for at 1.1.1.1 and 8.8.8.8 (v01.59). Programs' names are never asked for there |
 | Vulkan command thread | On | Direct3D 8 to 11 games: a second thread hands DXVK's drawing calls to the GPU's driver (v01.58). Try it off if a game crashes, or is slower than before |
-| Main thread first | Off | A game's first thread gets a core before its other threads. For one game that is short of cores, on its own page |
+| Main thread first | 64-bit games | A game's first thread gets a core before its other threads. On by itself for 64-bit games in light mode (v01.62) |
+| Light mode while games run | On | Steam's or Epic's web window, about 1 GB of memory and one of the seven processes, is closed once a game shows its first picture, or when an installer needs the room. It comes back by itself after (v01.62) |
+| Windows in Windows' own order | On | A click goes to the window you see on top, and one sent to the back stays there (v01.62) |
 | Frame rate report | Off | Every 10 s in `wine.log`: what a game's frame costs on its busiest threads, and where. For finding out why a game is slow |
 | Graphics memory from many pieces | On | A game's graphics memory may be put together from several free pieces (v01.58). Try it off first if a picture is wrong or a game hangs the GPU |
 | Memory from many pieces | Off | The same for a program's own memory (on in v01.58 and v01.59, where Windows' own programs were refused memory on a PS4) |
