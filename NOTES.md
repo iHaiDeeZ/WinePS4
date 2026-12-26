@@ -3587,3 +3587,29 @@ granny-win64-shipping.exe.ini needs nothing from here.
 
 **So 60 a second is not in the engine's settings.** At 27-30 ms a frame the main thread would need 40% less. What is left is
 making the same work cheaper: the exe's own code can't be changed, Wine's, DXVK's and the driver's share can.
+
+## v01.59: names that aren't found (2026-12-26, untested on a console)
+
+User: Library > Windows components says "could not resolve host" (v01.57, Pro .137, a session of 57 s). Cause not found: the
+resolver's error went to boot-trace.log only, and Windows' background processes, started seconds later, put their own file in
+the desktop's place (boot-trace.log, then -prev). The same resolver had found GitHub there on 2026-12-12 (DXVK 3.2.1) and
+other apps' names until 2026-12-20; the PC finds all of the components' hosts at the same router.
+
+What changed, whichever it was:
+- **ps4-kit, runtime/ps4_net.cpp**: libSceNet's memory pool was asked for once; refused then, no name was found until the app closed.
+  Now each lookup tries again. When libSceNet has no answer, the console's DNS servers and its router are asked directly over UDP
+  (runtime/ps4_dns.h; port/ps4_ifaddrs.c's ps4_net_dns_servers names them, from sceNetCtl, as they are at that moment). For
+  programs too (ws2_32's getaddrinfo). A server that answers "no such name" or 0.0.0.0 (a blocked name) is believed.
+- **shell/webget.cpp**: what the desktop itself downloads asks 1.1.1.1 and 8.8.8.8 as the last way, for each host of a redirect
+  (CURLOPT_RESOLVE; the certificate is checked as ever). Off: WINEPS4_PUBLIC_DNS=0, Settings > Diagnostics.
+- **The reason**: ps4_net_why. On the page ("The PS4 could not find <host> (the PS4's resolver: 0x8041....; asked directly: ...)"), and in
+  wine.log as "shell: download: <host> not found (...)" and, for programs, "wineps4: <host> not found (...)", 30 at most each.
+
+Tests: ps4-kit/tests/dns/dns_test.cpp (servers that are silent, refuse, lie, answer late; 300000 broken answers under the sanitizers),
+tests/webget-lost.cpp (a real download from GitHub with a DNS that finds nothing, or takes 22 s), updates-net.
+
+Look for on the console: those two lines, and "wineps4: network settings: gateway ..., DNS ...". All of "not reachable" or "no answer": the
+network, not WinePS4.
+
+**"DirectX 12 is not supported on your system"** (a user's Granny Remake): Unreal Engine 5 without -d3d11. v01.57 and later add it by
+themselves (port/ps4_engine.c); v01.51, the newest release, doesn't and has no launch options (v01.53).

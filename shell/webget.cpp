@@ -1,16 +1,25 @@
 // The desktop's HTTPS: see webget.h.
 #include "webget.h"
 
+#include <algorithm>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <mutex>
+#include <vector>
 
+#include <arpa/inet.h>
 #include <curl/curl.h>
 #include <strings.h>
 
 #ifndef WINEPS4_CA_FILE
 #define WINEPS4_CA_FILE "/app0/wine/share/ca-certificates.crt"  // (app/package.sh: Wine's TLS uses it too)
 #endif
+
+// ps4-kit's ps4_net.cpp
+extern "C" int ps4_net_why(const char *name, char *text, size_t size);
+extern "C" int ps4_net_resolve_at(const char *name, const uint32_t *servers, int count, char *text, size_t size, char *why,
+                                  size_t why_size);
 
 namespace shell {
 
@@ -68,6 +77,41 @@ int on_progress(void *user, curl_off_t total, curl_off_t now, curl_off_t, curl_o
     if (t.request.progress && !t.request.progress(total, now))
         t.stopped = true;
     return t.stopped;
+}
+
+// The host wasn't found, or its lookup took all of the time to connect (curl's text says so: its times are of all the
+// redirects together)
+bool lost_host(CURLcode r, const char *error) {
+    return r == CURLE_COULDNT_RESOLVE_HOST || (r == CURLE_OPERATION_TIMEDOUT && !std::strncmp(error, "Resolving timed out", 19));
+}
+
+// The host and port the transfer was at (after redirects: the last one's)
+bool host_of(CURL *easy, std::string &host, std::string &port) {
+    char *url = nullptr, *h = nullptr, *p = nullptr;
+    curl_easy_getinfo(easy, CURLINFO_EFFECTIVE_URL, &url);
+    CURLU *parts = curl_url();
+    if (parts && url && !curl_url_set(parts, CURLUPART_URL, url, 0) && !curl_url_get(parts, CURLUPART_HOST, &h, 0) &&
+        !curl_url_get(parts, CURLUPART_PORT, &p, CURLU_DEFAULT_PORT))
+        host = h, port = p;
+    curl_free(h);
+    curl_free(p);
+    curl_url_cleanup(parts);
+    return !host.empty();
+}
+
+// A host the console's own DNS doesn't find is asked for at two public servers: only for what the desktop itself gets
+// (GitHub, the components' makers), never for a program's names. The certificate check is as ever, so a wrong address
+// gives an error and no wrong file. WINEPS4_PUBLIC_DNS=0: not asked.
+std::string public_address(const std::string &host, std::string &why) {
+    const char *set = std::getenv("WINEPS4_PUBLIC_DNS");
+    if (set && !std::strcmp(set, "0"))
+        return "";
+    const uint32_t servers[] = {inet_addr("1.1.1.1"), inet_addr("8.8.8.8")};
+    char address[64] = "", reason[200] = "";
+    if (ps4_net_resolve_at(host.c_str(), servers, 2, address, sizeof address, reason, sizeof reason))
+        return address;
+    why += std::string(why.empty() ? "" : "; ") + "public DNS: " + reason;
+    return "";
 }
 
 } // namespace
@@ -130,10 +174,39 @@ WebAnswer web_get(const WebRequest &request) {
     curl_easy_setopt(easy, CURLOPT_NOPROGRESS, 0L);
     curl_easy_setopt(easy, CURLOPT_XFERINFOFUNCTION, on_progress);
     curl_easy_setopt(easy, CURLOPT_XFERINFODATA, &t);
-    const CURLcode r = curl_easy_perform(easy);
+    CURLcode r = curl_easy_perform(easy);
+    std::string lost, lost_why;  // the host that wasn't found
+    std::vector<std::string> known;
+    struct curl_slist *addresses = nullptr;
+    while (lost_host(r, error) && known.size() < 4) {  // (4: a redirect may lead to a host that isn't found either)
+        std::string port;
+        lost.clear(), lost_why.clear();
+        if (!host_of(easy, lost, port))
+            break;
+        char why[300] = "";
+        if (ps4_net_why(lost.c_str(), why, sizeof why))
+            lost_why = why;
+        else if (r == CURLE_OPERATION_TIMEDOUT)
+            lost_why = "its lookup took too long";
+        if (std::find(known.begin(), known.end(), lost) != known.end())
+            break;
+        const std::string address = public_address(lost, lost_why);
+        std::fprintf(stderr, "shell: download: %s not found (%s)%s%s\n", lost.c_str(), lost_why.c_str(),
+                     address.empty() ? "" : "; public DNS says ", address.c_str());
+        if (address.empty())
+            break;
+        known.push_back(lost);
+        addresses = curl_slist_append(addresses, (lost + ":" + port + ":" + address).c_str());
+        curl_easy_setopt(easy, CURLOPT_RESOLVE, addresses);
+        error[0] = 0;
+        t.head = {};
+        r = curl_easy_perform(easy);
+    }
+    const bool unfound = lost_host(r, error) && !lost.empty();
     curl_easy_getinfo(easy, CURLINFO_RESPONSE_CODE, &answer.code);
     curl_easy_cleanup(easy);
     curl_slist_free_all(headers);
+    curl_slist_free_all(addresses);
     answer.stopped = t.stopped;
     if (r == CURLE_OK)
         return answer;
@@ -146,6 +219,9 @@ WebAnswer web_get(const WebRequest &request) {
             answer.error = "The server answered HTTP " + std::to_string(answer.code) + ".";
     } else if (r == CURLE_WRITE_ERROR && !t.stopped) {
         answer.error = "The file could not be written (is the PS4's storage full?).";
+    } else if (unfound) {
+        answer.error = "The PS4 could not find " + lost + (lost_why.empty() ? "" : " (" + lost_why + ")") +
+                       ". Try Settings > Network > Test Internet Connection on the PS4, or set its DNS to 1.1.1.1.";
     } else {
         answer.error = std::string(error[0] ? error : curl_easy_strerror(r)) + ".";
     }

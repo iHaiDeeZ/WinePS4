@@ -357,6 +357,7 @@ or media player.
 | Threads take turns | On | Programs' threads get Windows-like time slices (round robin), so a game's busy threads don't keep a core from the others |
 | Starvation guard | On | A program's thread left without a core for a quarter second gets a share of one until its work is done |
 | Read big files ahead | Off | A game's reads of its big files are remembered and read into memory before it asks, the next time it runs |
+| Public DNS for WinePS4's downloads | On | When the PS4's own DNS doesn't find a server WinePS4 itself downloads from (Windows components, Direct3D versions, updates), it is asked for at 1.1.1.1 and 8.8.8.8 (v01.59). Programs' names are never asked for there |
 | Vulkan command thread | On | Direct3D 8 to 11 games: a second thread hands DXVK's drawing calls to the GPU's driver (v01.58). Try it off if a game crashes, or is slower than before |
 | Main thread first | Off | A game's first thread gets a core before its other threads. For one game that is short of cores, on its own page |
 | Frame rate report | Off | Every 10 s in `wine.log`: what a game's frame costs on its busiest threads, and where. For finding out why a game is slow |

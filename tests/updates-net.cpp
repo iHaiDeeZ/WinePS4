@@ -25,6 +25,8 @@ extern "C" {
 void ps4_thread_register(void) {}
 void ps4_thread_name(const char *) {}
 void ps4_kit_set_thread_priority(int) {}
+int ps4_net_why(const char *, char *, size_t) { return 0; }
+int ps4_net_resolve_at(const char *, const uint32_t *, int, char *, size_t, char *, size_t) { return 0; }
 void ps4_log_line(const char *text) { std::fprintf(stderr, "%s\n", text); }
 static void (*exit_hook)(int, void *);
 void ps4_kit_set_exit_hook(void (*hook)(int, void *)) { exit_hook = hook; }

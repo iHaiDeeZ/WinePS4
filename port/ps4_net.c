@@ -8,10 +8,13 @@
  * calls here are the real ones.) */
 #include <errno.h>
 #include <netdb.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
 #include <sys/socket.h>
+
+extern int ps4_net_why( const char *name, char *text, size_t size );  /* ps4-kit's ps4_net.cpp */
 
 static const char *console_name( void )
 {
@@ -38,7 +41,19 @@ int ps4_getaddrinfo( const char *node, const char *service, const struct addrinf
     struct addrinfo local = { 0 };
     int ret;
 
-    if (!node || strcasecmp( node, console_name() )) return getaddrinfo( node, service, hints, res );
+    if (!node || strcasecmp( node, console_name() ))
+    {
+        static int told;
+        char why[300];
+
+        /* (v01.59: why, in wine.log; a program that asks again and again says it 30 times at most) */
+        if ((ret = getaddrinfo( node, service, hints, res )) && node && told < 30 && ps4_net_why( node, why, sizeof(why) ))
+        {
+            told++;
+            fprintf( stderr, "wineps4: %s not found (%s)\n", node, why );
+        }
+        return ret;
+    }
     if (hints) local = *hints;
     if (local.ai_family != AF_UNSPEC && local.ai_family != AF_INET) return EAI_NONAME;  /* (no IPv6) */
     local.ai_family = AF_INET;

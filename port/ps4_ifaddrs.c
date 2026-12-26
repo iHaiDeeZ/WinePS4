@@ -344,6 +344,7 @@ struct ps4_route  /* (dlls/nsiproxy.sys/ip.c has it too) */
 static struct
 {
     unsigned int gateway, dns[2];  /* network byte order; 0: none */
+    int ready;                     /* sceNetCtl can be asked */
 } net_info;
 static pthread_once_t net_info_once = PTHREAD_ONCE_INIT;
 
@@ -383,6 +384,7 @@ static void read_net_info( void )
         return;
     }
     ret = sceNetCtlInit();  /* (an error when it was already: then it is) */
+    net_info.ready = 1;
     net_info.gateway = netctl_address( NETCTL_INFO_DEFAULT_ROUTE );
     net_info.dns[0] = netctl_address( NETCTL_INFO_PRIMARY_DNS );
     net_info.dns[1] = netctl_address( NETCTL_INFO_SECONDARY_DNS );
@@ -399,6 +401,24 @@ int ps4_dns_servers( unsigned int *servers, int max )
     for (i = 0; i < 2 && n < max; i++)
         if (net_info.dns[i]) servers[n++] = net_info.dns[i];
     if (!n && max && net_info.gateway) servers[n++] = net_info.gateway;
+    return n;
+}
+
+/* ps4-kit's resolver asks here when libSceNet has no answer (runtime/ps4_net.cpp): the settings as they are now (the
+ * network may have come after the app's start), and the router beside them, which mostly answers names too */
+int ps4_net_dns_servers( unsigned int *servers, int max )
+{
+    static const int codes[] = { NETCTL_INFO_PRIMARY_DNS, NETCTL_INFO_SECONDARY_DNS, NETCTL_INFO_DEFAULT_ROUTE };
+    int n = 0, i, j;
+
+    pthread_once( &net_info_once, read_net_info );
+    if (ps4_outside_process || !net_info.ready) return 0;
+    for (i = 0; i < 3 && n < max; i++)
+    {
+        unsigned int addr = netctl_address( codes[i] );
+        for (j = 0; j < n && servers[j] != addr; j++) ;
+        if (addr && j == n) servers[n++] = addr;
+    }
     return n;
 }
 
