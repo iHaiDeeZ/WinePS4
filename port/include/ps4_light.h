@@ -10,8 +10,16 @@
 
 #define PS4_LIGHT_MIB( n ) ((unsigned long long)(n) << 20)
 
-/* what a launcher's window takes when it is whole, with what the memory guard keeps free over it */
-#define PS4_LIGHT_WEB_FLEXIBLE PS4_LIGHT_MIB( 390 + 96 )
+/* The memory guard ends a launcher's window under this much free flexible memory, another web helper under
+ * PS4_LIGHT_GUARD_OTHER. It was 96 MiB for all: Steam's window, steam.exe and DirectX's setup stood still for minutes
+ * with 100 MiB free (v01.62), and nothing ended the window. */
+#define PS4_LIGHT_GUARD        PS4_LIGHT_MIB( 128 )
+#define PS4_LIGHT_GUARD_OTHER  PS4_LIGHT_MIB( 96 )
+/* what one step of an installer takes of it as it starts (69-73 MiB) */
+#define PS4_LIGHT_STEP         PS4_LIGHT_MIB( 80 )
+/* what a launcher's window takes when it is whole, beside what the guard keeps free and an installer's next step
+ * (v01.63; it went on with 570 MiB free beside DirectX's setup, and grew to 389) */
+#define PS4_LIGHT_WEB_FLEXIBLE (PS4_LIGHT_MIB( 390 ) + PS4_LIGHT_GUARD + PS4_LIGHT_STEP)
 #define PS4_LIGHT_WEB_DIRECT   PS4_LIGHT_MIB( 900 + 512 )
 /* a place of the 7 stays free beside it, for the next step of an installer */
 #define PS4_LIGHT_WEB_PLACES   5
@@ -52,6 +60,7 @@ static inline int ps4_light_outside_first( enum ps4_light_kind kind, int held, c
  * that 7 run) */
 static inline int ps4_light_end_window_first( enum ps4_light_kind kind, const struct ps4_light_room *room )
 {
+    if ((kind == PS4_LIGHT_GAME || kind == PS4_LIGHT_OTHER) && room->flexible < PS4_LIGHT_GUARD + PS4_LIGHT_STEP) return 1;
     if (kind == PS4_LIGHT_GAME) return room->total < PS4_LIGHT_GAME_TOTAL || room->run < PS4_LIGHT_LOCAL_RUN;
     if (kind == PS4_LIGHT_OTHER) return room->total < PS4_LIGHT_LOCAL_TOTAL || room->run < PS4_LIGHT_LOCAL_RUN;
     return 0;
@@ -68,6 +77,12 @@ static inline int ps4_light_hold( int game, long since, const struct ps4_light_r
     if (since >= PS4_LIGHT_HOLD_SECONDS) return 0;
     return room->flexible < PS4_LIGHT_WEB_FLEXIBLE || room->total < PS4_LIGHT_WEB_DIRECT ||
            room->places > PS4_LIGHT_WEB_PLACES;
+}
+
+/* Whether the memory guard ends a web helper with this much free (launcher: Steam's or Epic's window, in light mode) */
+static inline int ps4_light_guard_ends( int launcher, unsigned long long flexible )
+{
+    return flexible < (launcher ? PS4_LIGHT_GUARD : PS4_LIGHT_GUARD_OTHER);
 }
 
 #endif /* PS4_LIGHT_H */

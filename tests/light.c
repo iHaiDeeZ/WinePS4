@@ -147,6 +147,20 @@ int main( void )
     log = (struct ps4_light_room){ PS4_LIGHT_MIB( 700 ), PS4_LIGHT_MIB( 3000 ), PS4_LIGHT_MIB( 3000 ), 6 };
     ok( ps4_light_hold( 0, 5, &log ), "the last place is an installer's" );
 
+    /* v01.62 beside DirectX's setup: the window went on with 570 MiB free, grew from 197 to 389, and at 228 s infinst.exe
+     * started with about 170 left: everything stood at 100 MiB, over the guard's 96 */
+    log = (struct ps4_light_room){ PS4_LIGHT_MIB( 570 ), PS4_LIGHT_MIB( 2600 ), PS4_LIGHT_MIB( 1456 ), 4 };
+    ok( ps4_light_hold( 0, 3, &log ), "held beside DXSETUP" );
+    log.flexible = PS4_LIGHT_MIB( 650 ), log.places = 2;
+    ok( !ps4_light_hold( 0, 3, &log ), "back when it is done" );
+    log = (struct ps4_light_room){ PS4_LIGHT_MIB( 171 ), PS4_LIGHT_MIB( 1648 ), PS4_LIGHT_MIB( 1456 ), 5 };
+    ok( ps4_light_end_window_first( PS4_LIGHT_OTHER, &log ), "ended before the step starts" );
+    ok( !ps4_light_end_window_first( PS4_LIGHT_WEB, &log ) && !ps4_light_end_window_first( PS4_LIGHT_BACKGROUND, &log ), "not for those" );
+    log.flexible = PS4_LIGHT_MIB( 373 );
+    ok( !ps4_light_end_window_first( PS4_LIGHT_OTHER, &log ), "not with 373 MiB free" );
+    ok( ps4_light_guard_ends( 1, PS4_LIGHT_MIB( 100 ) ) && ps4_light_guard_ends( 1, PS4_LIGHT_MIB( 102 ) ), "the guard at 100 MiB" );
+    ok( !ps4_light_guard_ends( 0, PS4_LIGHT_MIB( 100 ) ) && ps4_light_guard_ends( 0, PS4_LIGHT_MIB( 95 ) ), "a game's own web view as before" );
+
     /* the functions: the switch */
     ok( light_mode(), "on by itself" );
     setenv( "WINEPS4_LIGHT_MODE", "0", 1 );
@@ -228,6 +242,14 @@ int main( void )
     memory( 300, 900, 400 );
     held = 0;
     ok( light_place( "C:\\Steam\\Bully.exe", &held, &pool ) == 0 && !held && !there( 701 ), "room before it starts" );
+
+    /* an installer's step with little flexible memory left (v01.62's freeze) */
+    add( 4, 702, WEB, 389, 900, 40 );
+    memory( 171, 1648, 1456 );
+    held = 0;
+    ok( light_place( "C:\\Temp\\infinst.exe", &held, &pool ) == 0 && !there( 702 ) && flexible_free == PS4_LIGHT_MIB( 560 ), "room for the step" );
+    held = 0;
+    ok( light_place( WEB, &held, &pool ) == 1 && held, "and the next window waits" );
 
     printf( "%d checks, %d failed\n", checks, failed );
     return failed != 0;

@@ -3701,3 +3701,19 @@ From a v01.61 session on the Pro (.137): Steam installed Bully with its DirectX 
 - Tests: tests/light.c (that log's figures, and the functions with a table of processes), tests/priority.c, tests/display.cpp, tests/zorder.c.
 - **To look for in the log**: "light mode: X is the game", "steamwebhelper.exe ... ended: a game runs", "(process N) waits", "the window that
   waited ... ends: there is room". Not known: whether Steam leaves a waiting one alone for a whole game.
+
+## v01.63: an installer stood still at 100 MiB (2026-12-26, untested on the console)
+
+v01.62 on the Pro (.137): Bully's DXSETUP again. At 228 s its next step (infinst.exe) started, and from then on Steam, its window and the
+setup did nothing for 220 s, until the log ends. The desktop went on drawing.
+
+- **Flexible memory.** 204 MiB free at 220 s; steamwebhelper.exe grew from 197 to 389 MiB, infinst.exe took 69: 102 MiB, then 100 in every line
+  after. The guard ends the window under 96, so it never did. In earlier logs the figure fell past 96 between two looks (64 to 94), and the
+  window was ended. That the PS4 makes a page fault wait there is what fits; it isn't proven.
+- The window was back too early: 570 MiB were free beside the setup, 486 were asked for.
+- **Now** (port/include/ps4_light.h): the guard ends a launcher's window under 128 MiB (other web helpers: 96 as before); a program or a
+  game that starts with less than 208 free has the window ended first; and a held one goes on with 598 free, not 486. tests/light.c has the
+  figures. Not known: whether a window that already stands in a page fault can be ended.
+- The v01.61 run before it stops at 164 s in the same setup, with no line about an end. Why isn't known: 1648 MiB direct were free.
+- "The data for the following application is corrupted" (CE-42262-6) in the PS4's history that day is for SSFH00001 and SSFH00002, another
+  project's packages, 1.5 and 2.5 minutes after that run's log ends. The installed WinePS4 was read back whole: the same as the package.

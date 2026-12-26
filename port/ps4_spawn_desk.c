@@ -942,7 +942,7 @@ int ps4_pid_local( int pid )
  * which the launcher starts again) that holds the most, once in GUARD_PAUSE seconds. Without printf
  * or the desktop's locks: it runs when anything else may stand. */
 #define GUARD_WARN  (192ull << 20)
-#define GUARD_LOW   (96ull << 20)
+#define GUARD_LOW   PS4_LIGHT_GUARD        /* (a launcher's window; the others: PS4_LIGHT_GUARD_OTHER) */
 #define GUARD_PAUSE 30
 extern void (*ps4_kstate_log)( const char *line );
 
@@ -1169,11 +1169,13 @@ static void *memory_guard( void *arg )
 
             if (locals[i].local_id < 0 || !ps4_is_web_helper( locals[i].image ) || size < most ||
                 size < GUARD_VICTIM_MIN_FLEXIBLE) continue;
+            if (!ps4_light_guard_ends( light_mode() && is_launcher_window( locals[i].image ), free_size )) continue;
             most = size;
             victim = locals[i].pid;
             snprintf( name, sizeof(name), "%s", image_name( locals[i].image ) );
         }
         pthread_mutex_unlock( &locals_lock );
+        if (victim < 0 && !ps4_light_guard_ends( 0, free_size )) continue;
         l.len = 0;
         ps4_line_str( &l, "wineps4: memory guard: " );
         ps4_line_num( &l, (long long)(free_size >> 20) );
