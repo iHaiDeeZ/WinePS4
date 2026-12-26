@@ -12,7 +12,9 @@
  *   are blocked while it is held (a signal handler of Wine's may call wineserver, which may need it).
  * - A wait that can't be met at once takes a wait block (its objects, its thread) into a list in arrival
  *   order and sleeps on its own word with _umtx_op (shared: across processes). Whoever changes an object
- *   takes for the blocks that wait on it what they wait for (as the driver does) and wakes them.
+ *   takes for the blocks that wait on it what they wait for (as the driver does) and wakes them. (v01.58)
+ *   It finds them by the count the object's slot keeps, not by a walk through the whole list, wakes them after
+ *   the unlock, and a woken thread gives its block back without the lock. WINEPS4_SYNC_WALK=1: as before.
  * - A sleeping waiter wakes every 200 ms by itself too: a lost wake-up costs time, not a hang. (v01.57) And
  *   each second it looks whether what it waits for is there and it is still in the list (ns_look_again).
  * - Objects are numbers: PS4NS_ID_BASE | generation << 15 | slot. wineserver frees an object when its last
@@ -21,6 +23,7 @@
  * Settings > Fast waits (WINEPS4_FAST_SYNC=0: off, every wait through wineserver as before). */
 
 #include <errno.h>
+#include <stddef.h>
 #include <pthread.h>
 #include <signal.h>
 #include <stdint.h>
@@ -126,11 +129,14 @@ static void ns_lock( sigset_t *old )
     ps4fs_lock( H, ns_self(), my_pid );
 }
 
-static void ns_unlock( const sigset_t *old )
+/* (v01.58) the threads that go on are woken after the unlock, but before a signal that came meanwhile is
+ * sent again: it may suspend this thread for long */
+static void ns_unlock_wake( const sigset_t *old, struct ps4fs_wakes *wakes )
 {
     unsigned int sigs = ps4fs_unlock( H );
     int sig;
 
+    if (wakes) ps4fs_wake_all( wakes );
     if (ns_mask)
         pthread_sigmask( SIG_SETMASK, old, NULL );
     else if (sigs)
@@ -138,14 +144,18 @@ static void ns_unlock( const sigset_t *old )
             if (sigs & (1u << sig)) pthread_kill( pthread_self(), sig );
 }
 
+static void ns_unlock( const sigset_t *old )
+{
+    ns_unlock_wake( old, NULL );
+}
+
 /* --- objects (include/wine/ps4_fastsync.h) --- */
 
 #define ns_get( id )            ps4fs_get( O, id )
 #define ns_can_take             ps4fs_can_take
 #define ns_take                 ps4fs_take
-#define ns_list_remove( w )     ps4fs_list_remove( H, W, w )
-#define ns_try_meet( w, wake )  ps4fs_try_meet( H, O, W, w, wake )
-#define ns_wake( id )           ps4fs_wake_waiters( H, O, W, id )
+#define ns_list_remove( w )     ps4fs_list_remove( H, O, W, w )
+#define ns_try_meet( w )        ps4fs_try_meet( H, O, W, w, NULL )
 
 static int ns_create( uint32_t type, uint32_t a, uint32_t b )
 {
@@ -210,9 +220,17 @@ void ps4ns_thread_gone( unsigned int tid )
          * The serial tells a thread that isn't quite gone yet (its SIGQUIT is still to come) that the block
          * is no longer its own: it freed or waited on what another thread had taken by then */
         if (!w->used || w->tid != tid) continue;
-        if (!w->state) ns_list_remove( w );
-        w->serial++;
-        w->used = 0;
+        if (!w->state)
+        {
+            ns_list_remove( w );
+            w->serial++;
+            w->used = 0;
+        }
+        else  /* (v01.58: unless its thread is just giving it back itself) */
+        {
+            const uint32_t ticket = w->used;
+            if (ticket && __sync_bool_compare_and_swap( &w->used, ticket, 0 )) w->serial++;
+        }
     }
     i = H->n_broken;
     ns_unlock( &old );
@@ -244,13 +262,17 @@ static int ns_look_again( struct ps4fs_wait *w )
     while (i && i != me && n++ < NS_WAITS) i = W[i - 1].next;
     if (i != me)
     {
-        w->next = 0;
-        w->prev = H->tail;
-        if (H->tail) W[H->tail - 1].next = me; else H->head = me;
-        H->tail = me;
-        ns_try_meet( w, 0 );
+        /* (v01.58) the slots' counts are made again from the list with it */
+        for (i = 0; i < NS_SLOTS; i++) O[i].waits = O[i].waiter = 0;
+        for (i = H->head, n = 0; i && n++ < NS_WAITS; i = W[i - 1].next)
+        {
+            for (uint32_t k = 0; k < W[i - 1].count; k++) ps4fs_count_in( O, W[i - 1].objs[k], i );
+            if (W[i - 1].alert) ps4fs_count_in( O, W[i - 1].alert, i );
+        }
+        ps4fs_list_add( H, O, W, w );
+        ns_try_meet( w );
     }
-    else if (!ns_try_meet( w, 0 )) return 0;
+    else if (!ns_try_meet( w )) return 0;
     H->n_healed++;
     return 1;
 }
@@ -261,6 +283,7 @@ static int ns_wait( struct ntsync_wait_args *args, int all )
     int realtime = args->flags & NTSYNC_WAIT_REALTIME;
     struct ps4fs_wait *w = NULL;
     uint32_t i, n, serial, slices = 0;
+    uint64_t end = 0, left = ~(uint64_t)0;  /* (left: ~0: no end) */
     sigset_t old;
 
     if (args->count > NTSYNC_MAX_WAIT_COUNT) { errno = EINVAL; return -1; }
@@ -300,7 +323,7 @@ static int ns_wait( struct ntsync_wait_args *args, int all )
     }
 
     serial = w->serial + 1;
-    memset( w, 0, sizeof(*w) );
+    memset( w, 0, offsetof( struct ps4fs_wait, serial ) );
     w->serial = serial;
     w->tid = args->owner;
     w->pid = my_pid;
@@ -309,39 +332,40 @@ static int ns_wait( struct ntsync_wait_args *args, int all )
     w->alert = args->alert;
     memcpy( w->objs, ids, args->count * sizeof(*ids) );
     __asm__ volatile( "" ::: "memory" );  /* (used last: a process killed up to here leaves no half-filled block) */
-    w->used = 1;
+    w->used = serial | 0x80000000u;  /* (v01.58: this wait's ticket) */
 
     /* met at once? (the list is touched only if not) */
-    w->prev = H->tail;
-    w->next = 0;
-    if (H->tail) W[H->tail - 1].next = (uint32_t)(w - W) + 1; else H->head = (uint32_t)(w - W) + 1;
-    H->tail = (uint32_t)(w - W) + 1;
-    if (!ns_try_meet( w, 0 ))
+    if (!ps4fs_take_for( O, w ))
     {
-        if (args->pad == 1 || (args->timeout != ~(uint64_t)0 && ns_now( realtime ) >= args->timeout))
+        if (args->pad == 1)
         {
-            ns_list_remove( w );
             w->used = 0;
             ns_unlock( &old );
             errno = ETIMEDOUT;
             return -1;
         }
+        ps4fs_list_add( H, O, W, w );
         H->n_slept++;
         ns_unlock( &old );
+
+        /* (v01.58) the clock, a kernel call, once and not under the lock; pad 2: the timeout counts from now */
+        if (args->pad == 2)
+        {
+            left = args->timeout;
+            end = ns_now( 0 ) + left;
+        }
+        else if (args->timeout != ~(uint64_t)0)
+        {
+            const uint64_t now = ns_now( realtime );
+            end = args->timeout;
+            left = now < end ? end - now : 0;
+        }
 
         while (!w->state && *(volatile unsigned int *)&w->serial == serial)
         {
             struct timespec ts = { 0, 200 * 1000000 };
-            if (args->timeout != ~(uint64_t)0)
-            {
-                uint64_t now = ns_now( realtime );
-                if (now >= args->timeout) break;
-                if (args->timeout - now < 200 * 1000000ull)
-                {
-                    ts.tv_sec = 0;
-                    ts.tv_nsec = (long)(args->timeout - now);
-                }
-            }
+            if (!left) break;
+            if (left < 200 * 1000000ull) ts.tv_nsec = (long)left;
             if (umtx_wait( &w->state, 0, &ts ) == -ETIMEDOUT)
             {
                 if (w->state) H->n_slices++;
@@ -360,6 +384,22 @@ static int ns_wait( struct ntsync_wait_args *args, int all )
                     }
                 }
             }
+            if (left != ~(uint64_t)0 && !w->state)
+            {
+                const uint64_t now = ns_now( args->pad == 2 ? 0 : realtime );
+                left = now < end ? end - now : 0;
+            }
+        }
+        /* (v01.58) met: the answer is there, and the block goes back without the lock, by its ticket: whoever
+         * finds it gone (wineserver took it: this thread is ending) reads no answer */
+        if (w->state && !H->plain)
+        {
+            __sync_synchronize();
+            args->index = w->result;
+            n = w->abandoned;
+            if (!__sync_bool_compare_and_swap( &w->used, serial | 0x80000000u, 0 )) { errno = EINVAL; return -1; }
+            if (n) { errno = EOWNERDEAD; return -1; }
+            return 0;
         }
         ns_lock( &old );
         if (w->serial != serial)  /* wineserver took it: this thread is ending */
@@ -390,11 +430,13 @@ static int ns_wait( struct ntsync_wait_args *args, int all )
 
 int ps4ns_ioctl( int fd, unsigned long request, void *arg )
 {
+    struct ps4fs_wakes wakes;
     struct ps4fs_obj *o;
     sigset_t old;
     int ret = 0, err = 0;
 
     if (!H) { errno = ENODEV; return -1; }
+    wakes.count = 0;
     __sync_fetch_and_add( &H->n_ops, 1 );
 
     switch (request)
@@ -420,6 +462,25 @@ int ps4ns_ioctl( int fd, unsigned long request, void *arg )
         return ns_wait( arg, 0 );
     case NTSYNC_IOC_WAIT_ALL:
         return ns_wait( arg, 1 );
+    case NTSYNC_IOC_EVENT_SET:
+    case NTSYNC_IOC_EVENT_RESET:
+        /* (v01.58) An event that is as the caller wants it already: nothing to change, and no one to wake (a wait
+         * that a set event meets has been met by whoever set it), so no lock. The count above is the barrier that
+         * puts what this thread wrote before it ahead of the look at the event. Not SetEvent on an auto-reset event:
+         * it is set for a moment while another's SetEvent hands it to a waiter, and a second waiter would be left
+         * asleep (tests/fastsync twice) */
+        if (!H->plain && (o = ns_get( fd )) && o->type == T_EVENT)
+        {
+            const uint32_t want = request == NTSYNC_IOC_EVENT_SET, manual = o->b;
+            const uint32_t now = *(volatile uint32_t *)&o->a;
+            if (!now == !want && (!want || manual) && ns_get( fd ) == o)
+            {
+                *(uint32_t *)arg = now;
+                __sync_fetch_and_add( &H->n_quick, 1 );
+                return 0;
+            }
+        }
+        break;
     }
 
     ns_lock( &old );
@@ -434,7 +495,7 @@ int ps4ns_ioctl( int fd, unsigned long request, void *arg )
         if (o->a + *count < o->a || o->a + *count > o->b) { err = EOVERFLOW; break; }
         o->a += *count;
         *count = prev;
-        ns_wake( fd );
+        ps4fs_wake_waiters( H, O, W, fd, &wakes );
         break;
     }
     case NTSYNC_IOC_SEM_READ:
@@ -454,7 +515,7 @@ int ps4ns_ioctl( int fd, unsigned long request, void *arg )
         if (!--o->a)
         {
             o->b = 0;
-            ns_wake( fd );
+            ps4fs_wake_waiters( H, O, W, fd, &wakes );
         }
         break;
     }
@@ -466,7 +527,7 @@ int ps4ns_ioctl( int fd, unsigned long request, void *arg )
         o->a = 0;
         o->b = 0;
         o->dead = 1;
-        ns_wake( fd );
+        ps4fs_wake_waiters( H, O, W, fd, &wakes );
         break;
     }
     case NTSYNC_IOC_MUTEX_READ:
@@ -485,7 +546,7 @@ int ps4ns_ioctl( int fd, unsigned long request, void *arg )
         if (o->type != T_EVENT) { err = EINVAL; break; }
         *prev = o->a;
         o->a = 1;
-        ns_wake( fd );
+        ps4fs_wake_waiters( H, O, W, fd, &wakes );
         if (request == NTSYNC_IOC_EVENT_PULSE) o->a = 0;
         break;
     }
@@ -511,7 +572,7 @@ int ps4ns_ioctl( int fd, unsigned long request, void *arg )
     }
 
 done:
-    ns_unlock( &old );
+    ns_unlock_wake( &old, &wakes );
     if (err) { errno = err; ret = -1; }
     return ret;
 }
@@ -534,8 +595,10 @@ static int ns_map( int fd, int fresh )
     if (fresh)
     {
         memset( p, 0, NS_SIZE );
+        const char *env = getenv( "WINEPS4_SYNC_WALK" );
         H->magic = NS_MAGIC;
         H->server_pid = my_pid;
+        H->plain = env && !strcmp( env, "1" );  /* (v01.58) */
     }
     else if (H->magic != NS_MAGIC)
     {
@@ -616,17 +679,17 @@ int ps4ns_stats( char *buf, int size )
     int len;
 
     if (!H) return snprintf( buf, size, "fast waits off" );
-    len = snprintf( buf, size, "fast waits: %u calls, %u waits (%u slept, %u woken by another, %u woke by their own 200 ms; "
-                    "%u polls answered without the lock), %u objects in use%s; signals %s; "
+    len = snprintf( buf, size, "fast waits: %u calls, %u waits (%u slept, %u woken by another, %u looked at for it%s, "
+                    "%u woke by their own 200 ms; %u polls, sets and resets answered without the lock), %u objects in use%s; signals %s; "
                     "%u calls of 32-bit programs served in their own code (%u polls without the lock), "
                     "%u timer reads and %u yields of theirs without crossing",
-                    H->n_ops, H->n_waits, H->n_slept, H->n_woken, H->n_slices, H->n_quick, H->used,
+                    H->n_ops, H->n_waits, H->n_slept, H->n_woken, H->n_walked, H->plain ? " (all, as before)" : "", H->n_slices, H->n_quick, H->used,
                     H->n_full ? " (the table was FULL)" : "", ns_mask == 1 ? "blocked" : "deferred",
                     H->n_pe, H->n_pe_quick, H->n_pe_qpc, H->n_pe_yield );
     if ((H->n_healed || H->n_broken) && len >= 0 && len < size)
         len += snprintf( buf + len, size - len, "; %u lost wake-ups healed, %u times the table's lock taken from a "
                          "process that died holding it", H->n_healed, H->n_broken );
     H->n_quick = H->n_pe = H->n_pe_quick = H->n_pe_qpc = H->n_pe_yield = 0;
-    H->n_ops = H->n_waits = H->n_slept = H->n_woken = H->n_slices = 0;
+    H->n_ops = H->n_waits = H->n_slept = H->n_woken = H->n_walked = H->n_slices = 0;
     return len;
 }

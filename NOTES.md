@@ -3168,3 +3168,84 @@ vulkan_thunks.c and desktop.cpp compile for the PS4 and use no instruction the J
 **To rebuild**: winevulkan's .dll for i386 and x86_64 and its Unix side (app/), and desktop.cpp. loader_batch.h and the new loader_flat.h are
 generated: `gen-vk-batch.py [--flat] <dlls/winevulkan> <mesa's vk.xml>`. make_vulkan writes the VK_WORDS lines in loader_thunks.c.
 patches/wine-ps4.patch has to be made again. All parts have to be of one version: the batch call's parameters grew by one field.
+
+### What Wine adds on a game's threads (v01.58, Granny Remake measured on a PC; untested on a console)
+
+**Where a frame's crossings go** (PC, RADV without a GPU, the PS4's settings, in the level, capped at 60; 1201 frames):
+- 6,023 crossings into the Unix side a frame. 5,450 of them are SwitchToThread, and 5,336 of those come from one loop:
+  Unreal's render thread waiting for the RHI thread (exe+2fa8355: TryEnterCriticalSection, then SwitchToThread). They are
+  waiting, not work. Without them about 570 a frame: ResetEvent 195, SetEvent 122, WaitForSingleObject 119, thread alerts
+  64, SetThreadPriority 27.
+- **The game thread makes 88 of them a frame** (SetEvent 29, waits 8, GetCursorPos 8, ...). 91% of its user time is the
+  game's own code, the C runtime 2.2%, ntdll 2.9% (both sides); its system time is another 10%, with the kernel's own
+  scheduling in it. So Wine is about 15% of the game thread's frame at most, on the PC: nothing done here can turn 30
+  frames into 60. What limits the frame is the game's code on one Jaguar core.
+- Two of the game thread's crossings a frame are requests to wineserver: SetCursor and WindowFromPoint, 105 to 150 us
+  together on the PC. The game asks for both every frame. Not changed here; the next thing to look at for the game thread.
+- dxvk-cs spends 6-9% of its time at one instruction, the ldmxcsr on the way back from each Vulkan call
+  (__wine_unix_call_dispatcher). It could be skipped when the value is the same. Not changed: that thread isn't the limit.
+- DXVK's frame limiter turns for up to a few ms before each frame, only while the game is at the limit
+  (dxgi.maxFrameRate). Below it, it does not.
+
+**Changed** (each with a switch in Settings > Diagnostics)
+- **Fast waits look only at who waits** (off: WINEPS4_SYNC_WALK=1, when WinePS4 starts). Every SetEvent, ReleaseMutex and
+  ReleaseSemaphore of every program walked the whole list of sleeping waits of all programs, with the table's one lock held,
+  and woke threads (a kernel call each) with it still held. Each object's place in the table knows now how many blocks wait
+  for it, and which one if it is one; nobody waiting means no walk. Threads are woken after the unlock. A wait that has been
+  met gives its block back without the lock, the clock is read once and outside it, and ResetEvent on an event that
+  isn't set, and SetEvent on a manual-reset event that is, change nothing and take no lock. (Not SetEvent on an
+  auto-reset event: it is set for a moment while another thread's SetEvent hands it to a waiter. The first version took
+  that for "set already": two threads asleep on one event, two others setting it at once, and in 958 of 30,000 tries one
+  was left asleep for good. tests/fastsync twice; none in 90,000 now.) The table's layout changed: magic 0x4e535951,
+  class 0x5037; **wow64.dll, ntdll.dll and the eboot must be from the same build**.
+  PC, tests/fastsync cost, 200 threads asleep: one thread's set, take and reset 200 -> 26 ns a call; six threads at once
+  2,500-2,900 -> 1,150-1,400 ns; two threads waking each other 43-56 -> 28-39 us there and back. The old way behind the
+  switch takes as long as v01.57's own code. 200 sleepers is much; a game alone has fewer.
+- **Copying and comparing memory** (off: WINEPS4_FAST_COPY=0). memcpy, memmove and memcmp of ntdll, msvcrt and ucrtbase
+  (both widths) take small sizes with two overlapping loads instead of byte loops and branches, and ntdll's no longer go
+  byte by byte (include/wine/ps4_fastmem.h). PC cycles a call, 64-bit: ucrtbase 24 bytes 26 -> 4, mixed 0-127 bytes
+  116 -> 25, 4 KB 136 -> 102; ntdll 256 bytes 155 -> 17, 16 KB 7,318 -> 407; memcmp of 16 KB in ntdll 16,372 -> 1,059,
+  in ucrtbase 1,411 -> 1,069. memcmp looks at the next 16 bytes only when the ones before are the same, so a program that
+  gives a size past the end of its memory and counts on a difference before it still gets away with it nearly always.
+  tests/crt/memtest.c: millions of random sizes, places and overlaps against a plain loop, none wrong. To rebuild: ntdll,
+  msvcrt, every msvcr* and ucrtbase, both architectures.
+- **A thread's own priority without wineserver** (off: WINEPS4_QUICK_PRIORITY=0). Unreal 5's background workers move between
+  normal and below normal around every task: 27 times a frame, two requests each. A thread that sets its own priority
+  (-2 to 2) keeps the value itself; GetThreadPriority from any thread of the program sees it. The first time through a
+  handle still asks whose it is; closing the handle forgets it. Another program that asks (Task Manager) sees the old value.
+- **The main thread first** (off by default; on: WINEPS4_MAIN_FIRST=1, also on a game's page). A program's first thread gets
+  695 instead of 700, so it takes a core before the program's workers of the same Windows priority, and SetThreadPriority
+  works on it (it has no effect otherwise: the first thread's pthread isn't known there). For Granny Remake to try: in the
+  console's run the game thread stood ready with no core 4-8% of the time. Not for every program, as nothing of it is
+  measured: the PS4 yields only to threads of the same or a higher priority, so a first thread that waits for its workers
+  with SwitchToThread or Sleep(0) would no longer give them its core.
+
+**In the game: no gain to be seen on the PC.** Four runs one after the other on a quiet PC, level start, capped at 60, no GPU
+time, five spans of 10 s each; old is WINEPS4_FAST_COPY=0 and WINEPS4_SYNC_WALK=1. CPU a frame, first and second run: game
+thread 6.39 and 6.80 ms new, 6.59 and 6.41 old; RHI thread 1.86 and 1.89 new, 1.83 and 1.79 old; all threads 37.5 and 38.9
+new, 38.1 and 37.3 old. Two runs of the same code differ by more than new from old, so a gain or a loss of up to about
+5% of the game thread's frame would not show. The gains above are of the functions by themselves. Whether the console gains
+(slower cores, more threads asleep in the table, all programs on one lock) has to be measured there, with each switch on and
+off. The two priority changes don't exist on the PC at all: only tests/priority.c has run them.
+
+**Not changed, and why**
+- The crossing itself: a 64-bit program pays no FS or GS switch on the PS4, only the registers and one xsave (restored only
+  after a context change). At the game thread's 88 crossings a frame it is some tens of microseconds (reasoned).
+- Cores: every thread may run on cores 0-6. Core 0 is the system's and showed 0% of ours, core 1 is shared with it (40%).
+  Threads at 700 hardly get core 1 while the system's run there. Why the system gives nothing of core 0 isn't known.
+- The time from a worker's SetEvent to the waiting thread running on the console is not measured, nor are page faults.
+
+**Tests**: tests/fastsync (new parts turns, twice, mixed, cost; mixed: random waits, signals, pulses and closed objects
+of 16 threads in two processes, and a look at the table some 100,000 times: never a sleeping wait that could be met),
+tests/priority.c, tests/alert, tests/crt/memtest.c. For the first time the fast waits also ran under Wine itself on a PC
+(port/ps4_ntsync.c in place of the kernel's driver, futexes for _umtx_op), and the game with them. Wine's own tests of
+kernel32, ntdll, ucrtbase and msvcrt, both widths: the string, printf, heap, thread and rtl parts pass as before.
+Building such a PC version: SIGUSR1 is 30 on the PS4 and 10 on Linux; ps4fs_lock_sig must know
+the 10, or a suspended thread keeps the table's lock and everything stands still. Two more, neither from this change:
+- kernel32 sync.c:393 and 397 fail with the fast waits, old and new: a mutex whose last handle is closed while one thread
+  owns it and another waits for it. The waiter is not told when the owner dies: the table frees the object with the handle.
+  Not mended; no game known to do it.
+- ntdll's completion port test stood still once under load: its worker was more than 20 ms late, and waited on the next
+  port, which has the closed one's handle value. Held for the test's own race, by its source and by where its threads
+  stood, but it happened with the first version of the new waits, whose SetEvent could lose a wake-up. It didn't come
+  again in 60 runs under load with that mended (nor in 364 of the first version and 1,062 of the old waits), so which it was isn't known.
