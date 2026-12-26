@@ -2930,6 +2930,9 @@ Built and tested on a PC only; no figure below is a console's. Each part has a s
 | The driver | compiled with a profile; no frame pointers in the eboot | at the build: WINEPS4_MESA_PROFILE=0 |
 | GPU hang trace | writes no file while the GPU runs; the full recorder is a switch of its own | RADV_PS4_TRACE=1, RADV_PS4_FLIGHT=1 (both off at first) |
 | Frame rate report | what a frame costs, by thread and place | WINEPS4_FRAME_REPORT=1 (off at first) |
+| Memory from many pieces | programs and the GPU's driver put new memory together from short runs | WINEPS4_VM_PIECES=0; RADV_PS4_PIECES=0 |
+| Shaders in one file | a program's compiled shaders read in one go as it starts, from its second start on | WINEPS4_SHADER_PACK=0 |
+| Reading ahead keeps its place | only with WINEPS4_READ_AHEAD on: the level's data isn't thrown away in the menu | WINEPS4_READ_AHEAD_STEADY=0 |
 | Updates | the newest release is looked up and downloaded to /data/pkg | WINEPS4_UPDATE_CHECK=0, WINEPS4_UPDATE_DOWNLOAD=0 |
 | Starting | a program chosen again while Windows or it starts is started once | - |
 
@@ -2940,8 +2943,9 @@ for that game: the default, so off for the trace, the recorder, the report and M
 on its own one; in the desktop one for the updates (below every program's threads, and it does nothing while one runs).
 
 **A game crashes, stands still or draws wrong and did not in v01.57**: on its page, one after the other, 1. Vulkan command
-thread off, 2. Vulkan call batching off, 3. Fast memory copies off, 4. Quick thread priorities off; then in Settings >
-Diagnostics 5. Fast waits: walk every wait on, and WinePS4 started again. The first that helps names the part. If the GPU hung (the
+thread off, 2. Vulkan call batching off, 3. Graphics memory from many pieces off (first of all for a wrong picture or a GPU
+hang), 4. Fast memory copies off, 5. Quick thread priorities off, 6. Memory from many pieces off; then in Settings > Diagnostics
+7. Fast waits: walk every wait on, and WinePS4 started again. The first that helps names the part. If the GPU hung (the
 program was closed after 2 s, /data/Crema/gpu/gpu-hang.txt), the GPU hang trace for one more run; the flight recorder only
 when the PS4 closed the app and there is no gpu-hang.txt.
 
@@ -2958,6 +2962,10 @@ had put there. A setting saved as RADV_PS4_TRACE=1 stays on, and is the light on
 - The report's samples come with the profiling timer's signal, which the kernel gives to the thread that used the time only when it
   takes it. `vk-commands` had it blocked: on the PC all 455 samples of such a thread were its sleeping neighbour's, whose sleep each one
   also broke off; with the signal taken, none. A thread that works for a game must not block SIGPROF, nor SIGXCPU (hang.log's stacks).
+- The guard kept a priority by thread id, and `vk-commands` could be given an ended thread's id and with it that one's priority: the
+  kit forgets it as a thread starts (ps4_guard_thread_began).
+- A fault on `vk-commands` is no Windows exception (no TEB): ps4-kit's crash handler writes crash.log and would have ended the process with
+  its GPU work running. port/ps4_wine_port.c's ps4_crash_restart ends it like any program. Not tried on a console.
 - With the command thread on, the report has the driver's work under `vk-commands`, and few Vulkan crossings on `dxvk-cs`.
 
 **To rebuild**: everything (Wine's DLLs of both widths, installed; Mesa; the eboot). winevulkan.dll, ntdll.dll, wow64.dll and the eboot must be of
