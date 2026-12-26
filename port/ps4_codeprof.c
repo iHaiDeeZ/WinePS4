@@ -5,7 +5,8 @@
  * 32-bit TEB, so no C library, no TLS, no stack protector. Every 10 s a thread of its own writes to wine.log
  * the busiest threads and, for each, the 4 KiB pages of code they ran most: 32-bit addresses fall in the
  * modules +loaddll lists (Wine debug messages), 64-bit ones in wineps4.bin (its base is in the first line)
- * or the PS4's libraries. Wine's own signals (SIGUSR1 and the faults) are untouched. Local processes only. */
+ * or the PS4's libraries. Wine's own signals (SIGUSR1 and the faults) are untouched. Local processes only.
+ * The frame rate report (ps4_framereport.c) takes its samples from here too, at its own slower pace. */
 
 #include <errno.h>
 #include <pthread.h>
@@ -18,11 +19,13 @@
 #include <sys/ucontext.h>
 #include <unistd.h>
 
+#include "include/ps4_framereport.h"
+
 int ps4_raw_sigaction( int sig, const struct sigaction *act, struct sigaction *old );
 void ps4_thread_name( const char *name );
 
 #define RING 65536
-struct sample { uint64_t rip; uint32_t tid; uint32_t bits32; };
+#define sample ps4_code_sample
 static struct sample ring[RING];
 static volatile uint64_t ring_next;
 
@@ -35,6 +38,9 @@ static volatile uint64_t ring_next;
 # define NO_SSP
 #endif
 
+#ifndef PS4_FRAME_REPORT_PC
+#define SYS_RIP(uc)    ((uc)->uc_mcontext.mc_rip)
+#define SYS_BITS32(uc) (((uc)->uc_mcontext.mc_cs & 0xffff) != 0x43)  /* (the PS4's 64-bit user code selector is 0x43, not Linux's 0x33: anything else is WoW64's 32-bit code) */
 static NO_SSP long raw_thr_self( void )
 {
     long id = 0, ret;
@@ -43,6 +49,38 @@ static NO_SSP long raw_thr_self( void )
     (void)ret;
     return id;
 }
+#else  /* (tests: the same on a PC's Linux) */
+#define SYS_RIP(uc)    ((uc)->uc_mcontext.gregs[REG_RIP])
+#define SYS_BITS32(uc) (((uc)->uc_mcontext.gregs[REG_CSGSFS] & 0xffff) != 0x33)
+static NO_SSP long raw_thr_self( void )
+{
+    long ret;
+    __asm__ volatile( "syscall" : "=a" (ret) : "a" (186 /* gettid */) : "rcx", "r11", "memory", "cc" );
+    return ret;
+}
+#endif
+
+/* Was the thread in the kernel? The timer's signal waits until the thread returns from there, so the address is
+ * the one behind its syscall instruction, or that instruction's own when the call starts again. 0: no; else the
+ * system call's number, from the "mov $number,%eax" before it (0xffff: none seen). Reads the page the thread
+ * runs in, nothing else. (A page fault's time counts for the code that touched the page.) */
+NO_SSP unsigned int ps4_code_in_kernel( const unsigned char *rip )
+{
+    const unsigned char *page = (const unsigned char *)((uintptr_t)rip & ~(uintptr_t)0xfff), *p;
+    int i;
+
+    if (rip - page >= 2 && rip[-2] == 0x0f && rip[-1] == 0x05) p = rip - 2;
+    else if (rip - page <= 0xffe && rip[0] == 0x0f && rip[1] == 0x05) p = rip;
+    else return 0;
+    for (i = 5; i <= 32 && p - i >= page; i++)
+    {
+        const unsigned char *m = p - i;
+        /* mov $imm32,%eax; mov $imm32,%rax (its last five bytes: c0 and the number) */
+        if ((m[0] == 0xb8 || (m[0] == 0xc0 && i <= 30 && m - page >= 1 && m[-1] == 0xc7)) && !m[3] && !m[4] && m[2] < 4 && (m[1] | m[2]))
+            return m[1] | m[2] << 8;
+    }
+    return 0xffff;
+}
 
 static NO_SSP void on_prof( int sig, siginfo_t *info, void *context )
 {
@@ -50,8 +88,9 @@ static NO_SSP void on_prof( int sig, siginfo_t *info, void *context )
     const uint64_t i = __atomic_fetch_add( &ring_next, 1, __ATOMIC_RELAXED ) % RING;
 
     (void)sig; (void)info;
-    ring[i].rip = (uint64_t)uc->uc_mcontext.mc_rip;
-    ring[i].bits32 = (uc->uc_mcontext.mc_cs & 0xffff) != 0x43;  /* (the PS4's 64-bit user code selector is 0x43, not Linux's 0x33: anything else is WoW64's 32-bit code) */
+    ring[i].rip = (uint64_t)SYS_RIP( uc );
+    ring[i].bits32 = SYS_BITS32( uc );
+    ring[i].call = ring[i].bits32 ? 0 : (uint16_t)ps4_code_in_kernel( (const unsigned char *)ring[i].rip );
     ring[i].tid = (uint32_t)raw_thr_self();
 }
 
@@ -146,32 +185,55 @@ static void *report_thread( void *arg )
     return NULL;
 }
 
+/* the profiling timer, a sample every usec of the program's CPU time (the shorter one when two ask): 0, or the
+ * error (negative: the signal's handler, else the timer) */
+int ps4_code_samples_start( unsigned int usec )
+{
+    static unsigned int now;
+    struct sigaction sa;
+    struct itimerval timer;
+
+    if (now && now <= usec) return 0;
+    memset( &sa, 0, sizeof(sa) );
+    sa.sa_sigaction = on_prof;
+    sa.sa_flags = SA_SIGINFO | SA_RESTART | SA_ONSTACK;
+    sigemptyset( &sa.sa_mask );
+    if (ps4_raw_sigaction( SIGPROF, &sa, NULL )) return -errno;
+    timer.it_interval.tv_sec = timer.it_value.tv_sec = 0;
+    timer.it_interval.tv_usec = timer.it_value.tv_usec = usec;
+    if (setitimer( ITIMER_PROF, &timer, NULL )) return errno;
+    now = usec;
+    return 0;
+}
+
+/* the samples since *cursor (0: from the ring's oldest), at most max; those the ring lost are skipped */
+unsigned int ps4_code_samples_next( uint64_t *cursor, struct ps4_code_sample *out, unsigned int max )
+{
+    const uint64_t next = __atomic_load_n( &ring_next, __ATOMIC_ACQUIRE );
+    unsigned int n = 0;
+
+    if (next - *cursor > RING) *cursor = next - RING;
+    for (; *cursor < next && n < max; ++*cursor) out[n++] = ring[*cursor % RING];
+    return n;
+}
+
 void ps4_code_profile_start( const char *program )
 {
     const char *setting = getenv( "WINEPS4_CODE_PROFILE" );
     static char name[64];
-    struct sigaction sa;
-    struct itimerval timer;
     pthread_t thread;
     int ret;
 
     if (!setting || strcmp( setting, "1" )) return;
     snprintf( name, sizeof(name), "%s", program );
-    memset( &sa, 0, sizeof(sa) );
-    sa.sa_sigaction = on_prof;
-    sa.sa_flags = SA_SIGINFO | SA_RESTART | SA_ONSTACK;
-    sigemptyset( &sa.sa_mask );
-    if (ps4_raw_sigaction( SIGPROF, &sa, NULL ))
+    if ((ret = ps4_code_samples_start( 1000 )) < 0)
     {
-        fprintf( stderr, "wineps4: code profile of %s: no SIGPROF handler (%d)\n", name, errno );
+        fprintf( stderr, "wineps4: code profile of %s: no SIGPROF handler (%d)\n", name, -ret );
         return;
     }
     if (pthread_create( &thread, NULL, report_thread, name )) return;
     pthread_detach( thread );
-    timer.it_interval.tv_sec = timer.it_value.tv_sec = 0;
-    timer.it_interval.tv_usec = timer.it_value.tv_usec = 1000;
-    ret = setitimer( ITIMER_PROF, &timer, NULL );
     fprintf( stderr, "wineps4: code profile of %s: the profiling timer %s (%d); ps4_code_profile_start at %p "
              "(wineps4.bin's base = that minus its offset in the ELF)\n", name, ret ? "refused" : "on",
-             ret ? errno : 0, (void *)ps4_code_profile_start );
+             ret, (void *)ps4_code_profile_start );
 }

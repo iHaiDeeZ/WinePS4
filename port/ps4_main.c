@@ -198,6 +198,7 @@ extern void ps4_heartbeat_requests( unsigned int requests );
 extern void ps4_heartbeat_child( int pid, const char *image );
 extern void ps4_kstate_prepare( void );
 extern void ps4_thread_profile_start( void );
+extern void ps4_frame_report_start( const char *program );
 extern void ps4_wine_kstate_report( const char *reason );
 extern void (*ps4_kstate_log)( const char *line );
 extern void ps4_thread_name( const char *name );
@@ -2607,6 +2608,9 @@ static int program_main( int argc, char **argv )
     if (profile_dlls[0]) add_dll_overrides( profile_dlls, profile_program );  /* (v01.33: last, over the others) */
     program_priority( argv[1] );
     program_guard( argv[1] );  /* (before Wine lays out the address space and starts threads) */
+#ifndef WINEPS4_LITE
+    if (!ps4_outside_process && !ps4_is_web_helper( argv[1] )) ps4_frame_report_start( argv[1] );  /* (Settings > Diagnostics > Frame rate report) */
+#endif
     program_folder( argc, argv );
     __wine_main( argc, argv );
     ps4_process_exit_now( 0 );  /* (returning from main would be ps4-kit's exit: the whole app) */

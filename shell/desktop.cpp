@@ -1346,6 +1346,7 @@ const Toggle TOGGLES[] = {
     {"Audio log", "Programs' sound streams in wine.log: their formats, and when one ran dry (the program wrote it late)", "WINEPS4_AUDIO_LOG", "", "0"},
     {"Thread profile", "Every 10 s in wine.log: each program's busiest threads, their CPU time and how often they ran, waited for a core, or slept and on what (the kernel's view, no signals); applies when WinePS4 starts again", "WINEPS4_THREAD_PROFILE", "1", ""},
     {"Code profile", "Every 10 s in wine.log: where each program's busiest threads run (the code they spend their time in: the program's, a DLL's, Wine's), from the kernel's profiling timer; applies to programs started after", "WINEPS4_CODE_PROFILE", "1", ""},
+    {"Frame rate report", "Every 10 s in wine.log, for the program that shows frames: what a frame costs on its busiest threads (work, waits and on what, no core free), which code of the game, DXVK, Wine or the driver the time goes to, its calls into Wine, page faults and the GPU's time; costs a little of the CPU (each report says how much); applies to programs started after", "WINEPS4_FRAME_REPORT", "1", ""},
     {"Syscall profile", "Every 10 s in wine.log: the Windows calls each program crossed into Wine's Unix side for most, and how often (each crossing costs a 32-bit program two system calls on the PS4; what the 32-bit fast paths meet themselves isn't counted): what to make faster next; applies to programs started after", "WINEPS4_SYSCALL_PROFILE", "1", ""},
     {"Full-quality sound resampling", "Wine's own filter when DirectSound changes a sound's rate (GTA San Andreas' engines): smoother highs, but it took a whole PS4 core; off: straight interpolation; applies to programs started after", "WINEPS4_SOUND_FIR", "1", ""},
     {"Performance log", "Every 10 s in wine.log: each process's share of the CPU, the desktop's drawing time, free memory and who holds it", "WINEPS4_PERF_LOG", "", "0"},
@@ -4114,7 +4115,7 @@ const char *const PAGE_TOGGLES[] = {"WINEPS4_REAL_RAM", "WINEPS4_READ_AHEAD", "W
                                     "WINEPS4_FRAMES_DIRECT", "WINEPS4_FRAMES_OVERLAP", "WINEPS4_SCREEN_SCALE", "WINEPS4_FRAMES_ASYNC", "WINEPS4_GDI_SHM", "WINEPS4_LIMITER_SLEEP", "WINEPS4_FAST_SYNC_32", "WINEPS4_ALERT_FUTEX", "WINEPS4_HOLD_SIGNALS", "WINEPS4_FAST_QPC",
                                     "WINEPS4_FAST_YIELD", "WINEPS4_VK_BATCH", "WINEPS4_VK_BATCH_LOG", "WINEPS4_CALL_PROBE",
                                     "WINEPS4_MEDIA", "WINEPS4_MEDIA_DIRECT", "WINEPS4_MEDIA_LOG", "WINEPS4_AUDIO_BUFFER_MS", "WINEPS4_XACT_READ_AHEAD", "WINEPS4_XACT_BANK_OFFSET",
-                                    "WINE_HEAP_DELAY_FREE", "WINE_HEAP_ZERO_MEMORY",
+                                    "WINEPS4_FRAME_REPORT", "WINE_HEAP_DELAY_FREE", "WINE_HEAP_ZERO_MEMORY",
                                     "WINE_HEAP_TOP_DOWN"};
 // (Wine debug messages off for one game: the desktop's own WINEDEBUG, port/ps4_main.c, not none at all)
 const char *const QUIET_WINEDEBUG = "fixme-manipulation,fixme-dwmapi,fixme-appbar,fixme-media,fixme-bcrypt";
@@ -4180,7 +4181,7 @@ const Toggle *toggle_by_key(const std::string &key) {
 // costs a little of the CPU games need), back to off. The light logs that are on by default (budget, keyboard,
 // sockets, Vulkan, audio, performance, TLS) and the reports made only when something goes wrong stay as they are.
 const char *const DIAG_KEYS[] = {"WINEDEBUG", "WINEPS4_VM_LOG", "WINEPS4_FILE_READ_LOG", "WINEPS4_MOUSE_LOG",
-                                 "WINEPS4_THREAD_PROFILE", "WINEPS4_CODE_PROFILE", "WINEPS4_SYSCALL_PROFILE",
+                                 "WINEPS4_THREAD_PROFILE", "WINEPS4_CODE_PROFILE", "WINEPS4_FRAME_REPORT", "WINEPS4_SYSCALL_PROFILE",
                                  "WINEPS4_SERVER_PROFILE", "WINEPS4_VK_BATCH_LOG", "WINEPS4_CODESHARE_PROBE",
                                  "WINEPS4_CALL_PROBE", "RADV_PS4_TRACE", "RADV_PS4_FLIGHT"};
 

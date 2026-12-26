@@ -3009,3 +3009,77 @@ speed".
   lock held, with a second device come and gone. tests/gpu-trace-notice.py: the toast.
 - Not measured: what the trace alone still costs in a game on a console (it waits for each draw before the next). Not tested on
   a console: the marks, the hang's files, the 1.5 s, the toast.
+
+### Frame rate report
+
+Granny Remake's level runs at 33-39 a second (v01.57, logs/run5) with the GPU busy 7.5-10 ms a frame: the main thread is
+the limit, and no log said what it does. Settings > Diagnostics > **Frame rate report** (WINEPS4_FRAME_REPORT=1, also on a
+game's page; off by default) answers it from one run: every 10 s a block in wine.log for the program that shows frames.
+
+What there was, and why it wasn't enough:
+- Code profile: a sample every 1 ms of CPU time (one core's busy thread: 1000 signals a second), printed as 4 KiB pages of
+  absolute addresses. No module, no function, a thread in the kernel looks like one in libkernel's code, no frames.
+- Thread profile: every thread's CPU, ready and asleep in percent and what it slept in (the kernel's word: uwait), for all
+  programs, in long lines. Not per frame.
+- Syscall profile: counts for the whole program, no thread, no time, and not the calls that aren't system calls (all of
+  DXVK's Vulkan calls).
+- 32-bit call test (WINEPS4_CALL_PROBE): measures one kind of call as a program starts. Nothing for this.
+
+A block (scripts/frame-report.py reads them):
+
+    frame report 7 of Game.exe (pid 242): 10.0 s, 351 frames, 35.1 a second, 28.49 ms a frame, the longest 64 ms; GPU ...
+    fr242.7 t ..  the 6 busiest threads (and the main one): ms a frame of CPU, ready with no core, asleep and in what
+    fr242.7 x ..  the busiest two, one always the main thread: crossings into the Unix side a frame and their ms, by name
+    fr242.7 s ..  their samples: game, dxvk, wine (its Windows DLLs), unix (its Unix side and the driver), kernel, other
+    fr242.7 c ..  their 25 places with the most: exe+1a2b3c0 (a function by the DLL's exception table), sys454, unix+...
+                  ("~" for "+": no bounds known; most of the C library in wineps4.bin has no unwind record)
+    fr242.12 r/m  every sixth block, the main thread's last minute: its time by the megabyte of the exe, ~100 places
+
+- The samples are Code profile's (port/ps4_codeprof.c), one every ~11 ms of CPU time. 11 ticks of the kernel's clock, not
+  10: the timer counts all cores' threads at each tick, so a number that shares a factor with the count of busy cores
+  would keep hitting the same core. Is the address behind a syscall instruction, the time was the kernel's, and the call's
+  number is read from the code in front of it.
+- The CPU time is the kernel's own count (exact); ready and asleep are from the looks of the starvation guard, 4 a second,
+  which ps4-kit hands on now (ps4_guard_set_look): 40 looks a block, so a share of 10% is 10 +- 5 in one block, +- 1.4
+  over two minutes. Without a guard the report looks itself.
+- The crossings are counted by the thread itself on the dispatcher's trace path (ntdll/unix/loader.c, no lock), system
+  calls and Unix calls (syscall_trace & 2). Their ms contain their waits, and a call that calls back into the program
+  contains the calls made there: the total can count time twice. The PS4 gives an ended thread's id to the next new
+  one, whose calls go on in the same counters. Only a program that has the report counts (ps4_frame_report_on): not
+  Windows' background programs and launchers' helpers, which inherit the setting.
+- Nothing is reported before the first frame, and what was gathered until then is dropped: the first block is of its own
+  10 s, not of the start.
+- Each line goes to the log in one write of at most 512 bytes (FreeBSD's PIPE_BUF). Lines written with stdio have been
+  torn by other processes' lines in every wine.log of this game so far (2-4 a run).
+- The m lines are there because an engine's time is flat: in Granny's menu on a PC the 25 places had only 58-72% of the
+  main thread's samples, in the level 50-68%; the minute's 90 have 69-77%, the megabytes nearly all of the game's own code.
+- A block is 2.1-3.2 KB, one with the minute's lines 4.6-5.4 KB (the game on a PC; made to stay under 6).
+
+Read it: `python3 scripts/frame-report.py wine.log --from 330 --to 450 --elf <build>/wineps4` (the ELF of that very build:
+names for "unix+..."). "exe+..." are offsets in the game's exe, the same on a PC: perf there says who calls them.
+
+Not seen by it: which function called the one that ran; what the frame thread or a worker is waited for (only that the main
+thread waits, and in which call); code that runs right after a clock tick is met more or less often than its share, as in
+every profile on the kernel's clock. Time in a page fault counts for the code that touched the page.
+
+Tested: tests/framereport.c (53 checks: the kernel test on made-up code, the timer on this machine, joining, classes, the
+waits' sharing out, the unwind table, the minute, a window without frames or looks, the fullest block 5175 bytes),
+tests/framereport-table.py (the script), ps4-kit's guard test ("a look is handed on"). The unwind table's reader on this
+build's ELF: 74652 of its 76960 functions by their own start, 2300 without bounds (musl), 8 (OpenSSL's assembly) by another
+start. In a PC's Wine (tests/framereport-pc.c gives it Linux' figures): a small Direct3D 11 program whose main thread does a
+known piece of work shows it (exe+1480, 3.0 of 3.5 ms), also with a thread made and ended in every frame. Granny Remake
+through its menus into the level: 38 blocks, no crash, 2.1 to 5.4 KB a block (the build before the last changes: crossing
+counters, whole lines, the first window, names without bounds; that run also had other jobs beside it, its ms mean nothing).
+Its shares there: 80% of the main thread's CPU time in the game's own code, 29% in the megabyte at exe+1f00000 (exe+1f456f0
+14%, exe+1f3fc10 7%). perf on another run in the level (4269 samples, no report): 92%, 26%, 19% and 3%: the first function
+and the megabyte hold, the second function's share doesn't.
+Not tested: anything on a PS4; a 32-bit program with a window (a 32-bit console program ran, with and without).
+Cost on a PC: its thread 0.3-0.9% of a core, about 50-180 signals a second, a crossing 28 ns more on a quiet machine and
+40-80 ns on a busy one (32-bit: 105-115). On the PS4 not measured; the block's first line says what its thread took there,
+without the crossings' and signals' part.
+
+Files: port/ps4_framereport.c, port/include/ps4_framereport.h, port/ps4_codeprof.c, ps4_main.c, app/CMakeLists.txt,
+shell/desktop.cpp (the switch, the page's, "Profilers and logs off"); Wine: ntdll/unix (loader.c, virtual.c the modules,
+signal_x86_64.c, server.c, thread.c, unix_private.h), wineps4.drv/vulkan.c (a frame shown); ps4-kit: ps4_kstate.c,
+ps4_kit_diag.h. **To rebuild**: ntdll's and wineps4.drv's Unix sides and the app, no Windows DLL; wineps4.drv/vulkan.c
+changed: remake wine-overlay's copy and patches/wine-ps4.patch.
