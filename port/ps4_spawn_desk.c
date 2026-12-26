@@ -144,12 +144,10 @@ struct local_stats
  * ps4_wine_vm.c). v00.51 ran it out by the fourth (rpcss.exe and steamservice.exe did not start);
  * v00.52 took it to 13 MiB, and a new local process could not start its C library: the PS4 closed
  * the app. Without the room the program goes among the 7. */
-#define OUTSIDE_MIN_POOL (256ull << 20)
+#define OUTSIDE_MIN_POOL PS4_LIGHT_POOL_START
 /* the app's free direct memory (beyond what's kept for it) under which a new program is tried outside
  * the 7 first (ps4_wine_vm.c) */
 #define LOW_DIRECT_MEMORY (384ull << 20)
-/* (v01.62, light mode) a small one that only waits or hosts a console: the pool keeps 100 MiB after it */
-#define OUTSIDE_MIN_POOL_SMALL (160ull << 20)
 extern unsigned long long ps4_vm_direct_free( void );
 extern unsigned long long ps4_vm_direct_run( void );
 extern unsigned long long ps4_vm_direct_total_free( void );
@@ -202,6 +200,75 @@ static int read_msg( int fd, struct local_msg *msg, int timeout_ms )
     return ret == 1 && read_all( fd, msg, sizeof(*msg) );
 }
 
+/* --- ending programs (v01.64) ------------------------------------------------------------------------------------
+ *
+ * sceSystemServiceKillLocalProcess waits until the process is gone. One of its threads may wait in the kernel for
+ * ever (a page fault with the PS4's memory gone), and so did the call: OPTIONS + the touch pad's button on Steam's
+ * window stopped the whole desktop (v01.63). These threads make it, and nobody waits for them. */
+#define ENDERS 4
+#define END_QUEUE 128
+static struct { int id, pid; } end_queue[END_QUEUE];
+static unsigned int end_first, end_count;
+static pthread_mutex_t end_lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t end_cond = PTHREAD_COND_INITIALIZER;
+static pthread_once_t enders_once = PTHREAD_ONCE_INIT;
+int ps4_ending;  /* WinePS4 closes: no program starts any more (ps4_main.c) */
+
+static void *ender( void *arg )
+{
+    (void)arg;
+    ps4_thread_register();
+    ps4_thread_name( "ender" );
+    for (;;)
+    {
+        int id, pid;
+
+        pthread_mutex_lock( &end_lock );
+        while (!end_count) pthread_cond_wait( &end_cond, &end_lock );
+        id = end_queue[end_first].id;
+        pid = end_queue[end_first].pid;
+        end_first = (end_first + 1) % END_QUEUE;
+        end_count--;
+        pthread_mutex_unlock( &end_lock );
+        if (id >= 0) sceSystemServiceKillLocalProcess( app_id, id );
+        if (pid > 0) kill( pid, SIGKILL );
+    }
+    return NULL;
+}
+
+static void start_enders( void )
+{
+    pthread_t thread;
+    int i;
+
+    for (i = 0; i < ENDERS; i++)
+        if (!pthread_create( &thread, NULL, ender, NULL )) pthread_detach( thread );
+}
+
+/* id: the system's number of it (-1: outside the 7); pid: 0 when it ends by itself */
+static void end_process( int id, int pid )
+{
+    int queued = 0;
+
+    if (id < 0)
+    {
+        if (pid > 0) kill( pid, SIGKILL );
+        return;
+    }
+    pthread_once( &enders_once, start_enders );
+    pthread_mutex_lock( &end_lock );
+    if (end_count < END_QUEUE)
+    {
+        end_queue[(end_first + end_count) % END_QUEUE].id = id;
+        end_queue[(end_first + end_count++) % END_QUEUE].pid = pid;
+        queued = 1;
+        pthread_cond_signal( &end_cond );
+    }
+    pthread_mutex_unlock( &end_lock );
+    if (!queued && pid > 0) kill( pid, SIGKILL );
+}
+/* --- (ending programs) --- */
+
 /* a message on a local process's socket: its figures, its exit code, or its end */
 static void control_event( int fd )
 {
@@ -242,8 +309,8 @@ static void control_event( int fd )
         pthread_mutex_unlock( &locals_lock );
         if (end_id >= 0)
         {
-            const int r = sceSystemServiceKillLocalProcess( app_id, end_id );
-            fprintf( stderr, "wineps4: process %d used the GPU: ended by the system (%#x)\n", pid, r );
+            end_process( end_id, 0 );
+            fprintf( stderr, "wineps4: process %d used the GPU: ended by the system\n", pid );
         }
         return;
     }
@@ -256,7 +323,7 @@ static void control_event( int fd )
     locals[i] = locals[--local_count];
     pthread_mutex_unlock( &locals_lock );
     if (local_id >= 0 && !ended_by_system)
-        sceSystemServiceKillLocalProcess( app_id, local_id );  /* (its entry, if the system still has one) */
+        end_process( local_id, 0 );  /* (its entry, if the system still has one) */
     else
     {
         kill( pid, SIGKILL );  /* (a socket closed early: what is left of it) */
@@ -489,14 +556,14 @@ static int start_local( const char *bin, int *sock, int *id_out, int *pid_out )
 /* The desktop starts a process outside the PS4's 7 (/app0/wineps4.bin OUTSIDE_ARG, its socket as
  * descriptor 3, out of the app's budget), and it says HELLO: 1, with *sock and *pid. The first that
  * fails is tried again in the app's budget; when that fails too, none start outside any more. */
-static int start_outside( const char *bin, int *sock, int *pid_out, uint64_t min_pool )
+static int start_outside( const char *bin, int *sock, int *pid_out )
 {
     char *outside_argv[] = { (char *)bin, (char *)OUTSIDE_ARG, NULL };
     static char *no_env[] = { NULL };
     struct local_msg msg;
     int sv[2], pid;
 
-    if (outside_allowed() && outside_pool < min_pool)
+    if (outside_allowed() && outside_pool < OUTSIDE_MIN_POOL)
     {
         char text[512];
         int i, len;
@@ -544,6 +611,70 @@ static int start_outside( const char *bin, int *sock, int *pid_out, uint64_t min
         else outside_state = -1;
     }
     return 0;
+}
+
+/* --- a helper less when the PS4's own memory is nearly gone (v01.64) ---------------------------------------------- */
+
+/* which one goes first: a window that waits, a console's host, Steam's service, another helper; 0: never (Windows
+ * itself). Any of them is less than a PS4 that stands still. */
+static int pool_rank( const char *image, int held )
+{
+    const char *name = image, *p;
+
+    for (p = image; *p; p++) if (*p == '\\' || *p == '/') name = p + 1;
+    if (held) return 4;
+    if (!strcasecmp( name, "conhost.exe" )) return 3;
+    if (!strcasecmp( name, "steamservice.exe" )) return 2;
+    if (!strcasecmp( name, "services.exe" ) || !strcasecmp( name, "winedevice.exe" ) || !strcasecmp( name, "rpcss.exe" ) ||
+        !strcasecmp( name, "plugplay.exe" ) || !strcasecmp( name, "wineboot.exe" )) return 0;
+    return 1;
+}
+
+/* the one outside the 7 to end now (the newest of its kind), 0: none */
+static int pool_victim( char *name, size_t size )
+{
+    int i, best = 0, pid = 0;
+
+    pthread_mutex_lock( &locals_lock );
+    for (i = 0; i < local_count; i++)
+    {
+        const int rank = locals[i].local_id < 0 ? pool_rank( locals[i].image, locals[i].held ) : 0;
+
+        if (!rank || rank < best) continue;
+        best = rank;
+        pid = locals[i].pid;
+        snprintf( name, size, "%s", locals[i].image );
+    }
+    pthread_mutex_unlock( &locals_lock );
+    return pid;
+}
+
+/* twice a second: under PS4_LIGHT_POOL_LOW for 2 s, one ends, the next after 3 s if that wasn't enough */
+static void *pool_guard( void *arg )
+{
+    char name[260];
+    int low = 0, told = 0, pid;
+
+    (void)arg;
+    ps4_thread_register();
+    ps4_thread_name( "pool guard" );
+    for (;;)
+    {
+        unsigned long long pool;
+
+        nanosleep( &(struct timespec){ 0, 500000000 }, NULL );
+        pool = __atomic_load_n( &outside_pool, __ATOMIC_RELAXED );
+        if (pool >= PS4_LIGHT_POOL_LOW) { low = told = 0; continue; }
+        if (++low < 4) continue;
+        if ((pid = pool_victim( name, sizeof(name) )))
+        {
+            kill( pid, SIGKILL );  /* (not the system's to end: it may stand already) */
+            fprintf( stderr, "wineps4: the PS4's own memory is down to %llu MiB: %s (process %d) ended\n", pool >> 20, name, pid );
+            low = -2;
+        }
+        else if (!told++) fprintf( stderr, "wineps4: the PS4's own memory is down to %llu MiB, and no helper to end\n", pool >> 20 );
+    }
+    return NULL;
 }
 
 /* --- light mode (v01.62; Settings > Apps > Light mode while games run, WINEPS4_LIGHT_MODE=0: off) -----------------
@@ -637,7 +768,7 @@ static int end_window( const char *why, int with_held )
 }
 
 /* before a process starts: room is made for it if it needs some; returns whether it is tried outside the 7 first */
-static int light_place( const char *image, int *held, uint64_t *min_pool )
+static int light_place( const char *image, int *held )
 {
     struct ps4_light_room room;
     enum ps4_light_kind kind = background_program( image ) ? PS4_LIGHT_BACKGROUND : ps4_is_web_helper( image ) ? PS4_LIGHT_WEB :
@@ -648,7 +779,6 @@ static int light_place( const char *image, int *held, uint64_t *min_pool )
         *held = light_hold();
         if (!*held) __atomic_store_n( &window_ended, -1, __ATOMIC_SEQ_CST );
     }
-    if (*held || !strcasecmp( image_name( image ), "conhost.exe" )) *min_pool = OUTSIDE_MIN_POOL_SMALL;
     light_room( &room );
     if (ps4_light_end_window_first( kind, &room ) && end_window( "its memory is needed for a program that starts", 0 ))
     {
@@ -733,13 +863,13 @@ int ps4_local_spawn( char *const argv[], char *const envp[], int fd0, int fd1, i
     struct iovec iov;
     int sock = -1, fds[4], nfds = 0, i, id = -1, pid = -1, ret = -EIO, started, outside_now = 0;
     int held = 0, outside_first;
-    uint64_t min_pool = OUTSIDE_MIN_POOL;
     char *strings = NULL, *p;
 
     { void ps4_codeshare_probe_init( void ); ps4_codeshare_probe_init(); }  /* (Settings > Diagnostics > Shared code test) */
     const char *bin;
     size_t size = 0;
 
+    if (__atomic_load_n( &ps4_ending, __ATOMIC_SEQ_CST )) return -ECANCELED;  /* (WinePS4 closes) */
     if (local_state < 0) return -ENOSYS;
     if (app_id < 0 && (app_id = sceSystemServiceGetAppIdOfBigApp()) < 0)
     {
@@ -750,7 +880,7 @@ int ps4_local_spawn( char *const argv[], char *const envp[], int fd0, int fd1, i
     char live[sizeof(live_env) / sizeof(live_env[0])][256];
     const int live_count = live_env_values( live );
 
-    if (light_mode()) outside_first = light_place( image, &held, &min_pool );
+    if (light_mode()) outside_first = light_place( image, &held );
     else outside_first = background_program( image ) || ps4_vm_direct_free() < LOW_DIRECT_MEMORY;
 
     for (i = 0; argv[i]; i++) size += strlen( argv[i] ) + 1;
@@ -775,7 +905,7 @@ int ps4_local_spawn( char *const argv[], char *const envp[], int fd0, int fd1, i
      * Windows' memory from it, one outside takes the system's pool instead: v00.58's helpers, started
      * with little of it left, took the rest and Steam's web helper died); in light mode ps4_light.h's rule */
     bin = program_image_file( image );
-    started = outside_first && start_outside( bin, &sock, &pid, min_pool );
+    started = outside_first && start_outside( bin, &sock, &pid );
     if (!started)
     {
         int local = start_local( bin, &sock, &id, &pid );
@@ -785,7 +915,7 @@ int ps4_local_spawn( char *const argv[], char *const envp[], int fd0, int fd1, i
         if (local == -1 && light_mode() && !is_launcher_window( image ) && end_window( "the PS4's 7 processes are taken", 1 ))
             for (i = 0; i < 10 && (local = start_local( bin, &sock, &id, &pid )) == -1; i++)
                 nanosleep( &(struct timespec){ 0, 200000000 }, NULL );
-        if (local == -1 && start_outside( bin, &sock, &pid, min_pool )) started = 1;
+        if (local == -1 && start_outside( bin, &sock, &pid )) started = 1;
         else if (local == 1) started = 1;
         else
         {
@@ -849,7 +979,7 @@ int ps4_local_spawn( char *const argv[], char *const envp[], int fd0, int fd1, i
     goto done;
 
 failed:
-    if (id >= 0) sceSystemServiceKillLocalProcess( app_id, id );
+    if (id >= 0) end_process( id, 0 );
     else kill( pid, SIGKILL );
     if (id >= 0 && !local_state)  /* (the first one: the PS4 starts them, but not this way) */
     {
@@ -871,10 +1001,26 @@ int ps4_local_kill_all( void )
     pthread_mutex_lock( &locals_lock );
     for (n = 0; n < local_count; n++) ids[n] = locals[n].local_id, pids[n] = locals[n].pid;
     pthread_mutex_unlock( &locals_lock );
-    for (i = 0; i < n; i++)
+    for (i = 0; i < n; i++) end_process( ids[i], pids[i] );
+    return n;
+}
+
+/* (v01.64) the ones outside the 7, first of all as WinePS4 closes, by the kernel's hand alone: what they held is the
+ * PS4's again, so that a program that waits for memory in the kernel can end. How many were there; 1 s at most. */
+int ps4_outside_end_all( void )
+{
+    int pids[MAX_PROCS], n = 0, i, waited;
+
+    pthread_mutex_lock( &locals_lock );
+    for (i = 0; i < local_count; i++) if (locals[i].local_id < 0) pids[n++] = locals[i].pid;
+    pthread_mutex_unlock( &locals_lock );
+    for (i = 0; i < n; i++) kill( pids[i], SIGKILL );
+    for (waited = 0, i = n; i && waited < 100; waited++)
     {
-        if (ids[i] >= 0) sceSystemServiceKillLocalProcess( app_id, ids[i] );
-        kill( pids[i], SIGKILL );
+        nanosleep( &(struct timespec){ 0, 10000000 }, NULL );
+        pthread_mutex_lock( &locals_lock );
+        i = outside_count();
+        pthread_mutex_unlock( &locals_lock );
     }
     return n;
 }
@@ -916,8 +1062,7 @@ void ps4_local_kill( int pid )
     for (i = 0; i < local_count; i++)
         if (locals[i].pid == pid) id = locals[i].local_id;
     pthread_mutex_unlock( &locals_lock );
-    if (id >= 0) sceSystemServiceKillLocalProcess( app_id, id );
-    kill( pid, SIGKILL );
+    end_process( id, pid );
 }
 
 /* Is pid one of the app's local processes (among the PS4's 7, not outside)? wineserver's sections in
@@ -1210,6 +1355,8 @@ void ps4_memory_guard_start( void )
     pthread_t thread;
 
     if (!pthread_create( &thread, NULL, light_thread, NULL )) pthread_detach( thread );
+    if (!pthread_create( &thread, NULL, pool_guard, NULL )) pthread_detach( thread );
+    pthread_once( &enders_once, start_enders );
     if (setting && !strcmp( setting, "0" )) return;
     if (!pthread_create( &thread, NULL, memory_guard, NULL )) pthread_detach( thread );
 }

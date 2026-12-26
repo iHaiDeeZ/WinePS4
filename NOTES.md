@@ -3717,3 +3717,21 @@ setup did nothing for 220 s, until the log ends. The desktop went on drawing.
 - The v01.61 run before it stops at 164 s in the same setup, with no line about an end. Why isn't known: 1648 MiB direct were free.
 - "The data for the following application is corrupted" (CE-42262-6) in the PS4's history that day is for SSFH00001 and SSFH00002, another
   project's packages, 1.5 and 2.5 minutes after that run's log ends. The installed WinePS4 was read back whole: the same as the package.
+
+## v01.64: the PS4 stood with WinePS4, and closing it didn't end (2026-12-26, untested on the console)
+
+v01.63 on the Pro (.137): Steam couldn't be clicked or closed 97 s after the start, DXSETUP stood, then the whole PS4. hang.log this time.
+
+- **The PS4's own memory, not the app's** (the section above, v01.63, blames the wrong one: 150 MiB of it were free and a new page came
+  in 0 ms). The processes outside the 7 share theirs with the PS4's own programs. DXSETUP's first thread slept in the kernel's pflt1 for 97 s, all 86 of
+  steamwebhelper.exe's were stopped (being ended). That pool had 120 MiB in every line from 97 s on; 104 in v01.62's freeze; never under 162 in
+  v01.61's session, where the same installer went through. What pflt1 is isn't known by name; the figures are what points there.
+- **v01.62 did it**: conhost.exe was let outside with 160 MiB free, 256 before. One there takes 100-134.
+- **Now** a program starts outside with 320 MiB free (none with less), Wine's memory there stops at 160, and under 144 for 2 s one helper ends every
+  3 s: a waiting window, conhost, Steam's service, others; never services, winedevice, rpcss (pool_guard).
+- **End task stood**: sceSystemServiceKillLocalProcess waits until the process is gone. The desktop's loop called it (OPTIONS + the touch pad's button)
+  and slept in IpmWEf0. Four threads make the call now (end_process), nobody waits for them.
+- **Closing**: the ones outside the 7 are killed first, which gives the PS4 its memory back, so a program that waits for a page can end; then the
+  rest, 10 s at most (3 before). A start that stands no longer holds the lock for ever. Closed from the PS4's own menu, the PS4 ends the programs in its
+  order: what helps there is the pool's limit alone.
+- Tests: tests/end.c (the system's call never comes back), tests/light.c (the pool's figures).

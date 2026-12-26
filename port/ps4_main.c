@@ -929,6 +929,8 @@ extern pthread_mutex_t ps4_spawn_lock;
 extern int ps4_spawn_broker_start( void );
 extern int ps4_local_spawn( char *const argv[], char *const envp[], int fd0, int fd1, int fd2, int server_fd );
 extern int ps4_local_kill_all( void );
+extern int ps4_outside_end_all( void );
+extern int ps4_ending;
 extern void ps4_local_kill( int pid );
 extern int ps4_local_child( int argc, char **argv );
 extern int ps4_local_child_setup( int outside, int *argc_out, char ***argv_out );
@@ -1084,9 +1086,11 @@ void ps4_end_programs( void )
 {
     extern int ps4_ended_count, ps4_end_done;
     const struct ps4_input_record record = { PS4_INPUT_END_PROGRAMS };
-    int i, waited, total, locals;
+    int i, waited, total, locals, outside, locked;
 
     if (!wine_ready) return;
+    __atomic_store_n( &ps4_ending, 1, __ATOMIC_SEQ_CST );
+    outside = ps4_outside_end_all();  /* (v01.64: first, their memory lets the others end) */
     if (__atomic_load_n( &ps4_wineserver_stopped, __ATOMIC_SEQ_CST ))
         logf_( "wineps4: wineserver has stopped\n" );
     else if (!ps4_server_input( &record ))
@@ -1097,15 +1101,18 @@ void ps4_end_programs( void )
         if (!ps4_end_done) logf_( "wineps4: wineserver did not end the programs\n" );
         else logf_( "wineps4: wineserver ended %d processes\n", ps4_ended_count );
     }
-    pthread_mutex_lock( &ps4_spawn_lock );  /* (none starts from here on) */
+    /* (none starts from here on. v01.64: a start that stands doesn't hold this up; ps4_ending refuses the next) */
+    for (waited = 0; (locked = !pthread_mutex_trylock( &ps4_spawn_lock )) == 0 && waited < 200; waited++) usleep( 10000 );
+    if (!locked) logf_( "wineps4: a program's start stands: closing without it\n" );
     locals = ps4_local_kill_all();
     pthread_mutex_lock( &children_lock );
     total = child_count;
     for (i = 0; i < child_count; i++) kill( children[i], SIGKILL );
     pthread_mutex_unlock( &children_lock );
-    for (waited = 0; waited < 300 && children_left(); waited++) usleep( 10000 );
-    if (children_left()) logf_( "wineps4: %d of %d processes still there after 3 s\n", children_left(), total );
-    else logf_( "wineps4: all %d processes ended (%d local)\n", total, locals );
+    /* (v01.64: 10 s, 3 before. The PS4 can't close an app one of whose processes still ends, and says so for ever) */
+    for (waited = 0; waited < 1000 && children_left(); waited++) usleep( 10000 );
+    if (children_left()) logf_( "wineps4: %d of %d processes still there after 10 s\n", children_left(), total );
+    else logf_( "wineps4: all %d processes ended (%d local, %d outside first) in %d ms\n", total + outside, locals, outside, waited * 10 );
     usleep( 200000 );  /* (the log's thread writes it out) */
 }
 

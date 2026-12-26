@@ -153,7 +153,7 @@ static unsigned long long backed_direct, backed_flexible;  /* pages */
 extern int ps4_outside_process;
 static int flexible_only;
 static unsigned long long flexible_max = (256u << 20) >> PAGE_SHIFT;  /* pages */
-#define OUTSIDE_POOL_FLOOR ((size_t)128 << 20)
+#define OUTSIDE_POOL_FLOOR ((size_t)160 << 20)  /* (v01.64; 128 before: ps4_light.h, PS4_LIGHT_POOL_LOW) */
 
 /* the level-2 block of a GiB whose every page is reserved, which has no table of its own yet (one is
  * 256 KiB: Chromium reserves 32 GiB at once, v00.50) */

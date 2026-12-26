@@ -79,6 +79,13 @@ static inline int ps4_light_hold( int game, long since, const struct ps4_light_r
            room->places > PS4_LIGHT_WEB_PLACES;
 }
 
+/* The memory the processes outside the 7 share is the PS4's own programs' too: its menu, the closing of apps. With
+ * 104 and 120 MiB of it free for good (v01.62, v01.63) page faults waited for ever, Steam's window couldn't be ended,
+ * and the PS4 stood; with 162 and more an installer went through (v01.61). One process there takes 100-134 MiB: a new
+ * one starts with PS4_LIGHT_POOL_START free, and under PS4_LIGHT_POOL_LOW a helper is ended (v01.64). */
+#define PS4_LIGHT_POOL_START PS4_LIGHT_MIB( 320 )
+#define PS4_LIGHT_POOL_LOW   PS4_LIGHT_MIB( 144 )
+
 /* Whether the memory guard ends a web helper with this much free (launcher: Steam's or Epic's window, in light mode) */
 static inline int ps4_light_guard_ends( int launcher, unsigned long long flexible )
 {

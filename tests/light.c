@@ -1,10 +1,11 @@
 /* Host test of light mode (v01.62): port/include/ps4_light.h's decisions with the figures of a console's log (Steam
  * installing Bully's DirectX and Visual C++ on v01.61), and port/ps4_spawn_desk.c's own functions for it, taken from
  * the source, with a table of processes here in place of the PS4's. From the repository root:
- * sed -n '/^\/\* --- light mode (v01.62/,/^\/\* Has the PS4 start argv/p' port/ps4_spawn_desk.c | sed '$d' > /tmp/light-source.h
+ * sed -n '/^\/\* --- a helper less/,/^\/\* Has the PS4 start argv/p' port/ps4_spawn_desk.c | sed '$d' > /tmp/light-source.h
  * clang -O1 -g -Wall -fsanitize=address,undefined -Iport/include -DSOURCE='"/tmp/light-source.h"' tests/light.c \
  *     -o /tmp/wineps4-light -lpthread && /tmp/wineps4-light */
 #include <errno.h>
+#include <signal.h>
 #include <pthread.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -28,7 +29,7 @@ static int local_count;
 static uint64_t flexible_free, direct_free, direct_run;
 static int presents[1000], notices, kills, last_killed;
 
-#define OUTSIDE_MIN_POOL_SMALL (160ull << 20)
+static uint64_t outside_pool = ~0ull;
 static int sceKernelAvailableFlexibleMemorySize( size_t *size ) { *size = flexible_free; return 0; }
 static unsigned long long ps4_vm_direct_total_free( void ) { return direct_free; }
 static unsigned long long ps4_vm_direct_run( void ) { return direct_run; }
@@ -81,7 +82,11 @@ int ps4_is_game_image( const char *image )
     return is( image, l );
 }
 
+static int fake_kill( int pid, int sig );
+#define kill fake_kill
 #include SOURCE
+#undef kill
+static int fake_kill( int pid, int sig ) { (void)sig; ps4_local_kill( pid ); outside_pool = ~0ull; return 0; }
 
 static int add( int id, int pid, const char *image, int flexible, int memory, long age )
 {
@@ -122,7 +127,6 @@ int main( void )
 {
     struct ps4_light_room log = { PS4_LIGHT_MIB( 513 ), PS4_LIGHT_MIB( 1969 ), PS4_LIGHT_MIB( 570 ), 4 };
     pthread_t thread;
-    uint64_t pool;
     int held;
 
     /* v01.61 at 2096 s: 1969 MiB free, the largest run 570: Steam's window went outside the 7 and never started */
@@ -181,11 +185,11 @@ int main( void )
     add( 7, 577, "C:\\windows\\system32\\msiexec.exe", 60, 64, 6 );
     ok( end_window( "test", 1 ) == 575 && !there( 575 ), "its window gives its place" );
     ok( !end_window( "test", 1 ), "there is no other" );
-    held = 0, pool = 1;
-    ok( light_place( WEB, &held, &pool ) == 1 && held && pool == OUTSIDE_MIN_POOL_SMALL, "Steam's next one is held" );
+    held = 0;
+    ok( light_place( WEB, &held ) == 1 && held, "Steam's next one is held" );
     ok( window_ended >= 0, "the hold goes on" );
-    held = 0, pool = 1;
-    ok( light_place( "C:\\Games\\msedgewebview2.exe", &held, &pool ) == 0 && !held, "a game's own web view isn't" );
+    held = 0;
+    ok( light_place( "C:\\Games\\msedgewebview2.exe", &held ) == 0 && !held, "a game's own web view isn't" );
 
     /* the light mode's thread: a held window beside a setup, then the setup ends */
     add( -1, 578, WEB, 47, 10, 0 );
@@ -198,7 +202,7 @@ int main( void )
     wait_for( !there( 578 ) );
     ok( !there( 578 ), "ended once there is room: Steam starts one that goes on" );
     held = 0;
-    ok( light_place( WEB, &held, &pool ) == 0 && !held && window_ended == -1, "and that one goes on" );
+    ok( light_place( WEB, &held ) == 0 && !held && window_ended == -1, "and that one goes on" );
 
     /* a game: its window ends when it has shown frames, not before */
     add( 3, 579, WEB, 285, 1000, 60 );
@@ -214,7 +218,7 @@ int main( void )
     ok( notices == 1, "told once" );
     ok( light_game == 600, "the game" );
     held = 0;
-    ok( light_place( WEB, &held, &pool ) == 1 && held, "held while it runs" );
+    ok( light_place( WEB, &held ) == 1 && held, "held while it runs" );
     add( -1, 580, WEB, 47, 10, 0 );
     locals[local_count - 1].held = 1;
     memory( 700, 3000, 2000 );
@@ -241,15 +245,41 @@ int main( void )
     add( 3, 701, WEB, 285, 900, 60 );
     memory( 300, 900, 400 );
     held = 0;
-    ok( light_place( "C:\\Steam\\Bully.exe", &held, &pool ) == 0 && !held && !there( 701 ), "room before it starts" );
+    ok( light_place( "C:\\Steam\\Bully.exe", &held ) == 0 && !held && !there( 701 ), "room before it starts" );
 
     /* an installer's step with little flexible memory left (v01.62's freeze) */
     add( 4, 702, WEB, 389, 900, 40 );
     memory( 171, 1648, 1456 );
     held = 0;
-    ok( light_place( "C:\\Temp\\infinst.exe", &held, &pool ) == 0 && !there( 702 ) && flexible_free == PS4_LIGHT_MIB( 560 ), "room for the step" );
+    ok( light_place( "C:\\Temp\\infinst.exe", &held ) == 0 && !there( 702 ) && flexible_free == PS4_LIGHT_MIB( 560 ), "room for the step" );
     held = 0;
-    ok( light_place( WEB, &held, &pool ) == 1 && held, "and the next window waits" );
+    ok( light_place( WEB, &held ) == 1 && held, "and the next window waits" );
+
+    /* the PS4's own memory (v01.62: 104 MiB for good, v01.63: 120; v01.61's installer went through with 162) */
+    {
+        char name[260];
+        pthread_t guard;
+
+        ok( PS4_LIGHT_MIB( 120 ) < PS4_LIGHT_POOL_LOW && PS4_LIGHT_MIB( 162 ) >= PS4_LIGHT_POOL_LOW, "low" );
+        ok( PS4_LIGHT_POOL_START - PS4_LIGHT_MIB( 134 ) > PS4_LIGHT_MIB( 160 ), "a new one leaves enough" );
+        local_count = 0;
+        add( -1, 801, "services.exe", 0, 60, 90 );
+        add( -1, 802, "winedevice.exe", 0, 82, 90 );
+        add( -1, 803, "rpcss.exe", 0, 53, 90 );
+        ok( !pool_victim( name, sizeof(name) ), "never Windows itself" );
+        add( -1, 804, "C:\\Steam\\bin\\SteamService.exe", 0, 64, 60 );
+        add( 3, 805, "conhost.exe", 0, 44, 30 );
+        ok( pool_victim( name, sizeof(name) ) == 804, "not one among the 7" );
+        add( -1, 806, "conhost.exe", 0, 44, 30 );
+        ok( pool_victim( name, sizeof(name) ) == 806, "a console's host first" );
+        __atomic_store_n( &outside_pool, PS4_LIGHT_MIB( 162 ), __ATOMIC_SEQ_CST );
+        ok( !pthread_create( &guard, NULL, pool_guard, NULL ), "thread" );
+        usleep( 3000000 );
+        ok( there( 806 ), "nothing ends with 162 MiB" );
+        __atomic_store_n( &outside_pool, PS4_LIGHT_MIB( 120 ), __ATOMIC_SEQ_CST );
+        wait_for( !there( 806 ) );
+        ok( !there( 806 ) && there( 804 ) && there( 801 ) && there( 802 ) && there( 803 ), "one ends with 120" );
+    }
 
     printf( "%d checks, %d failed\n", checks, failed );
     return failed != 0;
