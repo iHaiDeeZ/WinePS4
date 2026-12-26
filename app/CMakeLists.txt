@@ -195,7 +195,7 @@ endforeach()
 # --- The desktop ---------------------------------------------------------------------------------
 # A Windows 11-style desktop on the CPU (shell/), with HENkaku's canvas (ps4_canvas.cpp).
 set(SHELL_DIR ${CMAKE_CURRENT_LIST_DIR}/../shell)
-add_library(wine_shell OBJECT ${SHELL_DIR}/desktop.cpp ${SHELL_DIR}/library.cpp ${SHELL_DIR}/gameprofile.cpp ${SHELL_DIR}/d3dversions.cpp ${SHELL_DIR}/tricks.cpp ${SHELL_DIR}/nosteam.cpp ${SHELL_DIR}/screen.cpp ${SHELL_DIR}/input.cpp ${SHELL_DIR}/keyboard.cpp ${SHELL_DIR}/fileops.cpp ${SHELL_DIR}/picture.cpp ${SHELL_DIR}/winwindows.cpp
+add_library(wine_shell OBJECT ${SHELL_DIR}/desktop.cpp ${SHELL_DIR}/library.cpp ${SHELL_DIR}/gameprofile.cpp ${SHELL_DIR}/d3dversions.cpp ${SHELL_DIR}/webget.cpp ${SHELL_DIR}/updates.cpp ${SHELL_DIR}/tricks.cpp ${SHELL_DIR}/nosteam.cpp ${SHELL_DIR}/screen.cpp ${SHELL_DIR}/input.cpp ${SHELL_DIR}/keyboard.cpp ${SHELL_DIR}/fileops.cpp ${SHELL_DIR}/picture.cpp ${SHELL_DIR}/winwindows.cpp
     ${SHELL_DIR}/exeicon.cpp ${SHELL_DIR}/hwkeyboard.cpp ${SHELL_DIR}/usbmouse.cpp ${SHELL_DIR}/gamepad.cpp ${SHELL_DIR}/ps4_canvas.cpp ${SHELL_DIR}/stb_impl.c)
 # FFmpeg for the pictures stb can't read (WebP, HEIC, TIFF, ...), WINEPS4_FFMPEG above
 target_include_directories(wine_shell BEFORE PRIVATE ${SHELL_DIR} ${SHELL_DIR}/compat ${SHELL_DIR}/third_party ${WINEPS4_FFMPEG}/include ${PS4_SYSROOT}/include)
@@ -208,7 +208,7 @@ add_executable(wineps4 ${PORT}/ps4_main.c ${PORT}/ps4_wine_port.c ${PORT}/ps4_wi
     $<TARGET_OBJECTS:wine_ntdll_unix> ${SERVER_ONE} ${win32u_ONE} ${wineps4drv_ONE} ${MODULE_UNIXLIB_OBJECTS} $<TARGET_OBJECTS:wine_shell>)
 add_dependencies(wineps4 wine_server_one win32u_one wineps4drv_one ${MODULE_UNIXLIB_TARGETS})
 target_include_directories(wineps4 BEFORE PRIVATE ${PORT}/include ${WINE_SRC}/include ${WINEPS4_FREETYPE}/include)
-# (v01.46: libcurl and libzstd for the desktop's Direct3D version downloads, shell/d3dversions.cpp)
+# (v01.46: libcurl and libzstd for the desktop's downloads, shell/webget.cpp and d3dversions.cpp)
 target_link_libraries(wineps4 PRIVATE ${WINEPS4_FREETYPE}/lib/libfreetype.a ${PS4_SYSROOT}/lib/libcurl.a ${PS4_SYSROOT}/lib/libzstd.a ${PS4_SYSROOT}/lib/libz.a ${PS4_SYSROOT}/lib/libssl.a ${PS4_SYSROOT}/lib/libcrypto.a)
 target_compile_definitions(wineps4 PRIVATE WINEPS4_VERSION="${WINEPS4_VERSION}" WINE_APP_DIR="${WINE_APP_DIR}")
 target_compile_options(wineps4 PRIVATE -U__FreeBSD__)
@@ -252,7 +252,7 @@ add_executable(wineps4lite ${PORT}/ps4_main.c ${PORT}/ps4_wine_port.c ${PORT}/ps
     $<TARGET_OBJECTS:wine_ntdll_unix> ${SERVER_ONE} ${win32u_ONE} ${wineps4drvlite_ONE} ${MODULE_UNIXLIB_OBJECTS_LITE} $<TARGET_OBJECTS:wine_shell>)
 add_dependencies(wineps4lite wine_server_one win32u_one wineps4drvlite_one ${MODULE_UNIXLIB_TARGETS})
 target_include_directories(wineps4lite BEFORE PRIVATE ${PORT}/include ${WINE_SRC}/include ${WINEPS4_FREETYPE}/include)
-# (v01.46: libcurl and libzstd for the desktop's Direct3D version downloads, shell/d3dversions.cpp)
+# (v01.46: libcurl and libzstd for the desktop's downloads, shell/webget.cpp and d3dversions.cpp)
 target_link_libraries(wineps4lite PRIVATE ${WINEPS4_FREETYPE}/lib/libfreetype.a ${PS4_SYSROOT}/lib/libcurl.a ${PS4_SYSROOT}/lib/libzstd.a ${PS4_SYSROOT}/lib/libz.a ${PS4_SYSROOT}/lib/libssl.a ${PS4_SYSROOT}/lib/libcrypto.a)
 target_compile_definitions(wineps4lite PRIVATE WINEPS4_VERSION="${WINEPS4_VERSION}" WINE_APP_DIR="${WINE_APP_DIR}" WINEPS4_LITE)
 target_compile_options(wineps4lite PRIVATE -U__FreeBSD__)

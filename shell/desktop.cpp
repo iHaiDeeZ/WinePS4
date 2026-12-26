@@ -45,6 +45,7 @@
 #include "keyboard.h"
 #include "d3dversions.h"
 #include "tricks.h"
+#include "updates.h"
 #include "program_imports.h"
 #include "gameprofile.h"
 #include "library.h"
@@ -68,6 +69,7 @@ int32_t sceKernelAvailableFlexibleMemorySize(size_t *size);
 int32_t sceKernelIsNeoMode(void);
 int32_t sceKernelHasNeoMode(void);  // the console is a PS4 Pro
 unsigned ps4_kit_cpu_mhz(void);     // (ps4-kit: measured once)
+int ps4_is_open_program(const char *image);  // (port/ps4_spawn_desk.c)
 int ps4_memory_census(uint64_t *flexible, uint64_t *shared);  // (port/ps4_kstate.c)
 unsigned long long ps4_sections_direct(unsigned long long *bytes);  // (port/ps4_wine_vm.c)
 unsigned long long ps4_vm_direct_total_free(void);                  // (port/ps4_wine_vm.c: all of it, not its largest run)
@@ -5818,13 +5820,19 @@ Rect stick_button(const Window &w, int i) { return slider_button(stick_card(w), 
 Rect pad_program_row(const Window &w, int i) { const Rect c = controller_card(w); return Rect{c.x + 22, c.y + 250 + i * 40, c.w - 44, 36}; }
 Rect pad_program_forget(const Window &w, int i) { const Rect r = pad_program_row(w, i); return Rect{r.x + r.w - 110, r.y + 2, 106, 32}; }
 // System: the screen's area, removing WinePS4's files
-Rect display_card(const Window &w) { return card_at(w, 376, 84); }
-Rect start_card(const Window &w) { return card_at(w, 470, 84); }  // (v01.19) the Start screen: Desktop or Library
-Rect remove_card(const Window &w) { return card_at(w, 564, 84); }
+// (v01.58) memory and storage side by side: the room is the Updates card's
+Rect meter_card(const Window &w, int i) { Rect r = card_at(w, 166, 88); r.w = (r.w - 10) / 2; r.x += i * (r.w + 10); return r; }
+Rect display_card(const Window &w) { return card_at(w, 264, 84); }
+Rect start_card(const Window &w) { return card_at(w, 358, 84); }  // (v01.19) the Start screen: Desktop or Library
+Rect remove_card(const Window &w) { return card_at(w, 452, 84); }
 // (v01.31) the quick menu's buttons: Change, Default, Off
-Rect quick_card(const Window &w) { return card_at(w, 658, 84); }
+Rect quick_card(const Window &w) { return card_at(w, 546, 84); }
 Rect quick_button(const Window &w, int i) { const Rect r = quick_card(w); return Rect{r.x + r.w - 20 - (3 - i) * 128, r.y + 24, 122, 36}; }
 Rect remove_button(const Window &w) { const Rect r = remove_card(w); return Rect{r.x + r.w - 200, r.y + 24, 180, 36}; }
+// (v01.58) WinePS4's own updates (shell/updates.h): Check now (0, at the right), Download now or Stop (1), two switches
+Rect updates_card(const Window &w) { return card_at(w, 640, 168); }
+Rect updates_button(const Window &w, int i) { const Rect r = updates_card(w); return Rect{r.x + r.w - 20 - (i + 1) * 158, r.y + 24, 152, 36}; }
+Rect updates_switch(const Window &w, int i) { const Rect r = updates_card(w); return Rect{r.x + i * (r.w / 2), r.y + 124, r.w / 2, 36}; }
 // Apps: a row for each program installed, with its Uninstall button
 // (under the cards for Chromium programs in one process, for helpers left out and for processes
 // outside the PS4's 7: the PS4 runs 7 processes for the app)
@@ -7527,6 +7535,12 @@ std::string settings_hit(const Window &w, float px, float py) {
         for (int i = 0; i < 3; i++)
             if (quick_button(w, i).contains(px, py))
                 return "quickbtn" + std::to_string(i);
+        for (int i = 0; i < 2; i++) {
+            if (updates_button(w, i).contains(px, py))
+                return "updbtn" + std::to_string(i);
+            if (updates_switch(w, i).contains(px, py))
+                return "updsw" + std::to_string(i);
+        }
     } else if (w.page == PAGE_APPS) {
         for (int i = 0; i < 5; i++)
             if (segment(fps_card(w), i, 5, FPS_SEGMENT_W).contains(px, py))
@@ -7723,6 +7737,33 @@ void use_background(const Background &b) {
     toast = Toast{"Background changed", now_seconds() + 2};
 }
 
+// (v01.58) WinePS4's updates (shell/updates.h). WINEPS4_UPDATE_VERSION=01.50 in env.txt: taken for that version
+std::string update_version() {
+    static const std::string given = env_get("WINEPS4_UPDATE_VERSION");
+    return parse_version("v" + given) ? given : WINEPS4_VERSION;  // ("v01.50" isn't one here)
+}
+
+// The Updates card's switches, in env.txt (on when the line is absent)
+const char *const UPDATE_KEYS[] = {"WINEPS4_UPDATE_CHECK", "WINEPS4_UPDATE_DOWNLOAD"};
+bool update_switch[2] = {true, true};  // (as env.txt has them: read once, the card is drawn often)
+
+void updates_click(const std::string &part) {
+    const UpdateStatus s = updates_status();
+    if (part == "updbtn0" && !s.checking) {
+        updates_check_now();
+    } else if (part == "updbtn1") {
+        if (s.can_stop)
+            updates_stop_download();
+        else if (s.can_download)
+            updates_download_now();
+    } else if (part.rfind("updsw", 0) == 0) {
+        const int i = std::clamp(number_after(part, "updsw"), 0, 1);
+        update_switch[i] = !update_switch[i];
+        env_set(UPDATE_KEYS[i], update_switch[i] ? "" : "0");
+        updates_switches(update_switch[0], update_switch[1]);
+    }
+}
+
 void settings_click(Window &w, const std::string &part) {
     if (part.rfind("page", 0) == 0) {
         w.page = number_after(part, "page");
@@ -7802,6 +7843,8 @@ void settings_click(Window &w, const std::string &part) {
             toast = Toast{quick_buttons ? "Quick menu: " + input_buttons_name(quick_buttons) : std::string("No buttons open the quick menu"),
                           now_seconds() + 3};
         }
+    } else if (part.rfind("upd", 0) == 0) {
+        updates_click(part);
     } else if (part.rfind("startscreen", 0) == 0) {
         lib.start = number_after(part, "startscreen") == 1;
         save_desktop();
@@ -7969,6 +8012,7 @@ int remove_tree(const std::string &path) {
 void remove_all_and_exit() {
     ps4_boot_trace("shell: removing /data/WinePS4, then exit");
     ps4_end_programs();
+    updates_end(true);
     remove_tree("/data/WinePS4");  // (nothing written there after this: a log would make the folder again)
     exit(0);
 }
@@ -8841,6 +8885,47 @@ std::string console_text() {
     return std::string("PlayStation 4: ") + clock;
 }
 
+// (v01.58) WinePS4's updates: what is known, the download's progress, what is new or what went wrong
+void draw_updates_card(Canvas &c, const Window &w) {
+    const std::string id = "win:" + std::to_string(w.id) + ":";
+    const UpdateStatus s = updates_status();
+    const Rect r = updates_card(w);
+    panel(c, r.x, r.y, r.w, r.h, 6, CARD, CARD_BORDER);
+    c.text(r.x + 22, r.y + 32, "Updates", 16, TEXT);
+    char clock[24] = "";
+    if (s.checked > 0) {
+        const std::time_t t = static_cast<std::time_t>(s.checked), now = std::time(nullptr);
+        std::tm local{}, today{};
+        localtime_r(&t, &local);
+        localtime_r(&now, &today);
+        const bool same_day = local.tm_yday == today.tm_yday && local.tm_year == today.tm_year;
+        std::strftime(clock, sizeof clock, same_day ? "%H:%M" : "%d/%m/%Y %H:%M", &local);
+    }
+    c.text(r.x + 22, r.y + 56, update_text(s, update_version(), clock), 14, TEXT3, Weight::Regular, r.w - 370);
+    const bool second = s.can_stop || s.can_download;
+    const char *const labels[] = {"Check now", s.can_stop ? "Stop" : "Download now"};
+    for (int i = 0; i < (second ? 2 : 1); i++) {
+        const Rect b = updates_button(w, i);
+        const bool live = i || !s.checking;
+        panel(c, b.x, b.y, b.w, b.h, 5, live && hover == id + "updbtn" + std::to_string(i) ? BUTTON_HOT : BUTTON, BUTTON_BORDER);
+        c.text_centered(b.x + b.w / 2, b.y + 24, labels[i], 15, live ? TEXT : TEXT3);
+    }
+    if (s.done > 0 && s.step != UpdateStep::Ready)
+        usage_bar(c, r.x + 22, r.y + 72, r.w - 44, static_cast<double>(s.done), static_cast<double>(s.total));
+    if (!s.error.empty()) {
+        c.text(r.x + 22, r.y + 102, s.error, 13, TEXT2, Weight::Regular, r.w - 44);
+    } else {
+        for (size_t i = 0; i < s.notes.size() && i < 2; i++)
+            c.text(r.x + 22, r.y + 98 + static_cast<int>(i) * 19, (i ? "" : "What's new: ") + s.notes[i], 13, TEXT3, Weight::Regular, r.w - 44);
+    }
+    const char *const switches[] = {"Check for updates", "Download them by itself"};
+    for (int i = 0; i < 2; i++) {
+        const Rect b = updates_switch(w, i);
+        c.text(b.x + 22, b.y + 24, switches[i], 15, hover == id + "updsw" + std::to_string(i) ? TEXT : TEXT2);
+        draw_switch(c, b, update_switch[i]);
+    }
+}
+
 // System: this console as Windows sees it, its memory and storage, and WinePS4
 void draw_system_page(Canvas &c, const Window &w) {
     const Rect a = settings_area(w);
@@ -8860,7 +8945,7 @@ void draw_system_page(Canvas &c, const Window &w) {
         double used, total;
     } meters[] = {{"Memory for Windows programs", mem_used, mem_total}, {"Storage (/data)", disk_total - disk_free, disk_total}};
     for (int i = 0; i < 2; i++) {
-        r = card_at(w, 166 + i * 100, 88);
+        r = meter_card(w, i);
         panel(c, r.x, r.y, r.w, r.h, 6, CARD, CARD_BORDER);
         c.text(r.x + 22, r.y + 32, meters[i].title, 16, TEXT);
         const std::string figures = gib_text(meters[i].used) + " used of " + gib_text(meters[i].total);
@@ -8914,7 +8999,8 @@ void draw_system_page(Canvas &c, const Window &w) {
         panel(c, b.x, b.y, b.w, b.h, 5, hover == id + "quickbtn" + std::to_string(i) ? BUTTON_HOT : BUTTON, BUTTON_BORDER);
         c.text_centered(b.x + b.w / 2, b.y + 24, quick_labels[i], 15, TEXT);
     }
-    int y = a.y + 772;
+    draw_updates_card(c, w);
+    int y = a.y + 838;
     const char *const lines[] = {
         "WinePS4 " WINEPS4_VERSION ": Windows programs on the PS4. Wine 11.0 (64-bit and 32-bit), wineserver in the app,",
         "each program a process of its own, Windows' memory in the PS4's direct memory.",
@@ -10625,6 +10711,47 @@ void draw_quick_menu(Canvas &c) {
     c.blit(sheet, r.x - SHADOW, r.y - SHADOW);
 }
 
+// (v01.58) Each turn: the updates' thread is told whether a program runs (it waits meanwhile), what it has to say
+// is shown once no game is in front and no other toast is up, and its card follows. True: something to draw
+bool updates_step(double t) {
+    static double listed = -1;
+    static bool others = false;  // (one a launcher or start.exe started, or whose launcher is gone)
+    if (listed != processes_when) {
+        listed = processes_when;
+        others = std::any_of(process_views.begin(), process_views.end(),
+                             [](const ProcessView &v) { return !v.windows_own && ps4_is_open_program(v.image.c_str()); });
+    }
+    bool runs = others;
+    if (!runs) {
+        std::lock_guard lock(program_lock);
+        runs = !programs_running.empty();
+    }
+    updates_turn(ps4_wine_ready() != 0, runs);
+    const bool program_in_front = !lib.shown && !desktop_in_front() && winwin_active();
+    // (its window isn't there yet, and it comes over the Library)
+    const bool program_comes = runs && lib.shown && lib.following;
+    static std::string text;  // (its toast: gone as soon as a game comes in front)
+    if (program_in_front && !text.empty()) {
+        const bool up = toast.text == text;
+        text.clear();
+        if (up)
+            toast.text.clear();
+        return up;
+    }
+    if (toast.text.empty() && !program_in_front && !program_comes && !qmenu.open && !job_status().running && updates_message(text)) {
+        toast = Toast{text, t + 8};
+        return true;
+    }
+    static unsigned drawn = 0;
+    static double drawn_at = 0;
+    if (updates_serial() == drawn || t - drawn_at < 0.5 || lib.shown || winwin_full_screen() ||
+        std::none_of(windows.begin(), windows.end(), [](const Window &w) { return w.kind == Kind::Settings && w.page == PAGE_SYSTEM && !w.minimized; }))
+        return false;
+    drawn = updates_serial();
+    drawn_at = t;
+    return true;
+}
+
 void block_wine_signals() {
     // Wine's signals go to Wine's threads (by thread id): a process-wide one landing here would run
     // Wine's handler on a thread without a TEB
@@ -10727,6 +10854,9 @@ extern "C" void ps4_shell_run(const char *) {
     apply_display_area();
     if (lib.start)
         show_library(false);  // (Settings > System > Start screen: the Library)
+    for (int i = 0; i < 2; i++)
+        update_switch[i] = env_get(UPDATE_KEYS[i]) != "0";
+    updates_start(update_version(), update_switch[0], update_switch[1]);
     desktop_started = now_seconds();
     hwkeyboard_open();  // (a USB keyboard: the desktop's windows and programs take its keys)
     // the pointers, at Settings' size (made again when it changes)
@@ -10860,6 +10990,8 @@ extern "C" void ps4_shell_run(const char *) {
                 dirty = true;
             }
         }
+        if (updates_step(t))
+            dirty = true;
         // a copy, move or delete: its progress a few times a second, its end
         const JobStatus job = job_status();
         if (job.running && t - last_job_frame > 0.25) {

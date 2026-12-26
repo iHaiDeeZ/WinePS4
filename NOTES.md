@@ -2915,3 +2915,50 @@ vm-trim, vm-release, gpu-hang, ime-worker; ps4-kit: heap, signals), and those th
 0 failed in 64 bits (it needs a display driver: without one "a window property set by number" fails, as no window is
 made). Granny Remake comes through its menus into a level on DXVK (5.5 minutes, no crash). The package's Wine is built with
 `make -k`: three files of wineps4.drv's Unix side only compile for the PS4, and without -k everything after them stays old.
+
+## v01.58: updates from GitHub (2026-12-26, untested on a console)
+
+User: a detector for new updates on GitHub that downloads them to /data/pkg.
+
+- **Files**: shell/updateinfo.h decides (versions, which release and package, a part's and an answer's plan, pauses, the
+  card's words; no system call: tests/updates.cpp), shell/updates.cpp does (one thread, the .part, updates.txt),
+  shell/webget.cpp is the desktop's HTTPS and shell/webdata.h its JSON and SHA-256, both taken out of d3dversions.cpp, which
+  uses them as before. The updates have a job and a status of their own: a download of 2 GB never keeps the Direct3D versions'
+  or the Windows components' waiting. New in the JSON for both: half of a surrogate pair alone is U+FFFD.
+- **What is asked, when**: GET api.github.com/repos/iHaiDeeZ/WinePS4/releases?per_page=30, 5 s after Windows is up, then 6
+  hours after the last answer (updates.txt `checked`; a clock standing before it counts as due), never while a program runs. No answer at
+  all, or a list that broke off on its way: again after 30 s to 30 minutes, silently. Check now: at once, with the reason when it fails (a refused certificate: the PS4's date).
+  One question more when the file on GitHub isn't the one its release told of (404, another size or checksum).
+- **What is taken**: the highest version above this one among published releases that are no drafts or prereleases (numbers compared as
+  numbers; a tag that is no version is passed over). Its package must be named WinePS4-v<the tag's version>.pkg exactly, be uploaded, come from
+  github.com/iHaiDeeZ/WinePS4/releases/download/, have 64 MiB to 16 GiB and a sha256 digest. Otherwise the card says what is wrong, and
+  an older release isn't taken in its place. HTTPS only, redirects too.
+- **wineps4lite is no other package**: it is wineps4-lite.bin, the app without the GPU's driver for Windows' background programs, inside the same
+  .pkg (app/package.sh). The desktop runs in the whole image alone, so one updater is there and one package. Should a package of another
+  kind ever be released, it needs another file name: the exact name keeps it out.
+- **The download**: written to WinePS4-v01.59.pkg.part, hashed as it arrives, fsync every 64 MiB; updates.txt notes first whose part it is (the
+  release's checksum). A connection that ends: after 5 s, 15 s ... 30 minutes, ten times without getting 16 MiB further than any try before (the same bytes again, from a
+  server without ranges, don't count), then not before the next check. It goes on with a Range request; 200 in place of 206, a wrong Content-Range, 416, a part too long or of another checksum: from
+  the start. After a restart the part is read once for its checksum; within one run it isn't. A wrong checksum twice: that file no more by
+  itself (`bad`). Then the final name, only if nothing has it. A file there already is read once and noted by size and time
+  (`seen_*`); another one is left and said. Deleted afterwards, the package isn't fetched again by itself (`had`).
+- **Games**: the thread has PS4_PRIO_WEB, and stops (the connection closed, the part and its checksum kept) as soon as programs_running or the
+  process list (ps4_is_open_program: launchers and installers too, whatever the name; not C:\windows, services, crash handlers and updaters)
+  has a program; it goes on 10 s after the last ended. So with Steam open it waits: Download now goes on whatever runs. While it waits its
+  turns take no lock and no memory (at that priority it could lose its core in the middle of the heap, which wineserver shares). A
+  launcher's service with a name not in that list that never ends would hold the download for ever: wine.log's process names tell.
+- **Toasts**: once a version (`told`, `told_ready`, `told_space`; noted within a second, not when the download returns). "Downloading" is said only
+  once there is room; too little room is said by itself. They wait while a program is in front or one started from the Library has
+  no window yet, and one that is up goes as soon as a program comes in front.
+- **The end of the app**: updates_end from ps4-kit's exit hook (ps4_kit_set_exit_hook: exit() there asks the shell to close the app and runs no
+  atexit function) waits 3 s at most; what the thread uses is never destroyed. Remove WinePS4's files: it stops first, and its .part goes too. A restart (LoadExec) just cuts it off.
+- **Settings > System**: memory and storage are side by side now, the cards below moved up, Updates is the last (640 to 808 of the
+  page's 920 px, the four lines below it to 910).
+- **Test builds**: `WINEPS4_UPDATE_VERSION=01.50` in env.txt: WinePS4 takes itself for that version (an installed v01.58 finds the
+  newest release then; restart WinePS4 after it). A build without a version (00.00) checks and downloads nothing by itself. Another address or
+  folder only by macros at the build (WINEPS4_UPDATE_API, _RULES, WINEPS4_PKG, ...: updates.cpp), as tests/updates-net.cpp does.
+- **Tested on a PC**: tests/updates.cpp; tests/updates-net.py, 43 cases with a local server (cut connections, no Range, a wrong Range, wrong checksum, size and
+  certificate, 404, 403, 5xx, a program starting, stop, kill, restart, someone else's file, no space, leaving meanwhile). Run on Windows
+  with small stand-ins for the POSIX calls; **still to be run on Linux**, with --sanitize too. The card was drawn on the PC with the desktop's own code.
+- **To look at on the console**: the check a few seconds after the start (wine.log: "wineps4: updates:"), a download with a game started and
+  ended in the middle, rest mode in the middle, the time reading a 1.9 GB part takes after a restart, GoldHEN's Package Installer seeing the package.

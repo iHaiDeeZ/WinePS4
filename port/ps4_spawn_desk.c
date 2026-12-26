@@ -807,6 +807,25 @@ int ps4_is_game_image( const char *image )
     return 1;
 }
 
+/* (v01.58) Whether a program is open, for the updates' download, which waits meanwhile (shell/desktop.cpp's
+ * updates_step; C:\windows is left out there): any, launchers and installers too, whatever its name says, but
+ * what stays behind with nothing open (services, crash handlers, updaters). */
+int ps4_is_open_program( const char *image )
+{
+    static const char *const behind[] =
+    {
+        "explorer.exe", "wineboot.exe", "start.exe", "winedbg.exe", "epiconlineservicesuihelper.exe",
+        "epiconlineserviceshost.exe", NULL
+    };
+    const char *name = image_name( image );
+    int i;
+
+    if (!*name || background_program( image )) return 0;
+    for (i = 0; behind[i]; i++)
+        if (!strcasecmp( name, behind[i] )) return 0;
+    return 1;
+}
+
 static void guard_log( struct ps4_line *l )
 {
     l->text[l->len] = 0;

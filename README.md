@@ -126,8 +126,10 @@ Tab or arrow keys.
 > **Tip:** right-click a program (Square) in Files, or its button on the taskbar, and choose **Create shortcut on
 > the desktop** to keep it on the desktop. Steam's game shortcuts (`.url`) work there too.
 
-**Updating WinePS4:** install the newer package on top of the old one. Your C: drive, programs and settings stay
-in `/data/WinePS4`.
+**Updating WinePS4:** WinePS4 looks for a newer version by itself, downloads its package to **`/data/pkg`** and tells
+you: close WinePS4 and install it with GoldHEN's **Package Installer**, on top of the old one. Your C: drive, programs
+and settings stay in `/data/WinePS4`. **Settings > System > Updates** shows where it stands and turns it off
+([what it does](#updates)).
 
 **Closing WinePS4:** **Start > Power > Exit to the PS4 menu**, or **Exit to PS4 menu** in the quick menu. It ends
 every program first.
@@ -301,11 +303,22 @@ or media player.
 
 | Page | What's in it |
 |---|---|
-| System | The console, the memory for Windows programs, the storage left on `/data`, the **screen area** (the PS4's own Display Area setting at first, or 100% to 85%, for TVs that cut the picture's edges), the **Start screen** (Library or Desktop), **Remove WinePS4's files**, the **Quick menu**'s buttons, and the credits |
+| System | The console, the memory for Windows programs, the storage left on `/data`, the **screen area** (the PS4's own Display Area setting at first, or 100% to 85%, for TVs that cut the picture's edges), the **Start screen** (Library or Desktop), **Remove WinePS4's files**, the **Quick menu**'s buttons, **Updates** (below), and the credits |
 | Bluetooth & devices | **Mouse speed** and **Left stick and touch pad speed** (1 to 20, 10 at first), **Pointer size**, **Open the PS4's keyboard for a text field clicked** (on), and **Controller**: Automatic, Pointer or Programs, with the programs you gave the controller or the pointer |
 | Personalization | **Theme** (Dark or Light) and **Background**: a picture (WinePS4's own, or your photo) or a solid colour |
 | Apps | Switches for programs and the frame counter, then **Installed apps**, each with its Uninstall button |
 | Diagnostics | Logs and reports, each with its own switch |
+
+<a id="updates"></a>
+**Updates** (System, both on at first; from v01.58 on):
+
+- **Check for updates**: once WinePS4 is up, and then at most every 6 hours, it asks GitHub for the list of WinePS4's releases
+  (`api.github.com`, without an account; nothing about you or your PS4 is sent but the name "WinePS4"). **Check now** asks at once.
+- **Download them by itself**: a newer version's package (about 2 GB) goes to `/data/pkg` as `WinePS4-vXX.YY.pkg.part`, and gets
+  its real name once its size and SHA-256 checksum are the ones GitHub gives. It needs the package's size and 1 GB more free. It waits while a
+  program runs (**Download now** doesn't), and goes on where it was after a lost connection, rest mode or a restart. **Stop** ends it for that version.
+- Nothing is installed by itself, and no other file in `/data/pkg` is changed or deleted. Once it is installed, a package can be deleted there.
+- Both off, WinePS4 asks GitHub nothing about updates. The same in `env.txt`: `WINEPS4_UPDATE_CHECK=0`, `WINEPS4_UPDATE_DOWNLOAD=0`.
 
 **Apps** (all on at first):
 
@@ -372,6 +385,7 @@ Everything lives in **`/data/WinePS4/`**:
 - `env.txt`: the Settings switches, and any environment variable as `NAME=value`.
 - `desktop.ini`, `recent.txt`: the theme, background, pointer speed, start screen, quick menu buttons and frame counter, and your
   recent programs.
+- `updates.txt`: what WinePS4 knows of its newest release, and when it last asked.
 - `library.txt`, `covers/`, `profiles/`: the Library's list (programs added, removed, renamed), your cover pictures,
   and each game's own settings.
 - `Recycle Bin/`: what you deleted from `/data`.
