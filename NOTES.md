@@ -3718,7 +3718,7 @@ setup did nothing for 220 s, until the log ends. The desktop went on drawing.
 - "The data for the following application is corrupted" (CE-42262-6) in the PS4's history that day is for SSFH00001 and SSFH00002, another
   project's packages, 1.5 and 2.5 minutes after that run's log ends. The installed WinePS4 was read back whole: the same as the package.
 
-## v01.64: the PS4 stood with WinePS4, and closing it didn't end (2026-12-26, untested on the console)
+## v01.64: the PS4 stood with WinePS4, and closing it didn't end (2026-12-26, seen running on the PS4)
 
 v01.63 on the Pro (.137): Steam couldn't be clicked or closed 97 s after the start, DXSETUP stood, then the whole PS4. hang.log this time.
 
@@ -3735,3 +3735,6 @@ v01.63 on the Pro (.137): Steam couldn't be clicked or closed 97 s after the sta
   rest, 10 s at most (3 before). A start that stands no longer holds the lock for ever. Closed from the PS4's own menu, the PS4 ends the programs in its
   order: what helps there is the pool's limit alone.
 - Tests: tests/end.c (the system's call never comes back), tests/light.c (the pool's figures).
+- On the Pro, 11 minutes with no freeze: Steam and Bully's DirectX (all steps), Bully 23-30 fps, quit from the quick menu, Steam ended in Task Manager,
+  Far Cry 2 55-77 fps. The pool outside the 7 never under 183 MiB. The log stops during Far Cry 2 without closing lines: closed from the PS4's menu or a
+  crash, not known; the PS4 answered afterwards. Power > Exit not tried yet. The desktop shows nothing for a minute while DirectX installs.
