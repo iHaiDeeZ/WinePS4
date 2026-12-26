@@ -3083,3 +3083,88 @@ shell/desktop.cpp (the switch, the page's, "Profilers and logs off"); Wine: ntdl
 signal_x86_64.c, server.c, thread.c, unix_private.h), wineps4.drv/vulkan.c (a frame shown); ps4-kit: ps4_kstate.c,
 ps4_kit_diag.h. **To rebuild**: ntdll's and wineps4.drv's Unix sides and the app, no Windows DLL; wineps4.drv/vulkan.c
 changed: remake wine-overlay's copy and patches/wine-ps4.patch.
+
+## A draw's way to the GPU: DXVK's command thread halved in two (v01.58, 2026-12-26)
+
+**Why.** A game with many draws waits for one thread, DXVK's `dxvk-cs`: about half of its time is DXVK's own work, the
+rest the crossing into Wine's Unix side and the driver (RADV), one after the other on one core. In GTA IV's slow stretch
+it ran 88% of a core while the seven cores were 59-63% used.
+
+**What changed** (Wine, dlls/winevulkan; scripts/gen-vk-batch.py; shell/desktop.cpp)
+- **A command thread.** What `dxvk-cs` records goes to a 512 KiB ring (loader.c), and a thread of the Unix side
+  (`vk-commands`, vulkan.c) runs the driver's half beside it. 32-bit and 64-bit programs, Direct3D 8 to 11. A submission
+  and a pool's reset wait for their own command buffers only, a destruction for all; making objects, waiting for fences
+  and reading queries wait for nothing. Only a thread DXVK named `dxvk-cs` gets one (it records alone, from Begin to End):
+  Direct3D 12 and programs that use Vulkan themselves stay as they were. At most four; a fifth device records as before.
+- If `dxvk-cs` has to wait too often (256 times within 512 KiB recorded) it does all itself for 10 s, then tries the ring again: two
+  threads that take turns are slower than one. wine.log says so once ("DXVK's command thread had to wait ..."). Seen with DXVK's
+  descriptor sets before those calls stopped waiting: 5 fps for 270. (The first draft gave the ring up for good, without a word: a
+  loading screen could have cost the whole game its second thread.)
+- With WINEDEBUG=+vulkan there is no command thread: the thunks' traces need Wine's thread block, which it doesn't have (it crashed).
+- vkEndCommandBuffer then answers "success"; an error of the driver's goes to the next vkQueueSubmit.
+- **Fewer crossings.** PipelineBarrier2, SetDepthBias2EXT, SetEvent2, BeginRendering, CopyBuffer2, the image copies, blits and resolves
+  and PushConstants2 are recorded in 32-bit programs too. They were what sent GTA IV's batches.
+- A recorded draw takes about 50 instructions in the program's code (a buffer check and the stores), no call, no memcpy. The 32-bit code
+  there is built without SSE: 16-byte loads of values just stored one by one stalled. The five calls with float parameters are left out of
+  that (VK_WORDS_BEGIN/END, written by make_vulkan): without SSE they went through the x87 unit.
+- **Descriptors.** A constant buffer's descriptor (vkGetDescriptorEXT) is written by winevulkan.dll: address, size, and one word
+  that is the same for all. At the start 40 of the driver's own are compared with that; if one differs, the driver writes them all.
+- **A bug since v01.06: 32-bit programs drew with wrong blend factors.** The batch copied one of the four floats of
+  vkCmdSetBlendConstants (vk.xml gives them as `[4]`, without a length); green, blue and alpha were whatever lay behind it.
+  Also vkCmdSetFragmentShadingRateKHR's second operation. Wine's d3d11 test_blend failed in 32 bits and now passes as in 64.
+
+**Off switches** (Settings > Diagnostics, and per game): "Vulkan command thread" WINEPS4_VK_THREAD=0; "Vulkan descriptors made here"
+WINEPS4_VK_DESCRIPTORS=0; "Vulkan call batching" WINEPS4_VK_BATCH=0 turns all of it off. "Vulkan batch log" also says which calls waited.
+
+**Measured on the PC** (test programs d9.c with GTA IV's habits and d11.c with Unreal's; DXVK, winevulkan and RADV as on the PS4,
+no GPU). `dxvk-cs` stepped through 12 million instructions, so other jobs don't matter; instructions for a draw (the program's side for each draw recorded, the driver's for each it ran):
+
+| test | before | now | only the thread off | batching off |
+|---|---|---|---|---|
+| 32-bit D3D9, 1500 draws | 6900 | 2900 | 5400 | 5000 |
+| 64-bit D3D11, 1000 draws | 5250 | 2500 | 5450 | 5200 |
+
+- So about half of `dxvk-cs`'s instructions are gone from it (58% and 52%). Most are not saved: `vk-commands` runs the driver's part, 2550 and 2800 a draw. Both threads
+  together: 5450 for 6900 in 32 bits, 5300 for 5250 in 64. A model of the Jaguar's instruction cache (32 KB, 2 ways) misses 94 times a draw before and 26 now
+  (32 bits), 214 and 23 (64 bits). The crossing's own system calls aren't in these numbers.
+- With the thread off a 64-bit program's `dxvk-cs` does about 4% more than before; with batching off it is as before. (32 bits: the old batching costs more instructions
+  than none; it saves the system calls, which these numbers leave out.)
+- CPU time of `dxvk-cs`, divided by the program's own thread's in the same run, whose work doesn't change; four rounds in turn, median (lowest-highest):
+
+| test | before | now | only the thread off |
+|---|---|---|---|
+| 64-bit D3D11, 6000 draws | 2.17 (2.12-2.19) | 1.53 (1.51-1.54) | 2.35 (2.22-2.41) |
+| 32-bit D3D9, 6000 draws | 1.36 (1.32-1.43) | 0.89 (0.88-0.89) | 1.08 (1.06-1.09) |
+| 32-bit D3D9, 1500 draws | 1.44 (1.43-1.52) | 0.91 (0.90-0.96) | 1.19 (1.16-1.27) |
+| 32-bit D3D11, 6000 draws | 2.35 (2.21-2.46) | 1.60 (1.58-1.69) | 1.99 (1.97-2.02) |
+
+- `dxvk-cs` has 29 to 37% less to do. All threads together: the same in 64-bit D3D11, 23% less in 32-bit D3D11, but 5 to 9% more in 32-bit D3D9 (two
+  threads that wake each other), where the thread off is the cheapest in all (8 to 11% less than before). With the thread off 64-bit D3D11 costs 8% more
+  than before: there WINEPS4_VK_BATCH=0 is the way back.
+- So it needs a core that is free. A 32-bit D3D9 game that fills all of them may be better off with "Vulkan command thread" off.
+- The PC's CPU is not a Jaguar and WSL gives no cycle counts. On the PS4 a 32-bit crossing also costs two system calls, which Linux doesn't
+  show. The ring's cache lines go from one core to the other; between the PS4's two groups of four cores that is slow, and the PC can't show it.
+  **No console has run this**; what a game gains there has to be measured (switch "Vulkan command thread" off and on in the same place).
+
+**Tests.** Wine's own Direct3D tests on DXVK and llvmpipe, before and after. 64-bit d3d11: 4,489,112 checks, the same 4,775 fail in both; run
+over and over beside other jobs, a query or a counter now and then reads 0 or isn't ready in time: in 5 of 63 runs before, 1 of 65 after (29 of those with the build that keeps giving the ring up). 64-bit d3d9 and d3d8
+visual: the same 1,280 and 217. 32-bit d3d11 in 17 parts: the same, less the four blend factor failures. 32-bit d3d8 visual and d3d9
+stateblock the same; d3d9 visual the same 821 lines up to the same crash in DXVK. Pictures of d9.c and d11.c (32 and 64 bits, also with a texture made and
+destroyed every few draws): the same bits before, now, with each switch off, and with a build that gives the ring up at the second wait and takes it again after 30 ms.
+The ring's code of both sides alone (tests/ringtest.py): random sizes, delays and start positions, also over the 4 GB wrap, and the thread sanitizer:
+nothing. Left out, as they crash DXVK before and after: the texture creation, shared resource, keyed mutex, input layout and h264 tests. vulkan.c,
+vulkan_thunks.c and desktop.cpp compile for the PS4 and use no instruction the Jaguar lacks.
+
+**Looked at, nothing to gain**
+- "The desktop drew a frame: 13-16 ms each" is the wait for the screen's next refresh, when a game nears 60 fps; 2.1-2.4 ms when it is slower.
+  The desktop and wineserver use 0-6% of the cores. A frame in a window is copied once by its own thread; no lock is shared with the drawing threads.
+- RADV's PS4 layer: a little bookkeeping per submission (about 600 a second in GTA IV), its scans and logs are off.
+- DXVK's options: no default to change. Its compiler threads are as many as cores (8 at most in 32 bits), at the lowest priority, and
+  only work while shaders are new. Descriptor buffers are on and are the cheap way: with them off `dxvk-cs` does more. Pipeline tracking is
+  already off on RADV. Cached constant buffers (d3d11.cachedDynamicResources=c) made no difference on the PC, which can't show what
+  the PS4's uncached memory costs.
+- vkResetQueryPool still crosses, once per occlusion query: recording it could let a program read the query's last answer.
+
+**To rebuild**: winevulkan's .dll for i386 and x86_64 and its Unix side (app/), and desktop.cpp. loader_batch.h and the new loader_flat.h are
+generated: `gen-vk-batch.py [--flat] <dlls/winevulkan> <mesa's vk.xml>`. make_vulkan writes the VK_WORDS lines in loader_thunks.c.
+patches/wine-ps4.patch has to be made again. All parts have to be of one version: the batch call's parameters grew by one field.
