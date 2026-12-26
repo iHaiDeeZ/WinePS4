@@ -51,6 +51,13 @@ if [ -z "${WINEPS4_HOSTWINE:-}" ] && [ -d "$HOME/wine-ps4-build/build/wine-wow64
     [ $stale = 0 ] || { echo "install Wine's build first: the package would mix two versions of Wine" >&2; exit 1; }
 fi
 
+# Both images must have Wine's system call dispatcher at the same address: every process writes it into the page they
+# share, and where the two differ the next game to start breaks explorer (v01.58 to v01.60)
+dispatcher() { nm "$B/$1" | awk '$3 == "__wine_syscall_dispatcher" { print $1 }'; }
+FULL_AT="$(dispatcher wineps4)"; LITE_AT="$(dispatcher wineps4lite)"
+[ -n "$FULL_AT" ] && [ "$FULL_AT" = "$LITE_AT" ] \
+    || { echo "the syscall dispatcher is at ${FULL_AT:-?} in wineps4, ${LITE_AT:-?} in wineps4lite: they must be the same" >&2; exit 1; }
+
 STAGE="$B/stage"
 rm -rf "$STAGE"
 mkdir -p "$STAGE/sce_sys" "$STAGE/wine/lib/wine/x86_64-windows" "$STAGE/wine/lib/wine/i386-windows" "$STAGE/wine/share"

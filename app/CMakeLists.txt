@@ -24,12 +24,16 @@ if (HIGH_POS EQUAL -1)
     if (HIGH_POS EQUAL -1)
         message(FATAL_ERROR "the linker script's SECTIONS { was not found")
     endif ()
+    # Wine's system call dispatcher first, before anything only one of the two images has: every process of the app writes
+    # its address into the page they share (0x7ffe1000), so it must be the same in wineps4.bin and wineps4-lite.bin. With
+    # the hot functions before it (v01.58 to v01.60) the first game to start broke explorer, and a game started after that
+    # never got its window. (The file's .text is its assembler functions; package.sh compares the two addresses.)
     # Functions the driver's profile calls hot (.text.hot.<name>, scripts/build-mesa-gl.sh) go side by side at the start of
     # the code; the plain rule leaves each between its file's cold ones. Without a profile there are none and nothing moves.
-    string(REPLACE "*(.text .text.*)" "*(.text.hot .text.hot.*) *(.text .text.*)" HIGH_SCRIPT "${HIGH_SCRIPT}")
-    string(FIND "${HIGH_SCRIPT}" "*(.text.hot .text.hot.*)" HIGH_POS)
+    string(REPLACE "*(.text .text.*)" "*signal_x86_64.c.obj(.text) *(.text.hot .text.hot.*) *(.text .text.*)" HIGH_SCRIPT "${HIGH_SCRIPT}")
+    string(FIND "${HIGH_SCRIPT}" "*signal_x86_64.c.obj(.text)" HIGH_POS)
     if (HIGH_POS EQUAL -1)
-        message(WARNING "the linker script's .text rule was not found: the driver's hot functions stay spread out")
+        message(FATAL_ERROR "the linker script's .text rule was not found: the syscall dispatcher must come first")
     endif ()
     file(WRITE ${PS4_LINK_SCRIPT} "${HIGH_SCRIPT}")
 endif ()

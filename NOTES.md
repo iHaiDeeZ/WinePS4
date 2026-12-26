@@ -3614,7 +3614,7 @@ network, not WinePS4.
 **"DirectX 12 is not supported on your system"** (a user's Granny Remake): Unreal Engine 5 without -d3d11. v01.57 and later add it by
 themselves (port/ps4_engine.c); v01.51, the newest release, doesn't and has no launch options (v01.53).
 
-## v01.60: memory the PS4 refuses a program (2026-12-26, untested on a console)
+## v01.60: memory the PS4 refuses a program (2026-12-26; games got no window, see v01.61)
 
 v01.59's first run on the Pro (.137), the first of anything from v01.58 on: at 15.57 s wineboot could not load shell32.dll, at 15.60 s
 explorer could not load ole32.dll, and both ended: "backing ... (5 pages, direct) failed: 0x8002000d" (EACCES), 3.6 GiB free. Granny
@@ -3632,3 +3632,34 @@ c0000005" 1694 times in 95 s and ended with a stack overflow. Neither line is in
   accessed for the first 16, then every 1000th.
 - The name lookup worked there (the updates were checked), with "DNS none none" from sceNetCtl: the console names no DNS server, which
   may be what v01.57's "could not resolve host" was.
+
+## v01.61: games that run and are never seen (2026-12-26)
+
+v01.60 on the Pro (.137): Granny Remake ran (it is in the task list) and got no window. The desktop drew 0 to 2 frames per 10 s.
+
+- **Cause: v01.58's hot functions first.** Windows code enters Wine through a pointer in the page every process shares (0x7ffe1000), so
+  __wine_syscall_dispatcher must be at one address in wineps4.bin and wineps4-lite.bin. The driver's hot functions, put before
+  everything else, are only in the first: 0x6018fb78 there, 0x600322c8 in the other. Each process writes its own address as it
+  starts. A game (the whole image) starts, and explorer (the lite one) jumps into the middle of something: its first bad address
+  was 0x6018fb7d, then address 0 in every window callback, and its stack ran out. wine.log said it each time: "syscall dispatcher
+  0x6018fb78 here, 0x600322c8 in the shared page". The line is in no log up to v01.57.
+- It explains v01.59's 1694 "ignoring exception c0000005" in Granny too: there explorer was the one that started second. The memory
+  the PS4 refused in v01.59 is something else; v01.60 had none of it with Memory from many pieces off.
+- **Fix**: app/CMakeLists.txt puts signal_x86_64.c's assembler functions first in both images, then the hot ones. app/package.sh compares
+  the two addresses and makes no package when they differ.
+- WINEPS4_LITE=0 (one image for every process) avoids it on v01.58 to v01.60.
+
+### Graphics settings for Unreal Engine games
+
+- port/ps4_engine.c writes them into the user's UserEngine.ini ([SystemSettings]), which every Unreal Engine 4 and 5 game reads after its
+  own settings and before Saved/Config/Windows/Engine.ini, so a file of a game's own still goes over it. Shipping builds take no -ini:
+  arguments; the one file is written again at each game's start, for that game's switch.
+- Both engines: r.BloomQuality=0, r.DistanceFieldAO=0, shadow maps of 1024, r.Streaming.LimitPoolSizeToVRAM=1. Unreal Engine 5 also: Lumen's
+  light and reflections off, r.SecondaryScreenPercentage.GameViewport=67. They go over the game's own graphics menu.
+- On the PC (software Vulkan), Granny Remake 5.6.1 with no saved settings and nothing copied reached its first screen with the switch on and off.
+  Read from the running game: on, distance field AO 0, both Lumen switches 0, CSM shadow maps 1024, the pool limit 1, the secondary
+  screen percentage 67; off, 1, 1, 2048, 0 and 0. r.BloomQuality and r.Shadow.MaxResolution could not be read there.
+- Not in it: Granny's geometry shader settings (r.PostProcessing.PreferCompute and its like); they were measured with one game only.
+- The last line has the text's checksum. A file with another text, or none of that line, is the user's own and is left alone (wine.log
+  says so). v01.57 to v01.60's text is known and replaced.
+- Off: Settings > Diagnostics > Graphics settings for Unreal Engine games (WINEPS4_ENGINE_GRAPHICS=0), or on the game's page.
