@@ -6,6 +6,7 @@
 // One Windows program per run of the app: Wine can't start another process on the PS4, so running
 // a program writes it to launch.txt and restarts the app, which then runs it (ps4_main.c).
 #include "shell.h"
+#include "startonce.h"
 
 #include <algorithm>
 #include <atomic>
@@ -2486,8 +2487,8 @@ void run_program(const std::string &path) {
     if (!ps4_wine_ready()) {
         // (Windows starts with the app: a few seconds): it starts when that's done
         std::lock_guard lock(launch_lock);
-        launch_queue.push_back(args);
-        toast = Toast{base_name(path) + " starts once Windows has started", now_seconds() + 6};
+        const bool first = startonce::queue(launch_queue, args);
+        toast = Toast{base_name(path) + (first ? " starts once Windows has started" : " is waiting for Windows already, and starts by itself"), now_seconds() + 6};
         return;
     }
     const std::string error = launch(args);
@@ -2518,8 +2519,8 @@ void open_url(const std::string &label, const std::string &url) {
     }
     if (!ps4_wine_ready()) {
         std::lock_guard lock(launch_lock);
-        launch_queue.push_back(args);
-        toast = Toast{label + " starts once Windows has started", now_seconds() + 6};
+        const bool first = startonce::queue(launch_queue, args);
+        toast = Toast{label + (first ? " starts once Windows has started" : " is waiting for Windows already, and starts by itself"), now_seconds() + 6};
         return;
     }
     const std::string error = launch(args);
@@ -3840,6 +3841,15 @@ void library_launch(int i, int how = 0) {
     const double t = now_seconds();
     if (it.key == lib.last_launch && t - lib.last_launch_at < 3)
         return;  // (pressed twice)
+    bool coming;
+    {
+        std::lock_guard lock(program_lock);
+        coming = startonce::coming(it.key == lib.last_launch, lib.following, !lib.seen.empty(), programs_running, base_name(it.path));
+    }
+    if (coming && it.appid.empty()) {
+        toast = Toast{it.title + " is still starting", now_seconds() + 4};
+        return;
+    }
     lib.last_launch = it.key, lib.last_launch_at = t;
     lib.following = true;
     lib.before.clear();
