@@ -3648,6 +3648,9 @@ v01.60 on the Pro (.137): Granny Remake ran (it is in the task list) and got no 
 - **Fix**: app/CMakeLists.txt puts signal_x86_64.c's assembler functions first in both images, then the hot ones. app/package.sh compares
   the two addresses and makes no package when they differ.
 - WINEPS4_LITE=0 (one image for every process) avoids it on v01.58 to v01.60.
+- Confirmed on the Pro (.137, 2026-12-26): Granny Remake's window is there, 16 to 59 frames a second in the first 90 s, no "ignoring exception",
+  no memory refused.
+- app/package.sh takes the building PC's name out of the packaged registry.
 
 ### Graphics settings for Unreal Engine games
 

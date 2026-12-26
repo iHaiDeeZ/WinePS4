@@ -121,6 +121,17 @@ cp "$ROOT/app/media/system.reg" "$STAGE/wine/media/"
 # ca-certificates, MPL 2.0); the console has none of its own
 cp "$ROOT/app/certs/ca-certificates.crt" "$STAGE/wine/share/ca-certificates.crt"
 rsync -a --exclude dosdevices "$PREFIX/" "$STAGE/wine/prefix/"
+# The building PC's name out of the registry (ComputerName, Hostname, USERDOMAIN, LOGONSERVER): the console writes its own
+# at the first start (WINEPS4_HOSTNAME)
+PCNAME="$(sed -n 's/^"ComputerName"="\([^"]*\)"$/\1/p' "$PREFIX/system.reg" | head -1)"
+for name in "$PCNAME" "$(hostname)"; do
+    [ -n "$name" ] && [ "$name" != PS4 ] || continue
+    sed -i "s/$name/PS4/gI" "$STAGE"/wine/prefix/*.reg
+done
+if grep -qE 'DESKTOP-[A-Z0-9]{5,}' "$STAGE"/wine/prefix/*.reg; then
+    echo "a PC's name is still in the packaged registry" >&2
+    exit 1
+fi
 
 : > "$STAGE/wine/system32-from-lib.txt"
 dedupe() {  # dedupe <prefix folder> <lib folder>: the prefix's copies of builtin DLLs, listed instead
