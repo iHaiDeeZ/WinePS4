@@ -2968,6 +2968,19 @@ had put there. A setting saved as RADV_PS4_TRACE=1 stays on, and is the light on
   its GPU work running. port/ps4_wine_port.c's ps4_crash_restart ends it like any program. Not tried on a console.
 - With the command thread on, the report has the driver's work under `vk-commands`, and few Vulkan crossings on `dxvk-cs`.
 
+**Open after the last runs on the PC**
+- One crash nobody could repeat: the 64-bit Direct3D 11 test program, in its first second of drawing, with the PC's stand-ins for the fast waits and
+  the report on. d3d11.dll+0xf14b7 (DxvkResourceAllocationPool::alloc, on the program's own thread) read 0000002000000001: its list of free
+  allocations pointed at memory that was in use again, by the look of the values. 1 of about 4050 starts of this version, 0 of 1261 of v01.57,
+  which is too few to say whether it is new. If a game's crash names this place: Vulkan command thread off, then the old waits, then Fast memory
+  copies off, one at a time.
+- At a frame rate cap the command thread costs Granny Remake about 5 ms of CPU a frame more on the PC (all threads 51 for 46), at the same 60 fps: its
+  render thread waits by calling NtYieldExecution, some 15000 times a frame, and waits longer. As before with WINEPS4_VK_THREAD=0; no such
+  difference without the cap. On the console it matters if that thread takes a core another one needs: compare "ready" in the report, on and off.
+- setupapi reads devinst_table without a lock: six Direct3D devices made at once crashed there once in 51 runs. Wine's own, in v01.57 too.
+- Run last, with the release build's ntdll.so and winevulkan.so: Granny Remake into its level twice, 60 fps at its cap, no crash. The second time with a
+  list to read ahead from: 1434 MiB given out of it, 29 MiB read by the game itself, and the level's data was still there after the menu.
+
 **To rebuild**: everything (Wine's DLLs of both widths, installed; Mesa; the eboot). winevulkan.dll, ntdll.dll, wow64.dll and the eboot must be of
 one build; app/package.sh stops when an installed DLL isn't the one built. Before the package, from Wine's `ps4` branch as it is built:
 
