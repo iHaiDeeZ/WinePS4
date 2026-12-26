@@ -11,8 +11,11 @@
  *   Unity                -force-d3d11, for a game that has Direct3D 11 and tries Direct3D 12 or Vulkan first
  * The stacks were measured with Granny Remake (5.6). -corelimit=5 was only ever used together with other options, its own
  * gain isn't known; Unity's is from Unity's manual. Left out on purpose: DXVK's memory limits (the driver's own are the
- * same 2048 and 1024 MiB), reading ahead (it takes 256 MiB; the game's page has it), and anything that changes how a game
- * looks. */
+ * same 2048 and 1024 MiB) and reading ahead (it takes 256 MiB; the game's page has it).
+ *
+ * (v01.61) Unreal Engine's games get graphics settings for the PS4 too (graphics_text), so that nobody has to copy an
+ * Engine.ini: the engine reads them from the user's UserEngine.ini, which is written anew as a game starts, with or
+ * without them as that game's switch has it. They change how a game looks: WINEPS4_ENGINE_GRAPHICS=0 leaves them out. */
 #include "ps4_engine.h"
 
 #include <ctype.h>
@@ -550,9 +553,17 @@ const char *ps4_engine_name( const struct ps4_engine *engine, char *out, size_t 
 
 /* --- the game's own settings, which go first -------------------------------------------------------------------- */
 
-/* What /data/WinePS4/profiles/<name>.ini says that matters here: WINEPS4_ENGINE_DEFAULTS (-1: nothing), whether it
- * gives the game VKD3D-Proton or a number of cores, and its launch options, added to args */
-static void read_profile( const char *program, int *on, int *vkd3d, int *cores, char *args, size_t size )
+/* What the settings of one program say that matters here (-1: nothing) */
+struct own_settings
+{
+    int on;        /* WINEPS4_ENGINE_DEFAULTS */
+    int graphics;  /* WINEPS4_ENGINE_GRAPHICS */
+    int vkd3d;     /* it has VKD3D-Proton */
+    int cores;     /* it has a number of cores */
+};
+
+/* /data/WinePS4/profiles/<name>.ini: its [env] into own, its launch options added to args */
+static void read_profile( const char *program, struct own_settings *own, char *args, size_t size )
 {
     char path[512], line[1024], *p, *end;
     const char *name = strrchr( program, '\\' ), *off = getenv( "WINEPS4_PROFILES" );
@@ -579,9 +590,10 @@ static void read_profile( const char *program, int *on, int *vkd3d, int *cores, 
         }
         else if (section == 1)
         {
-            if (!strncmp( p, "WINEPS4_ENGINE_DEFAULTS=", 24 )) *on = strcmp( p + 24, "0" ) != 0;
-            if (!strncmp( p, "WINEPS4_VKD3D_VERSION=", 22 )) *vkd3d = p[22] != 0;
-            if (!strncmp( p, "WINEPS4_CPU_COUNT=", 18 )) *cores = p[18] != 0;
+            if (!strncmp( p, "WINEPS4_ENGINE_DEFAULTS=", 24 )) own->on = strcmp( p + 24, "0" ) != 0;
+            if (!strncmp( p, "WINEPS4_ENGINE_GRAPHICS=", 24 )) own->graphics = strcmp( p + 24, "0" ) != 0;
+            if (!strncmp( p, "WINEPS4_VKD3D_VERSION=", 22 )) own->vkd3d = p[22] != 0;
+            if (!strncmp( p, "WINEPS4_CPU_COUNT=", 18 )) own->cores = p[18] != 0;
         }
     }
     fclose( f );
@@ -593,16 +605,23 @@ static int same_program( const char *path, const struct ps4_engine *engine )
     return !strcasecmp( name ? name + 1 : base_of( path ), base_of( engine->program ) );
 }
 
+/* the program's settings (the game's first, then its launcher's over them), as the choices for every program (env.txt)
+ * leave them; its launch options are added to args */
+static struct own_settings settings_of( const char *path, const struct ps4_engine *engine, char *args, size_t size )
+{
+    const char *on = getenv( "WINEPS4_ENGINE_DEFAULTS" ), *graphics = getenv( "WINEPS4_ENGINE_GRAPHICS" );
+    const char *vkd3d = getenv( "WINEPS4_VKD3D_VERSION" ), *cores = getenv( "WINEPS4_CPU_COUNT" );
+    struct own_settings own = { !on || strcmp( on, "0" ), !graphics || strcmp( graphics, "0" ), vkd3d && *vkd3d, cores && *cores };
+
+    read_profile( engine->program, &own, args, size );
+    if (!same_program( path, engine )) read_profile( path, &own, args, size );
+    return own;
+}
+
 int ps4_engine_on( const char *path, const struct ps4_engine *engine )
 {
-    const char *all = getenv( "WINEPS4_ENGINE_DEFAULTS" );
-    int on = !all || strcmp( all, "0" ), own = -1, unused = 0;
     char args[2] = "";
-
-    if (!engine->kind) return 0;
-    read_profile( engine->program, &own, &unused, &unused, args, sizeof(args) );
-    if (!same_program( path, engine )) read_profile( path, &own, &unused, &unused, args, sizeof(args) );
-    return own >= 0 ? own : on;
+    return engine->kind && settings_of( path, engine, args, sizeof(args) ).on;
 }
 
 const char *ps4_engine_stack_kb( const struct ps4_engine *engine )
@@ -636,46 +655,143 @@ static int has_option( const char *line, const char *option )
     return 0;
 }
 
+/* --- the user's UserEngine.ini ---
+ * The engine reads settings for every game of a user from this file, after the game's own and before what the player's
+ * copy of the game has saved (Saved/Config/Windows/Engine.ini, which so goes over it); no game has or writes it. */
+
 /* Unreal Engine 5 stops when -d3d11 is asked of a game whose own settings list no Direct3D 11 shaders ("Unable to launch
  * with RHI 'D3D11' since the project is not configured to support it"), though they are in its files (Direct3D 12 draws
- * with the same ones). The engine reads settings for every game of a user from this file of the user's, after the
- * game's own; no game has or writes it. One that is there already is left as it is: whether it lists them. */
-static int user_engine_ini( int create )
+ * with the same ones). */
+static const char d3d11_text[] =
+    "[/Script/WindowsTargetPlatform.WindowsTargetSettings]\n"
+    "+D3D11TargetedShaderFormats=PCD3D_SM5\n";
+
+/* what v01.57 to v01.60 wrote: theirs to replace */
+static const char old_text[] =
+    "; Written by WinePS4 (Settings > Diagnostics > Settings for known game engines). Read by every Unreal Engine\n"
+    "; game: lets those start on Direct3D 11 (-d3d11) whose own settings list only Direct3D 12. Yours to change.\n"
+    "[/Script/WindowsTargetPlatform.WindowsTargetSettings]\n"
+    "+D3D11TargetedShaderFormats=PCD3D_SM5\n";
+
+/* Graphics settings for the PS4. [SystemSettings] goes over a game's own quality menu, so only what this GPU can't do at
+ * a playable rate, or what stopped it, is here; the rest stays the game's and the player's:
+ *   bloom         Unreal's convolution bloom (one of a game's looks for it) hung the PS4's GPU in Granny Remake's intro,
+ *                 also at the lower qualities 1 and 2: 0 is the only one without it
+ *   far shadows   one distance field pass over the whole screen for ambient occlusion
+ *   shadow maps   1024 at most (2048 and 4096 on a PC's high)
+ *   Lumen (5)     light and reflections traced through the scene: made for a PlayStation 5
+ *   resolution (5) the scene at 67% of the picture's sides (1286x724 of 1920x1080, 45% of the pixels); menus stay sharp
+ * Unreal Engine 4's games ran on the PS4 itself: they keep their resolution. */
+static const char graphics_text[] =
+    "\n"
+    "[SystemSettings]\n"
+    "r.BloomQuality=0\n"
+    "r.DistanceFieldAO=0\n"
+    "r.Shadow.MaxResolution=1024\n"
+    "r.Shadow.MaxCSMResolution=1024\n"
+    "r.Streaming.LimitPoolSizeToVRAM=1\n";
+static const char graphics_text_5[] =
+    "r.Lumen.DiffuseIndirect.Allow=0\n"
+    "r.Lumen.Reflections.Allow=0\n"
+    "r.SecondaryScreenPercentage.GameViewport=67\n";
+
+#define SUM_LINE "; unchanged: "  /* the last line: a sum of all before it, so that a file somebody edited is known */
+
+static unsigned int text_sum( const char *text, size_t size )
 {
-    static const char text[] =
-        "; Written by WinePS4 (Settings > Diagnostics > Settings for known game engines). Read by every Unreal Engine\n"
-        "; game: lets those start on Direct3D 11 (-d3d11) whose own settings list only Direct3D 12. Yours to change.\n"
-        "[/Script/WindowsTargetPlatform.WindowsTargetSettings]\n"
-        "+D3D11TargetedShaderFormats=PCD3D_SM5\n";
+    unsigned int sum = 2166136261u;
+    while (size--) sum = (sum ^ (unsigned char)*text++) * 16777619u;
+    return sum;
+}
+
+static size_t make_user_ini( const struct ps4_engine *engine, int graphics, char *out, size_t size )
+{
+    size_t n = (size_t)snprintf( out, size,
+        "; Written by WinePS4 as an Unreal Engine game starts, for that game: read by every one of them, after the game's\n"
+        "; own settings. Lets it start on Direct3D 11%s.\n"
+        "; Switches: the game's settings page, or Settings > Diagnostics. Change this file and WinePS4 leaves it alone;\n"
+        "; delete it and WinePS4 writes it again.\n%s%s%s",
+        graphics ? ", with graphics settings for the PS4" : "", d3d11_text, graphics ? graphics_text : "",
+        graphics && engine->major != 4 ? graphics_text_5 : "" );
+    return n + (size_t)snprintf( out + n, size - n, SUM_LINE "%08x\n", text_sum( out, n ) );
+}
+
+/* whether WinePS4 wrote the text and nobody has changed it since */
+static int is_ours( const char *text, size_t size )
+{
+    const size_t tail = sizeof(SUM_LINE) - 1 + 9;
+    char last[sizeof(SUM_LINE) + 9];
+
+    if (!size || (size == sizeof(old_text) - 1 && !memcmp( text, old_text, size ))) return 1;
+    if (size <= tail) return 0;
+    snprintf( last, sizeof(last), SUM_LINE "%08x\n", text_sum( text, size - tail ) );
+    return !memcmp( text + size - tail, last, tail );
+}
+
+enum { INI_LOOK, INI_WRITE, INI_CHANGE /* only one that is there */ };
+
+/* The file for this game, with the graphics settings or without. One that somebody made or edited is left as it is, and
+ * *theirs set. Returns whether Direct3D 11 may be asked for: the file has the line, or gets it. */
+static int user_engine_ini( const struct ps4_engine *engine, int graphics, int how, int *theirs )
+{
     static const char *const folders[] = { "AppData", "Local", "Unreal Engine", "Engine", "Config" };
     const char *user = getenv( "USER" );
-    char path[512], *buffer;
-    size_t i, n;
-    ssize_t got;
+    char path[512], text[2048], *buffer;
+    size_t i, n, size;
+    ssize_t got = 0;
     int fd, ok;
 
+    if (theirs) *theirs = 0;
     n = (size_t)snprintf( path, sizeof(path), PREFIX "/drive_c/users/%s", user && *user ? user : "ps4" );
     if (n > 256) return 0;
-    if (!is_dir( path ) && !create) return 1;
-    if (create) mkdir( path, 0777 );
+    if (how == INI_WRITE) mkdir( path, 0777 );
     for (i = 0; i < sizeof(folders) / sizeof(folders[0]); i++)
     {
         n += (size_t)snprintf( path + n, sizeof(path) - n, "/%s", folders[i] );
-        if (create) mkdir( path, 0777 );
+        if (how == INI_WRITE) mkdir( path, 0777 );
     }
     snprintf( path + n, sizeof(path) - n, "/UserEngine.ini" );
+    size = make_user_ini( engine, graphics, text, sizeof(text) );
     if ((fd = open( path, O_RDONLY | O_CLOEXEC )) >= 0)
     {
         if (!(buffer = malloc( 65537 ))) { close( fd ); return 0; }
         got = pread( fd, buffer, 65536, 0 );
         close( fd );
-        for (i = n = 0; got > 0 && i < (size_t)got; i++) if (buffer[i]) buffer[n++] = buffer[i];  /* (UTF-16's zeros left out) */
-        buffer[n] = 0;
-        ok = strstr( buffer, "D3D11TargetedShaderFormats" ) != NULL;
+        if (got < 0) got = 0;
+        if (!is_ours( buffer, (size_t)got ))
+        {
+            for (i = n = 0; i < (size_t)got; i++) if (buffer[i]) buffer[n++] = buffer[i];  /* (UTF-16's zeros left out) */
+            buffer[n] = 0;
+            ok = strstr( buffer, "D3D11TargetedShaderFormats" ) != NULL;
+            free( buffer );
+            if (theirs) *theirs = 1;
+            return ok;
+        }
+        ok = (size_t)got == size && !memcmp( buffer, text, size );
         free( buffer );
-        if (ok || n) return ok;
+        if (ok || how == INI_LOOK) return 1;
+        /* (it couldn't be replaced: what is there has the line too, unless it is empty) */
+        return write_file( path, text, size ) || got > 0;
     }
-    return !create || write_file( path, text, sizeof(text) - 1 );
+    return how != INI_WRITE || write_file( path, text, size );
+}
+
+int ps4_engine_graphics( const char *path, const struct ps4_engine *engine )
+{
+    char args[2] = "";
+    struct own_settings own;
+    int theirs;
+
+    if (engine->kind != PS4_ENGINE_UNREAL) return 0;
+    own = settings_of( path, engine, args, sizeof(args) );
+    if (!own.on || !own.graphics) return 0;
+    user_engine_ini( engine, 1, INI_LOOK, &theirs );
+    return theirs ? -1 : 1;
+}
+
+void ps4_engine_off( const struct ps4_engine *engine )
+{
+    if (engine->kind == PS4_ENGINE_UNREAL && engine->launcher != 2) user_engine_ini( engine, 0, INI_CHANGE, NULL );
 }
 
 int ps4_engine_args( const char *path, const struct ps4_engine *engine, const char *have, int write, char *out, size_t size )
@@ -684,28 +800,27 @@ int ps4_engine_args( const char *path, const struct ps4_engine *engine, const ch
                                                "-sm4", "-sm6", "-es31", "-nullrhi", "-server" };
     static const char *const unity_apis_named[] = { "-force-d3d*", "-force-gl*", "-force-opengl", "-force-vulkan", "-nographics", "-batchmode" };
     const size_t len = strlen( have ), max = len + 2048;
-    /* (the choices for every program, env.txt's; the game's own settings go over them) */
-    const char *all_vkd3d = getenv( "WINEPS4_VKD3D_VERSION" ), *all_cores = getenv( "WINEPS4_CPU_COUNT" );
-    int own = -1, vkd3d = all_vkd3d && *all_vkd3d, cores = all_cores && *all_cores, d3d11 = 0, other = 0, count = 0, i;
+    struct own_settings own;
+    int d3d11 = 0, other = 0, count = 0, may, i;
     char *line;
     unsigned int k;
 
     out[0] = 0;
     if (!engine->kind || engine->launcher == 2 /* (the game gets them as it starts it) */ || !(line = malloc( max ))) return 0;
     memcpy( line, have, len + 1 );
-    read_profile( engine->program, &own, &vkd3d, &cores, line, max );
-    if (!same_program( path, engine )) read_profile( path, &own, &vkd3d, &cores, line, max );
+    own = settings_of( path, engine, line, max );
     if (engine->kind == PS4_ENGINE_UNREAL)
     {
         d3d11 = has_option( line, "-d3d11" ) || has_option( line, "-dx11" );
         for (k = 2; k < sizeof(unreal_apis) / sizeof(unreal_apis[0]); k++) other |= has_option( line, unreal_apis[k] );
-        /* (Unreal Engine 4 needs no file: every game of it has Direct3D 11) */
-        if ((d3d11 || (!other && !vkd3d)) && (engine->major == 4 || user_engine_ini( write )) && !d3d11)
+        /* (Unreal Engine 4 needs the file for the graphics settings only: every game of it has Direct3D 11) */
+        may = user_engine_ini( engine, own.graphics, !write ? INI_LOOK : own.graphics || engine->major != 4 ? INI_WRITE : INI_CHANGE, NULL );
+        if (!d3d11 && !other && !own.vkd3d && (may || engine->major == 4))
             count++, snprintf( out, size, "-d3d11" );
-        if (engine->major == 5 && !cores && !has_option( line, "-corelimit=*" ))
+        if (engine->major == 5 && !own.cores && !has_option( line, "-corelimit=*" ))
             count++, snprintf( out + strlen( out ), size - strlen( out ), "%s-corelimit=5", out[0] ? " " : "" );
     }
-    else if (engine->api_count && engine->apis[0] != 2 && !vkd3d)
+    else if (engine->api_count && engine->apis[0] != 2 && !own.vkd3d)
     {
         for (i = 0; i < engine->api_count; i++) d3d11 |= engine->apis[i] == 2;
         for (k = 0; k < sizeof(unity_apis_named) / sizeof(unity_apis_named[0]); k++) other |= has_option( line, unity_apis_named[k] );
@@ -722,7 +837,12 @@ unsigned short *ps4_engine_command_line( const char *path, const unsigned short 
     char *have, args[256];
     unsigned int i, n;
 
-    if (!path || !ps4_engine_detect( path, &engine ) || !ps4_engine_on( path, &engine )) return NULL;
+    if (!path || !ps4_engine_detect( path, &engine )) return NULL;
+    if (!ps4_engine_on( path, &engine ))
+    {
+        ps4_engine_off( &engine );
+        return NULL;
+    }
     if (!(have = malloc( len + 1 ))) return NULL;
     for (i = 0; i < len; i++) have[i] = line[i] && line[i] < 0x80 ? (char)line[i] : '?';
     have[len] = 0;

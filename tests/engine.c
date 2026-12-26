@@ -159,6 +159,71 @@ static int same_line( const char *path, const char *before, const char *after )
     return ok;
 }
 
+static char ini[8192];
+static const char *user_ini( void )  /* the file's text, "" when there is none */
+{
+    FILE *f = fopen( USER_INI, "r" );
+    size_t n = f ? fread( ini, 1, sizeof(ini) - 1, f ) : 0;
+    if (f) fclose( f );
+    ini[n] = 0;
+    return ini;
+}
+static int has( const char *part ) { return strstr( user_ini(), part ) != NULL; }
+
+/* (v01.61) graphics settings for the PS4: the file each start leaves */
+static void test_graphics( void )
+{
+    static const char *const four = GAMES "/Four4/Tag/Binaries/Win64/Tag-Win64-Shipping.exe";
+    char mine[8192];
+
+    program( four, 60 << 20, 0xb71000, "1.0.2", 1, 0, 2, 0, NULL );
+    text( GAMES "/Four4/Tag/Content/x", "" );
+    program( GAMES "/Four4/Engine/Binaries/Win64/CrashReportClient.exe", 0, 0, "++UE4+Release-4.27", 4, 27, 2, 0, NULL );
+    unsetenv( "WINEPS4_ENGINE_GRAPHICS" );
+    unlink( USER_INI );
+    ps4_engine_detect( U5, &e );
+    check( ps4_engine_graphics( U5, &e ) == 1 && access( USER_INI, F_OK ), "graphics settings: on at first, asking writes nothing" );
+    check( same_line( U5, "\"X\"", "\"X\" -d3d11 -corelimit=5" ) && has( "\nr.BloomQuality=0\n" ) && has( "\n[SystemSettings]\n" ) &&
+           has( "GameViewport=67\n" ) && has( "\n+D3D11TargetedShaderFormats=PCD3D_SM5\n" ), "an Unreal Engine 5 game's start writes them" );
+    strcpy( mine, user_ini() );
+    check( same_line( U5, "\"X\"", "\"X\" -d3d11 -corelimit=5" ) && !strcmp( mine, user_ini() ), "the next start leaves the same" );
+    check( same_line( four, "\"X\"", "\"X\" -d3d11" ) && has( "r.BloomQuality=0" ) && !has( "GameViewport" ) && !has( "Lumen" ), "an Unreal Engine 4 game gets its own" );
+
+    profile( "fancy-win64-shipping.exe", "[env]\nWINEPS4_ENGINE_GRAPHICS=0\n" );
+    check( adds( U5, "", "-d3d11 -corelimit=5" ) && !ps4_engine_graphics( U5, &e ), "off for one game: the page" );
+    check( same_line( U5, "\"X\"", "\"X\" -d3d11 -corelimit=5" ) && !has( "SystemSettings" ) && has( "D3D11TargetedShaderFormats" ), "its start takes them out, Direct3D 11 stays" );
+    check( same_line( four, "\"X\"", "\"X\" -d3d11" ) && has( "r.BloomQuality=0" ), "the other game's start brings them back" );
+    profile( "fancy-win64-shipping.exe", "[env]\nWINEPS4_ENGINE_DEFAULTS=0\n" );
+    ps4_engine_detect( U5, &e );
+    check( !ps4_engine_graphics( U5, &e ) && same_line( U5, "\"X\"", NULL ) && !has( "SystemSettings" ), "all of the engine's settings off for it: neither" );
+    unlink( USER_INI );
+    check( same_line( U5, "\"X\"", NULL ) && access( USER_INI, F_OK ), "and no file is made for it" );
+    setenv( "WINEPS4_ENGINE_GRAPHICS", "0", 1 );
+    profile( "fancy-win64-shipping.exe", NULL );
+    check( same_line( four, "\"X\"", "\"X\" -d3d11" ) && access( USER_INI, F_OK ), "off for every game: Unreal Engine 4 needs no file" );
+    check( same_line( U5, "\"X\"", "\"X\" -d3d11 -corelimit=5" ) && !has( "SystemSettings" ) && has( "D3D11TargetedShaderFormats" ), "5 has the one line" );
+    profile( "fancy-win64-shipping.exe", "[env]\nWINEPS4_ENGINE_GRAPHICS=\n" );
+    check( same_line( U5, "\"X\"", "\"X\" -d3d11 -corelimit=5" ) && has( "r.BloomQuality=0" ), "and on for one" );
+    profile( "fancy-win64-shipping.exe", NULL );
+    unsetenv( "WINEPS4_ENGINE_GRAPHICS" );
+
+    text( USER_INI, old_text );
+    check( same_line( U5, "\"X\"", "\"X\" -d3d11 -corelimit=5" ) && has( "r.BloomQuality=0" ), "v01.57's file is replaced" );
+    strcpy( mine, user_ini() );
+    *strstr( mine, "67" ) = '8';
+    text( USER_INI, mine );
+    ps4_engine_detect( U5, &e );
+    check( ps4_engine_graphics( U5, &e ) == -1 && same_line( U5, "\"X\"", "\"X\" -d3d11 -corelimit=5" ) && !strcmp( mine, user_ini() ), "one value changed by hand: it stays" );
+    ps4_engine_off( &e );
+    check( !strcmp( mine, user_ini() ), "with the settings off too" );
+    strcpy( mine, old_text ), strcat( mine, "r.ShadowQuality=1\n" );
+    text( USER_INI, mine );
+    check( same_line( U5, "\"X\"", "\"X\" -d3d11 -corelimit=5" ) && !strcmp( mine, user_ini() ), "a line added to v01.57's: it stays" );
+    text( USER_INI, "" );
+    check( same_line( U5, "\"X\"", "\"X\" -d3d11 -corelimit=5" ) && has( "r.BloomQuality=0" ), "an empty one is written" );
+    unlink( USER_INI );
+}
+
 int main( int argc, char **argv )
 {
     static const int dx12_first[] = { 18, 2 }, dx11_first[] = { 2, 18 }, vulkan_only[] = { 21 }, not_apis[] = { 77, 2 };
@@ -183,7 +248,7 @@ int main( int argc, char **argv )
         return 0;
     }
     if (system( "rm -rf " TOP )) return 2;
-    unsetenv( "WINEPS4_ENGINE_DEFAULTS" ), unsetenv( "WINEPS4_PROFILES" ), unsetenv( "USER" ), unsetenv( "WINEPS4_VKD3D_VERSION" ), unsetenv( "WINEPS4_CPU_COUNT" );
+    unsetenv( "WINEPS4_ENGINE_DEFAULTS" ), unsetenv( "WINEPS4_ENGINE_GRAPHICS" ), unsetenv( "WINEPS4_PROFILES" ), unsetenv( "USER" ), unsetenv( "WINEPS4_VKD3D_VERSION" ), unsetenv( "WINEPS4_CPU_COUNT" );
     mkdir( TOP, 0777 ), mkdir( PS4_ENGINE_DATA_DIR, 0777 ), mkdir( PREFIX, 0777 ), mkdir( PREFIX "/drive_c", 0777 );
     mkdir( PREFIX "/drive_c/users", 0777 );  /* (its own folder in there: made when it is needed) */
 
@@ -239,6 +304,8 @@ int main( int argc, char **argv )
     put( USER_INI, buffer, (size_t)(2 + 2 * i), 0 );
     check( adds( U5, "", "-d3d11 -corelimit=5" ), "one in UTF-16 with it" );
     unlink( USER_INI );
+
+    test_graphics();
 
     /* where it is: a Windows path, case, drives */
     check( finds( "Z:\\tmp\\wineps4-engine\\GAMES\\five\\fancy\\binaries\\win64\\fancy-win64-shipping.exe", "Unreal Engine 5.6" ), "a Windows path in another case" );

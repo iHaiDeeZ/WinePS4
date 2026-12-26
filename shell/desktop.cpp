@@ -194,6 +194,7 @@ struct GamePage {
     GameProfile profile;
     ps4_engine engine{};                  // (v01.57) the engine it's made with, and what its page says of it
     std::string engine_does;
+    std::string engine_graphics;          // (v01.61) the same of its graphics settings
     std::vector<std::string> folder_dlls; // (v01.33) DLLs next to its program that Wine has its own of
     // (v01.46) Library > DLLs and Direct3D versions: that page (not a game's), and what both pages list
     bool versions = false;
@@ -1378,6 +1379,7 @@ const Toggle TOGGLES[] = {
     {"Full-screen games shown directly", "A full-screen game's frame goes from its memory straight onto the screen (one copy, not three) while nothing of the desktop is over it; off: through its window and the desktop's scene, as before v01.12", "WINEPS4_FRAMES_DIRECT", "", "0"},
     {"Low resolutions fill the screen", "A game that sets a lower display mode (800x600, 1280x720) or draws a smaller picture for the whole screen is made larger to fill it, its shape kept and the points between mixed; off: a lower mode is a small picture at the top left, as before v01.57; applies to programs started after", "WINEPS4_SCREEN_SCALE", "", "0"},
     {"Settings for known game engines", "Games made with Unreal Engine 4 or 5 or Unity are recognized, and start with what those engines need here: Direct3D 11, smaller thread stacks, fewer worker threads; a game's own settings page shows what it gets, has this switch for that game, and what you set there goes first; off: every game starts as on Windows, as before v01.57; applies to programs started after", "WINEPS4_ENGINE_DEFAULTS", "", "0"},
+    {"Graphics settings for Unreal Engine games", "Games made with Unreal Engine 4 or 5 start with graphics settings the PS4 can keep up with, over the game's own menu: no bloom (one kind of it stopped the PS4's GPU), smaller shadow maps; Unreal Engine 5's also draw at two thirds of the resolution and without Lumen's light. A game's own settings page has this switch for that game; off: as the game has them; applies to games started after", "WINEPS4_ENGINE_GRAPHICS", "", "0"},
     {"Frames overlap", "A game goes on with its next frame while the GPU finishes the last one and it is copied to the desktop, and one that draws with VSync gives a frame for each refresh of the screen; off: each frame waits for the GPU and the copy, and nothing paces it but its own limit, as before v01.56; needs Frames in shared memory; applies to programs started after", "WINEPS4_FRAMES_OVERLAP", "", "0"},
     {"GDI pictures in shared memory", "What a program draws without Direct3D, Vulkan or OpenGL (GDI, DirectDraw, SDL's software drawing) goes to the desktop through the same memory; off: through the socket, a row at a time, as before v01.57; needs Frames in shared memory; applies to programs started after", "WINEPS4_GDI_SHM", "", "0"},
     {"Frame limit sleeps", "With a frame rate cap (DXVK's maxFrameRate), DXVK sleeps until a frame is due; off: it reads the clock in a loop for the last part of each frame (over a quarter of a core at 30 frames a second, two fifths at 60), as before v01.57; try off if capped frames come unevenly; applies to programs started after", "WINEPS4_LIMITER_SLEEP", "", "0"},
@@ -2408,9 +2410,12 @@ void add_profile_args(std::vector<std::string> &args) {
 // was started with say something else. A program that a Windows program starts (Steam's games) gets them in ntdll.
 void add_engine_args(std::vector<std::string> &args) {
     ps4_engine engine;
-    if (args.empty() || !ends_with(lower(args[0]), ".exe") || !ps4_engine_detect(args[0].c_str(), &engine) ||
-        !ps4_engine_on(args[0].c_str(), &engine))
+    if (args.empty() || !ends_with(lower(args[0]), ".exe") || !ps4_engine_detect(args[0].c_str(), &engine))
         return;
+    if (!ps4_engine_on(args[0].c_str(), &engine)) {
+        ps4_engine_off(&engine);
+        return;
+    }
     std::string have;
     for (size_t i = 1; i < args.size(); i++)
         have += (have.empty() ? "" : " ") + args[i];
@@ -4146,7 +4151,7 @@ const char *const PAGE_DXVK_KEYS[] = {"d3d9.maxFrameRate", "dxgi.maxFrameRate", 
                                       "d3d9.samplerAnisotropy", "d3d11.samplerAnisotropy"};
 const char *const PAGE_ENV_KEYS[] = {"WINEPS4_WINVER", "WINEPS4_CPU_COUNT", "WINEPS4_DXVK", "DXVK_HUD",
                                      "WINEPS4_DXVK_VERSION", "WINEPS4_VKD3D_VERSION", "WINEPS4_USER_DLLS",
-                                     "WINEPS4_ENGINE_DEFAULTS"};
+                                     "WINEPS4_ENGINE_DEFAULTS", "WINEPS4_ENGINE_GRAPHICS"};
 // (v01.33) DLL overrides, as winecfg's Libraries tab has them for one program: Wine's load order letters and
 // the page's names for them. Default: no override (Wine's own copy for a DLL Wine has, the game's otherwise)
 const PageChoice PAGE_DLL_MODES[] = {{"Default", ""},
@@ -4377,6 +4382,11 @@ void game_page_engine() {
     }
     const ps4_engine &e = gpage.engine;
     const std::string game = base_name(e.program);
+    const int graphics = ps4_engine_graphics(gpage.program.c_str(), &e);  // (v01.61)
+    gpage.engine_graphics = graphics < 0 ? "Not used: you have a UserEngine.ini of your own, which is left as it is"
+                            : !graphics  ? "Off: as the game's own menu has them"
+                            : e.major == 4 ? "No bloom, smaller shadow maps, over the game's own menu"
+                                           : "No bloom, smaller shadow maps, no Lumen, drawn at two thirds of the resolution; over the game's own menu";
     if (!ps4_engine_on(gpage.program.c_str(), &e)) {
         gpage.engine_does = "Off: it starts as on Windows";
         return;
@@ -4450,6 +4460,12 @@ std::vector<PageRow> game_page_rows() {
         choice("t:WINEPS4_ENGINE_DEFAULTS", "What this engine needs here", gpage.engine_does,
                {std::string("Default (") + (t && toggle_on(*t) ? "on)" : "off)"), "On", "Off"},
                !p.has_env("WINEPS4_ENGINE_DEFAULTS") ? 0 : p.env_value("WINEPS4_ENGINE_DEFAULTS") == "0" ? 2 : 1);
+        if (gpage.engine.kind == PS4_ENGINE_UNREAL) {  // (v01.61)
+            t = toggle_by_key("WINEPS4_ENGINE_GRAPHICS");
+            choice("t:WINEPS4_ENGINE_GRAPHICS", "Graphics settings for the PS4", gpage.engine_graphics,
+                   {std::string("Default (") + (t && toggle_on(*t) ? "on)" : "off)"), "On", "Off"},
+                   !p.has_env("WINEPS4_ENGINE_GRAPHICS") ? 0 : p.env_value("WINEPS4_ENGINE_GRAPHICS") == "0" ? 2 : 1);
+        }
     }
     heading("Windows", "Settings file: " + profile_file(gpage.program) + ", read when it starts");
     std::vector<std::string> names;

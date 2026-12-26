@@ -41,8 +41,17 @@ const char *ps4_engine_stack_kb( const struct ps4_engine *engine );
 
 /* The launch options to add to a program started with the command line `have` (without its settings' own [args]),
  * with spaces between; "" and 0 for none. Nothing that the command line or the program's settings decide already.
- * write: also puts the file in place that Unreal Engine 5's -d3d11 needs (ps4_engine.c, user_engine_ini). */
+ * write: also puts the file in place that Unreal Engine 5's -d3d11 needs and that has the graphics settings for the PS4
+ * (ps4_engine.c, user_engine_ini). */
 int ps4_engine_args( const char *path, const struct ps4_engine *engine, const char *have, int write, char *out, size_t size );
+
+/* (v01.61) Whether an Unreal Engine game gets graphics settings for the PS4 (WINEPS4_ENGINE_GRAPHICS): 1 yes, 0 no, -1: the
+ * user has a UserEngine.ini of their own, which is left alone. Nothing is written. */
+int ps4_engine_graphics( const char *path, const struct ps4_engine *engine );
+
+/* (v01.61) A game starts whose engine's settings are off (ps4_engine_on): takes the graphics settings that another game's
+ * start left in that file out of it */
+void ps4_engine_off( const struct ps4_engine *engine );
 
 /* For a program that a Windows program starts (ntdll, NtCreateUserProcess): its command line (UTF-16, len characters)
  * with those options, malloc'd and zero-terminated, or NULL when it stays as it is */

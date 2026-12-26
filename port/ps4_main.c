@@ -2604,6 +2604,12 @@ static void program_engine( const char *image )
     if (!image || !ps4_engine_detect( image, &engine )) return;
     ps4_engine_name( &engine, name, sizeof(name) );
     file = strrchr( engine.program, '/' ) + 1;
+    if (engine.kind == PS4_ENGINE_UNREAL && !engine.launcher)  /* (v01.61) */
+    {
+        const int graphics = ps4_engine_graphics( image, &engine );
+        logf_( "wineps4: process %d: %s: graphics settings for the PS4: %s\n", (int)getpid(), file,
+               graphics > 0 ? "on" : graphics ? "not used, UserEngine.ini is the user's own" : "off" );
+    }
     if (engine.launcher)
         logf_( "wineps4: process %d: %s: the launcher of %s\n", (int)getpid(), name, file );
     else if (!ps4_engine_on( image, &engine ))

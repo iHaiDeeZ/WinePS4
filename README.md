@@ -369,6 +369,7 @@ or media player.
 | Frames overlap | On | A game works on its next frame while the GPU finishes the last one, and one with VSync gives a frame for each refresh of the screen |
 | Low resolutions fill the screen | On | A game in a lower display mode (800x600, 1280x720) is made larger to fill the screen, its shape kept |
 | Settings for known game engines | On | Unreal Engine 4 and 5 and Unity games start with what those engines need here; a game's settings page has the same switch for that game |
+| Graphics settings for Unreal Engine games | On | Unreal Engine 4 and 5 games start with graphics settings the PS4 can keep up with (v01.61): no bloom and smaller shadow maps; Unreal Engine 5's also draw at two thirds of the resolution and without Lumen's light. They go over the game's own graphics menu. A game's settings page has the same switch for that game; a UserEngine.ini you wrote or changed yourself is never touched |
 | GDI pictures in shared memory | On | Programs that draw without Direct3D, Vulkan or OpenGL (many older 2D games) hand their picture to the desktop in one copy instead of a row at a time |
 | Frame limit sleeps | On | With a frame rate cap, DXVK sleeps until a frame is due instead of keeping a core busy. Try it off if capped frames come unevenly |
 | Videos' pictures copied less | On | A game's video pictures go straight into its memory. Try it off if a video shows a broken picture or a game stops in one |
