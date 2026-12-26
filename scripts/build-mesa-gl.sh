@@ -23,11 +23,14 @@ export PATH="$PSB/host-tools/bin:$PSB/mesa-venv/bin:$PATH"
 
 PATCH_DIR="$(cd "$(dirname "$0")" && pwd)/../patches"
 PATCHES=("$PATCH_DIR/mesa-ps4-trace.patch" "$PATCH_DIR/mesa-ps4-upload.patch" "$PATCH_DIR/mesa-ps4-hang.patch" "$PATCH_DIR/mesa-ps4-reclaim.patch" "$PATCH_DIR/mesa-ps4-vgprs.patch" "$PATCH_DIR/mesa-ps4-klog.patch")
-for patch in "${PATCHES[@]}"; do
-    if ! git -C "$SRC" apply --reverse --check "$patch" 2>/dev/null; then
-        git -C "$SRC" apply "$patch"
-    fi
+# (not in the build's identity below: it changes no shader, and a new identity throws every console's shader cache away)
+LATER=("$PATCH_DIR/mesa-ps4-recorder.patch")
+# how many of the series the tree has already (undone together, as one patch: they touch the same lines), then the rest
+ALL=("${PATCHES[@]}" "${LATER[@]}")
+for ((have = ${#ALL[@]}; have > 0; have--)); do
+    cat "${ALL[@]:0:have}" | git -C "$SRC" apply --reverse --check 2>/dev/null && break
 done
+for patch in "${ALL[@]:have}"; do git -C "$SRC" apply "$patch"; done
 BUILD_ID="$({ git -C "$SRC" rev-parse HEAD; cat "${PATCHES[@]}"; } | sha1sum | cut -c1-40)"
 [ "${1:-}" = setup ] && rm -rf "$B"
 mkdir -p "$(dirname "$B")"

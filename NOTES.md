@@ -2962,3 +2962,50 @@ User: a detector for new updates on GitHub that downloads them to /data/pkg.
   with small stand-ins for the POSIX calls; **still to be run on Linux**, with --sanitize too. The card was drawn on the PC with the desktop's own code.
 - **To look at on the console**: the check a few seconds after the start (wine.log: "wineps4: updates:"), a download with a game started and
   ended in the middle, rest mode in the middle, the time reading a 1.9 GB part takes after a restart, GoldHEN's Package Installer seeing the package.
+
+**GTA IV at 2-4 frames a second in the city: a switch left on, not v01.57's changes.** Settings > Diagnostics > "GPU hang
+trace" (RADV_PS4_TRACE=1) was on for every program, from Granny Remake's hangs. With it Mesa's PS4 layer also ran its
+flight recorder: at every submission it read the whole command stream and up to 2048 pieces of 1 KiB of what that points
+at from uncached memory, and wrote them to /data/Crema/gpu/flight, two writes a piece. The switch's text said "costs some
+speed".
+- Shown by two runs of the same v01.57, the trace off on the game's own page the only difference in the settings: logs/gta4
+  (on) 2.5-3.9 frames a second in the city, GTAIV.exe 13-19% of the 7 cores, GPU busy 5-7% of the time; logs/gta4-run2 (off)
+  35-59, 58-67% and 52-76%. The slowest streets: 35-41 now; 23-26 (v01.12b), 28-31 (v01.13), 34-45 (v01.16), 37-43 (v01.24).
+- The sum fits: 36 submissions a second got in, 28 ms each, and GTA IV makes about ten a frame there: 280 ms. A submission's
+  record is some 644 writes and two files opened, 360 KiB copied out of uncached memory, and the same memory read again word
+  by word for the pointers in it.
+- **The general switch was still on after that run**: every other game goes on slowly until it is off (Settings >
+  Diagnostics > "Profilers and logs off").
+- The two are apart now (mesa-ps4-recorder.patch):
+  - RADV_PS4_TRACE=1, "GPU hang trace": each draw's mark, and no file while the GPU runs. RADV_PS4_TRACE_WAIT is as it was.
+  - RADV_PS4_FLIGHT=1, "GPU flight recorder" (Diagnostics, and a game's page): the recorder, and the marks. Only a GPU fault
+    needs it, where the PS4 closes the app with nothing written. Its text says games run many times slower.
+  - Empty or 0 is off for both (RADV_PS4_TRACE=0 used to be on).
+- What a hang report had from the recorder is now taken once the hang is found (ps4_flight_at_hang), in the same files and
+  the same form: ib-N.bin and mem-N.bin of the hung submission and the one after it, code.bin with its shaders,
+  progress.log with the buffers mapped and freed last. The hung submission's are written before the text: the text alone took
+  0.57 of the 0.6 s the report had in Granny Remake's run 1. With the trace on it has 1.5 s now.
+- **The draw is named for certain.** The ids start at 1 in each command buffer, a submission chains several, and the id in
+  memory can be an earlier submission's (Granny Remake's run 2: 28, where the hung submission has 6). Each mark now has a number of
+  its own behind the id (radv_cmd_buffer_trace_emit), and gpu-hang.txt says at its top where the last mark written is, or
+  that the hung submission has none written. It no longer depends on which Vulkan device of the program was made last.
+- Found on the way, without any switch too:
+  - gpu-hang.txt looked for the hung submission among the last 16. A game that had sent more behind it got a report of one
+    line (logs/v01.49-137: completed 2025, submitted 2071, 54 bytes); the recorder's files had hidden that. It looks among
+    the last 512 now, as many as can be under way, and at all of a submission's command streams, not 8.
+  - A thread that waits 2 s for something else while the GPU goes on made a report too, and a program writes only one: a
+    real hang later had none. The hang watch writes its own over it now.
+  - The report waited for the device's lock, which a thread can keep for good once the GPU has hung. It waits 0.1 s now.
+- When a program starts from the desktop with either on (its own settings page before the general ones), a toast and a line in
+  wine.log say so. A game Steam starts gets no toast; Mesa's own line in wine.log is there for it. "Profilers and logs off"
+  turns both off; a game's own page keeps what it says.
+- ps4-kit's other ports: nothing changes. They have Mesa from the kit's own series, which this patch isn't in. Should it go
+  there: an app with no ac_ps4_gpu_hung (WinePS4's hook for the hang watch) keeps the recorder with RADV_PS4_TRACE=1, which is what
+  Crema's "GPU fault recorder" sets it for; RADV_PS4_FLIGHT=0 gives it the marks alone.
+- tests/gpu-recorder.py, on the PC: Mesa's whole PS4 layer with a stand-in for the GPU and a stream like GTA IV's (36 KiB of
+  commands, 320 KiB of memory). A submission: before 0.7 ms, 2 files opened, 644 writes, 361 KiB; now some microseconds and
+  none, as with no switch. (The PC's memory is cached; the PS4 took about 28 ms.) Hangs with 46 submissions behind them: a
+  plain one, one in the third of three chained command buffers, one before the first draw, one after a false report, with the
+  lock held, with a second device come and gone. tests/gpu-trace-notice.py: the toast.
+- Not measured: what the trace alone still costs in a game on a console (it waits for each draw before the next). Not tested on
+  a console: the marks, the hang's files, the 1.5 s, the toast.

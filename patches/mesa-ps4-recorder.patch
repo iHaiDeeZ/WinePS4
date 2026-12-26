@@ -1,0 +1,497 @@
+diff --git a/src/amd/common/ac_ps4_drm.c b/src/amd/common/ac_ps4_drm.c
+index ceceb0e..be681fa 100644
+--- a/src/amd/common/ac_ps4_drm.c
++++ b/src/amd/common/ac_ps4_drm.c
+@@ -176,14 +176,16 @@ struct ac_drm_device {
+    uint64_t last_seq; /* last submitted */
+    uint64_t handed_seq; /* last one the kernel took (ps4_run_job), for the hang watch */
+ 
+-   /* The last submissions' command buffers, for the GPU hang report. */
++   /* The last submissions' command buffers, for the GPU hang report: as many as can be under way
++    * (FENCE_IB_COUNT). There were 16: a game that went on submitting for 2 s behind the hung one
++    * (USM: 46 more) had overwritten it, and the report was its first line alone. */
+    struct {
+       uint64_t seq;
+       unsigned num_ibs;
+-      uint64_t va[8];
+-      uint32_t bytes[8];
+-   } recent[16];
+-   bool hang_reported, hang_report_done;
++      uint64_t va[64]; /* as many as a submission can have (dcb, ac_drm_cs_submit_raw2) */
++      uint32_t bytes[64];
++   } recent[512];
++   uint64_t hang_reported, hang_report_done; /* the submission of the last report, begun and written (0: none) */
+ 
+    /* Unmaps, frees and address-range frees wait here until the GPU has finished every submission
+     * made before them: the amdgpu kernel driver keeps a buffer alive while submissions use it,
+@@ -213,9 +215,15 @@ struct ac_drm_device {
+ #define FENCE_IB_DW 24 /* user fence EOP + timestamp EOP + fence EOP (6 each), padded */
+ #define TS_IB_DW 8
+ #define FENCE_IB_COUNT 512
++#define PS4_RECENT_LISTED 16 /* how many of dev->recent the fault report and ps4_find_writer go through */
+ 
+ static void ps4_scan_tails(ac_drm_device *dev);
++static uint32_t ps4_read_trace_id(void);
++static void ps4_flight_at_hang(ac_drm_device *dev, uint64_t completed);
++static void ps4_record_recent(ac_drm_device *dev, uint64_t seq);
++bool ac_ps4_hang_trace(void);
+ static bool ps4_mapped(const void *p, uint64_t len);
++static int ps4_progress_fd;
+ static void ps4_scan_writes(ac_drm_device *dev, uint32_t *ib, unsigned num_dw, uint64_t seq,
+                             int depth);
+ struct ps4_deferred;
+@@ -403,6 +411,82 @@ ps4_ib_addr(void *data, uint64_t addr, struct ac_addr_info *info)
+  * after each draw, so the last "done" write marks where the GPU stopped. */
+ static unsigned ps4_walk_lines;
+ 
++/* The GPU hang trace's marks (radv_cmd_buffer_trace_emit): a WRITE_DATA of the draw's id and the mark's own
++ * number, then a NOP with the id. The ids start at 1 in each command buffer and a submission chains several,
++ * so an id alone can be many draws', or an earlier submission's: the number tells which mark the memory has. */
++struct ps4_mark {
++   uint64_t at;   /* the last mark the GPU wrote, where it is in the commands; 0: none of these */
++   uint32_t id;
++   unsigned nth;  /* the how manyth mark with that id it is */
++   unsigned seen; /* marks looked at */
++   uint64_t seq;
++};
++static uint64_t ps4_walk_mark; /* its address, while ps4_walk_ib is before it */
++
++static bool
++ps4_is_mark(const uint32_t *ib, unsigned i, unsigned num_dw)
++{
++   return i + 8 <= num_dw && ib[i] >> 30 == 3 && ((ib[i] >> 8) & 0xff) == 0x37 && ((ib[i] >> 16) & 0x3fff) == 4 &&
++          ib[i + 6] == 0xC0001000 && (ib[i + 7] & 0xffff0000) == 0xcafe0000;
++}
++
++static void
++ps4_find_mark(const uint32_t *ib, unsigned num_dw, int depth, struct ps4_mark *m)
++{
++   for (unsigned link = 0; link < 256 && num_dw && !m->at; link++) {
++      if (!ps4_mapped(ib, num_dw * 4ull))
++         return;
++      const uint32_t *next = NULL;
++      unsigned next_dw = 0;
++      for (unsigned i = 0; i < num_dw && !m->at;) {
++         const uint32_t h = ib[i];
++         if (h >> 30 == 2) {
++            i++;
++            continue;
++         }
++         const unsigned op = (h >> 8) & 0xff, body = ((h >> 16) & 0x3fff) + 1;
++         if (h >> 30 != 3 || i + 1 + body > num_dw)
++            return;
++         const uint32_t *b = &ib[i + 1];
++         if (ps4_is_mark(ib, i, num_dw)) {
++            const uint32_t *now = (const uint32_t *)(uintptr_t)(b[1] | ((uint64_t)b[2] << 32));
++            m->seen++;
++            if (ps4_mapped(now, 8) && b[3] == now[0]) {
++               m->nth++;
++               m->id = b[3];
++               if (b[4] == now[1])
++                  m->at = (uintptr_t)&ib[i];
++            }
++         } else if ((op == 0x3f || op == 0x33) && body >= 3) {
++            const uint32_t *to = (const uint32_t *)(uintptr_t)(b[0] | ((uint64_t)(b[1] & 0xffff) << 32));
++            if (b[2] & (1u << 20)) {
++               next = to;
++               next_dw = b[2] & 0xfffff;
++               break;
++            }
++            if (depth < 3)
++               ps4_find_mark(to, b[2] & 0xfffff, depth + 1, m);
++         }
++         i += 1 + body;
++      }
++      ib = next;
++      num_dw = next ? next_dw : 0;
++   }
++}
++
++/* The report takes the device's lock where it goes through the buffers. A thread can hold it for good once the
++ * GPU has hung (its submission waits for room behind 128 others); nothing then changes under it. */
++static bool
++ps4_report_lock(ac_drm_device *dev)
++{
++   for (int i = 0; i < 10; i++) {
++      if (p_atomic_cmpxchg(&dev->lock.val, 0, 1) == 0)
++         return true;
++      sceKernelUsleep(10000);
++   }
++   return false;
++}
++
+ static void
+ ps4_walk_ib(ac_drm_device *dev, FILE *f, const uint32_t *ib, unsigned num_dw, int depth)
+ {
+@@ -440,9 +524,12 @@ ps4_walk_ib(ac_drm_device *dev, FILE *f, const uint32_t *ib, unsigned num_dw, in
+             const uint64_t va = b[1] | ((uint64_t)b[2] << 32);
+             ps4_ib_addr(dev, va, &info);
+             const uint32_t now = info.valid ? *(volatile uint32_t *)info.cpu_addr : 0xdeadbeef;
+-            fprintf(f, "%*s%p: WRITE_DATA %#llx <- %#x, memory %#x %s\n", depth * 2, "",
++            const bool mark = ps4_is_mark(ib, i, num_dw), last = mark && ps4_walk_mark == (uintptr_t)&ib[i];
++            fprintf(f, "%*s%p: WRITE_DATA %#llx <- %#x, memory %#x %s%s\n", depth * 2, "",
+                     (void *)&ib[i], (unsigned long long)va, b[3], now,
+-                    now == b[3] ? "done" : "NOT DONE");
++                    (mark ? ps4_walk_mark != 0 : now == b[3]) ? "done" : "NOT DONE", last ? " <== the last" : "");
++            if (last)
++               ps4_walk_mark = 0;
+             ps4_walk_lines++;
+          }
+       } else if (op == 0x47 && body >= 5) { /* EVENT_WRITE_EOP */
+@@ -463,26 +550,55 @@ ps4_walk_ib(ac_drm_device *dev, FILE *f, const uint32_t *ib, unsigned num_dw, in
+ }
+ 
+ /* Writes the command buffers of the first submission the GPU hasn't finished, decoded by Mesa's
+- * IB parser, to /data/Crema/gpu/gpu-hang.txt (once). */
++ * IB parser, to /data/Crema/gpu/gpu-hang.txt: once, but the hang watch's (sure) again when the one
++ * before was of another submission - a thread that waited 2 s for something else while the GPU went on. */
+ static void
+-ps4_report_hang(ac_drm_device *dev, uint64_t waited_seq)
++ps4_report_hang_of(ac_drm_device *dev, uint64_t waited_seq, bool sure)
+ {
+-   if (dev->hang_reported)
+-      return;
+-   dev->hang_reported = true;
+    const uint64_t completed = ps4_completed(dev);
++   uint64_t before = 0;
++   if (!__atomic_compare_exchange_n(&dev->hang_reported, &before, completed + 1, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
++      if (!sure || before == completed + 1)
++         return;
++      for (int i = 0; i < 50 && __atomic_load_n(&dev->hang_report_done, __ATOMIC_ACQUIRE) != before; i++)
++         sceKernelUsleep(10000);
++      __atomic_store_n(&dev->hang_reported, completed + 1, __ATOMIC_RELEASE);
++   }
+    ps4_log("radv/ps4: GPU hang? waiting for %llu, completed %llu, submitted %llu - writing "
+            "/data/Crema/gpu/gpu-hang.txt\n",
+            (unsigned long long)waited_seq, (unsigned long long)completed,
+            (unsigned long long)dev->last_seq);
++   /* the hung submission's files first: they take less time than the text (0.57 s for one of Granny Remake's) */
++   ps4_flight_at_hang(dev, completed);
+    FILE *f = fopen("/data/Crema/gpu/gpu-hang.txt", "w");
+    if (!f) {
+-      __atomic_store_n(&dev->hang_report_done, true, __ATOMIC_RELEASE);
++      __atomic_store_n(&dev->hang_report_done, completed + 1, __ATOMIC_RELEASE);
+       return;
+    }
+    fprintf(f, "waiting for %llu, GPU completed %llu, submitted %llu\n\n",
+            (unsigned long long)waited_seq, (unsigned long long)completed,
+            (unsigned long long)dev->last_seq);
++   ps4_walk_lines = 0;
++   ps4_walk_mark = 0;
++   if (ac_ps4_hang_trace()) {
++      /* (without RADV_PS4_TRACE_WAIT the last mark can be the next submission's) */
++      struct ps4_mark m = {0};
++      for (uint64_t seq = completed + 1; seq <= completed + 2 && !m.at; seq++) {
++         const unsigned r = seq % ARRAY_SIZE(dev->recent);
++         m = (struct ps4_mark){.seq = seq};
++         for (unsigned i = 0; dev->recent[r].seq == seq && i < dev->recent[r].num_ibs; i++)
++            ps4_find_mark((const uint32_t *)(uintptr_t)dev->recent[r].va[i], dev->recent[r].bytes[i] / 4, 0, &m);
++      }
++      if (m.at)
++         fprintf(f, "the last mark the GPU wrote: trace id %u at %#llx in submission %llu, the %u. \"Trace point ID: %u\" of "
++                    "its commands. The draws before it are finished (with RADV_PS4_TRACE_WAIT=0: reached), the next is not\n\n",
++                 m.id, (unsigned long long)m.at, (unsigned long long)m.seq, m.nth, m.id);
++      else
++         fprintf(f, "the GPU wrote no mark of submission %llu: it stopped before its first one\n\n",
++                 (unsigned long long)completed + 1);
++      ps4_walk_mark = m.at && m.seq != completed + 1 ? 1 : m.at; /* (1: past all of the hung one's) */
++      fflush(f);
++   }
+    for (unsigned r = 0; r < ARRAY_SIZE(dev->recent); r++) {
+       if (dev->recent[r].seq != completed + 1)
+          continue;
+@@ -490,9 +606,10 @@ ps4_report_hang(ac_drm_device *dev, uint64_t waited_seq)
+       for (unsigned i = 0; i < dev->recent[r].num_ibs; i++)
+          ps4_describe_va(dev, f, dev->recent[r].va[i]);
+       ps4_check_overlaps(dev, f);
+-      simple_mtx_lock(&dev->lock);
+-      ps4_scan_tails(dev); /* logs to radv-ps4.log */
+-      simple_mtx_unlock(&dev->lock);
++      if (ps4_report_lock(dev)) {
++         ps4_scan_tails(dev); /* logs to radv-ps4.log */
++         simple_mtx_unlock(&dev->lock);
++      }
+       fprintf(f, "==== execution check (memory writes the GPU did / didn't do) ====\n");
+       for (unsigned i = 0; i < dev->recent[r].num_ibs; i++) {
+          fprintf(f, "-- IB %u\n", i);
+@@ -520,7 +637,15 @@ ps4_report_hang(ac_drm_device *dev, uint64_t waited_seq)
+    }
+    fclose(f);
+    ps4_log("radv/ps4: hang report written\n");
+-   __atomic_store_n(&dev->hang_report_done, true, __ATOMIC_RELEASE);
++   if (ps4_progress_fd < 0 && ac_ps4_hang_trace())
++      ps4_record_recent(dev, completed + 2); /* (without RADV_PS4_TRACE_WAIT the last mark can be there) */
++   __atomic_store_n(&dev->hang_report_done, completed + 1, __ATOMIC_RELEASE);
++}
++
++static void
++ps4_report_hang(ac_drm_device *dev, uint64_t waited_seq)
++{
++   ps4_report_hang_of(dev, waited_seq, false);
+ }
+ 
+ /* (WinePS4 v01.52) The hang watch. The PS4's own interface draws with the same GPU: once a program's
+@@ -556,7 +681,7 @@ static void *
+ ps4_hang_report_thread(void *arg)
+ {
+    ac_drm_device *dev = arg;
+-   ps4_report_hang(dev, ps4_completed(dev) + 1);
++   ps4_report_hang_of(dev, ps4_completed(dev) + 1, true);
+    return NULL;
+ }
+ 
+@@ -580,8 +705,10 @@ ps4_hang_thread(void *arg)
+    pthread_attr_init(&attr);
+    pthread_attr_setstacksize(&attr, (size_t)1 << 20);
+    pthread_t thread;
++   /* (0.6 s at most; 1.5 s with the GPU hang trace, which has more to write) */
++   const int turns = ac_ps4_hang_trace() ? 150 : 60;
+    if (pthread_create(&thread, &attr, ps4_hang_report_thread, dev) == 0)
+-      for (int i = 0; i < 60 && !__atomic_load_n(&dev->hang_report_done, __ATOMIC_ACQUIRE); i++)
++      for (int i = 0; i < turns && __atomic_load_n(&dev->hang_report_done, __ATOMIC_ACQUIRE) != state.head; i++)
+          sceKernelUsleep(10000);
+    pthread_attr_destroy(&attr);
+    ac_ps4_gpu_hung(ps4_completed(dev), __atomic_load_n(&dev->last_seq, __ATOMIC_ACQUIRE));
+@@ -735,7 +862,7 @@ ps4_dump_state(FILE *f, ac_drm_device *dev)
+    if (dev) {
+       fprintf(f, "GPU completed %llu, submitted %llu\n", (unsigned long long)ps4_completed(dev),
+               (unsigned long long)dev->last_seq);
+-      for (unsigned n = 0; n < ARRAY_SIZE(dev->recent); n++) {
++      for (unsigned n = ARRAY_SIZE(dev->recent) - PS4_RECENT_LISTED; n < ARRAY_SIZE(dev->recent); n++) {
+          const unsigned r = (dev->last_seq + 1 + n) % ARRAY_SIZE(dev->recent);
+          if (!dev->recent[r].seq)
+             continue;
+@@ -824,7 +951,18 @@ ps4_find_symbol(const char *name)
+ }
+ 
+ /* ---------------------------------------------------------------------------------------------
+- * Flight recorder (with RADV_PS4_TRACE, ps4.ini radv_trace=on). Nothing reports a GPU fault on a
++ * Two switches (WinePS4 v01.58; before, RADV_PS4_TRACE=1 was both):
++ *  - RADV_PS4_TRACE=1, the GPU hang trace: RADV marks each draw, and the hang report says which was the
++ *    last the GPU finished. It writes no file while the GPU runs; once a hang is found, the hung
++ *    submission's files are written in the flight recorder's form (ps4_flight_at_hang).
++ *  - RADV_PS4_FLIGHT=1, the flight recorder below (and the ids): only a GPU fault, which ends the
++ *    app with no chance to write anything, needs it. At every submission it reads the commands and
++ *    up to 2048 KiB of what they use from uncached memory and writes it: GTA IV's city ran at
++ *    2 to 4 frames a second, about 28 ms a submission.
++ * An app without a hang watch (no ac_ps4_gpu_hung: the kit's other ports) keeps the recorder with
++ * RADV_PS4_TRACE=1, which is what its radv_trace=on is for; RADV_PS4_FLIGHT=0 leaves it out.
++ *
++ * Flight recorder. Nothing reports a GPU fault on a
+  * retail PS4 - the app is just gone, and its core dump is encrypted - but data written with
+  * write() sits in the kernel's page cache and survives the kill. So:
+  *  - /data/Crema/gpu/flight/ib-N.bin: the complete command stream of each submission (every IB,
+@@ -880,6 +1018,27 @@ ps4_progress(const char *fmt, ...)
+       write(ps4_progress_fd, line, MIN2(n, (int)sizeof(line) - 1));
+ }
+ 
++static bool
++ps4_env_on(const char *key)
++{
++   const char *v = getenv(key);
++   return v && *v && strcmp(v, "0");
++}
++
++static bool
++ps4_flight_wanted(void)
++{
++   const char *v = getenv("RADV_PS4_FLIGHT");
++   return v && *v ? strcmp(v, "0") != 0 : !ac_ps4_gpu_hung && ps4_env_on("RADV_PS4_TRACE");
++}
++
++/* Whether RADV marks each draw (radv_device.c). */
++bool
++ac_ps4_hang_trace(void)
++{
++   return ps4_env_on("RADV_PS4_TRACE") || ps4_flight_wanted();
++}
++
+ static void *
+ ps4_progress_thread(void *arg)
+ {
+@@ -1050,7 +1209,7 @@ static void
+ ps4_record_descriptors(void *const *dcb, const uint32_t *dcb_sizes, unsigned num_ibs, uint64_t seq)
+ {
+    ac_drm_device *dev = ps4_last_device;
+-   if (!dev || ps4_progress_fd < 0)
++   if (!dev)
+       return;
+    static uint32_t values[8192];
+    unsigned count = 0;
+@@ -1073,7 +1232,11 @@ ps4_record_descriptors(void *const *dcb, const uint32_t *dcb_sizes, unsigned num
+          queue[queued++] = dev->va32_start + values[i];
+    }
+    const unsigned first_level = queued;
+-   simple_mtx_lock(&dev->lock);
++   bool locked = true;
++   if (ps4_progress_fd >= 0)
++      simple_mtx_lock(&dev->lock);
++   else
++      locked = ps4_report_lock(dev); /* (at a hang) */
+    for (unsigned q = 0; q < queued && num_done < ARRAY_SIZE(done); q++) {
+       const uint64_t ptr = queue[q] & ~3ull;
+       if (ptr < 0x4000000000ull || ptr >= PS4_GPU_VA_LIMIT)
+@@ -1134,15 +1297,14 @@ ps4_record_descriptors(void *const *dcb, const uint32_t *dcb_sizes, unsigned num
+       write(ps4_code_fd, &r, sizeof(r));
+       write(ps4_code_fd, (const void *)(uintptr_t)ptr, length);
+    }
+-   simple_mtx_unlock(&dev->lock);
++   if (locked)
++      simple_mtx_unlock(&dev->lock);
+    close(fd);
+ }
+ 
+ static void
+ ps4_record_submission(void *const *dcb, const uint32_t *dcb_sizes, unsigned num_ibs, uint64_t seq)
+ {
+-   if (ps4_progress_fd < 0)
+-      return;
+    /* Keep the slot of a submission the GPU hasn't finished: after a hang the app goes on submitting
+     * for a while, and the hung submission's files were overwritten 32 later. */
+    if (ps4_last_device) {
+@@ -1170,11 +1332,58 @@ ps4_record_submission(void *const *dcb, const uint32_t *dcb_sizes, unsigned num_
+    ps4_progress("submit %llu -> ib-%u.bin\n", (unsigned long long)seq, (unsigned)(seq % PS4_FLIGHT_SLOTS));
+ }
+ 
++/* The GPU hang trace without the recorder: the same files, once the GPU has hung. What a submission
++ * uses stays in place until the GPU has finished it, so it is all still there. In progress.log the
++ * buffers mapped, unmapped and freed last. */
++static void
++ps4_record_recent(ac_drm_device *dev, uint64_t seq)
++{
++   const unsigned r = seq % ARRAY_SIZE(dev->recent);
++   if (dev->recent[r].seq != seq)
++      return;
++   void *dcb[ARRAY_SIZE(dev->recent[r].va)];
++   for (unsigned i = 0; i < dev->recent[r].num_ibs; i++)
++      dcb[i] = (void *)(uintptr_t)dev->recent[r].va[i];
++   ps4_record_submission(dcb, dev->recent[r].bytes, dev->recent[r].num_ibs, seq);
++   ps4_log("radv/ps4: submission %llu's commands and memory written to /data/Crema/gpu/flight\n",
++           (unsigned long long)seq);
++}
++
++static void
++ps4_flight_at_hang(ac_drm_device *dev, uint64_t completed)
++{
++   if (ps4_progress_fd >= 0 || !ac_ps4_hang_trace())
++      return;
++   mkdir("/data/Crema/gpu", 0777);
++   mkdir("/data/Crema/gpu/flight", 0777);
++   FILE *f = fopen("/data/Crema/gpu/flight/progress.log", "w");
++   if (f) {
++      const unsigned count = dev->num_events;
++      for (unsigned i = count - MIN2(count, ARRAY_SIZE(dev->events)); i != count; i++) {
++         const struct ps4_event *e = &dev->events[i % ARRAY_SIZE(dev->events)];
++         fprintf(f, "%c bo %u va %#llx size %#llx seq %llu\n", e->what, e->handle, (unsigned long long)e->va,
++                 (unsigned long long)e->size, (unsigned long long)e->seq);
++      }
++      fprintf(f, "GPU hang: ib-%u.bin and mem-%u.bin hold submission %llu, written when the hang was found\n",
++              (unsigned)((completed + 1) % PS4_FLIGHT_SLOTS), (unsigned)((completed + 1) % PS4_FLIGHT_SLOTS),
++              (unsigned long long)(completed + 1));
++      fprintf(f, "completed %llu submitted %llu trace %u\n", (unsigned long long)completed,
++              (unsigned long long)dev->last_seq, ps4_read_trace_id());
++      fclose(f);
++   }
++   ps4_record_recent(dev, completed + 1);
++}
++
+ static void
+ ps4_start_flight_recorder(ac_drm_device *dev)
+ {
+-   if (!getenv("RADV_PS4_TRACE") || ps4_progress_fd >= 0)
++   if (ps4_progress_fd >= 0)
+       return;
++   if (!ps4_flight_wanted()) {
++      if (ac_ps4_hang_trace())
++         ps4_log("radv/ps4: GPU hang trace on: each draw is marked (slower); files only once the GPU hangs\n");
++      return;
++   }
+    mkdir("/data/Crema/gpu", 0777);
+    mkdir("/data/Crema/gpu/flight", 0777);
+    ps4_progress_fd = open("/data/Crema/gpu/flight/progress.log", O_WRONLY | O_CREAT | O_TRUNC, 0666);
+@@ -1182,7 +1391,7 @@ ps4_start_flight_recorder(ac_drm_device *dev)
+       return;
+    pthread_t t;
+    pthread_create(&t, NULL, ps4_progress_thread, dev);
+-   ps4_log("radv/ps4: flight recorder on (/data/Crema/gpu/flight)\n");
++   ps4_log("radv/ps4: flight recorder on (/data/Crema/gpu/flight): many times slower\n");
+ }
+ 
+ static void
+@@ -2516,7 +2725,7 @@ ps4_find_writer(ac_drm_device *dev, FILE *f, uint64_t target)
+    const uint64_t lo = below ? below->last_va : target - 0x100000, hi = target + PS4_PAGE;
+    fprintf(f, "  references to [%#llx, %#llx) in recent submissions (GPU completed %llu):\n",
+            (unsigned long long)lo, (unsigned long long)hi, (unsigned long long)ps4_completed(dev));
+-   for (unsigned n = 0; n < ARRAY_SIZE(dev->recent); n++) {
++   for (unsigned n = ARRAY_SIZE(dev->recent) - PS4_RECENT_LISTED; n < ARRAY_SIZE(dev->recent); n++) {
+       const unsigned r = (dev->last_seq + 1 + n) % ARRAY_SIZE(dev->recent);
+       if (!dev->recent[r].seq)
+          continue;
+@@ -3305,7 +3514,8 @@ ac_drm_cs_submit_raw2(ac_drm_device *dev, uint32_t ctx_id, uint32_t bo_list_hand
+          break;
+       }
+    }
+-   ps4_record_submission(dcb, dcb_sizes, num_ibs, dev->last_seq + 1);
++   if (ps4_progress_fd >= 0)
++      ps4_record_submission(dcb, dcb_sizes, num_ibs, dev->last_seq + 1);
+ 
+    /* Commands that would write where they mustn't: report and disable them (RADV_PS4_SCAN=1;
+     * it found nothing in the boss-intro crash and costs CPU time). */
+@@ -3366,7 +3576,8 @@ ac_drm_cs_submit_raw2(ac_drm_device *dev, uint32_t ctx_id, uint32_t bo_list_hand
+    {
+       const unsigned slot = seq % ARRAY_SIZE(dev->recent);
+       dev->recent[slot].seq = seq;
+-      dev->recent[slot].num_ibs = MIN2(num_ibs, ARRAY_SIZE(dev->recent[slot].va));
++      STATIC_ASSERT(ARRAY_SIZE(dev->recent[slot].va) >= ARRAY_SIZE(dcb));
++      dev->recent[slot].num_ibs = num_ibs;
+       for (unsigned i = 0; i < dev->recent[slot].num_ibs; i++) {
+          dev->recent[slot].va[i] = (uintptr_t)dcb[i];
+          dev->recent[slot].bytes[i] = dcb_sizes[i];
+@@ -3421,10 +3632,7 @@ ac_drm_cs_submit_raw2(ac_drm_device *dev, uint32_t ctx_id, uint32_t bo_list_hand
+ 
+    /* Only with the flight recorder (Crema: GPU Fault Recorder): the tails are in write-combined
+     * memory, slow to read, and every live buffer's took ~2% of Breath of the Wild's GPU thread. */
+-   static int trace_tails = -1;
+-   if (trace_tails < 0)
+-      trace_tails = getenv("RADV_PS4_TRACE") != NULL;
+-   if (trace_tails && seq % 256 == 0)
++   if (ps4_progress_fd >= 0 && seq % 256 == 0)
+       ps4_scan_tails(dev);
+    ps4_run_deferred(dev);
+ 
+diff --git a/src/amd/vulkan/radv_cmd_buffer.c b/src/amd/vulkan/radv_cmd_buffer.c
+index 9368b1d..1c1fa9e 100644
+--- a/src/amd/vulkan/radv_cmd_buffer.c
++++ b/src/amd/vulkan/radv_cmd_buffer.c
+@@ -1430,6 +1430,17 @@ radv_cmd_buffer_trace_emit(struct radv_cmd_buffer *cmd_buffer)
+       va += offsetof(struct radv_trace_data, secondary_id);
+ 
+    ++cmd_buffer->state.trace_id;
++#ifdef __PS4__
++   /* PS4 (WinePS4 v01.58): the ids start at 1 in each command buffer, and a submission chains several. A number of
++    * the mark's own behind the id tells the hang report which draw it was (ac_ps4_drm.c, ps4_find_mark), a
++    * secondary command buffer's too. (RADV_DEBUG=hang keeps RADV's own form.) */
++   if (!radv_device_fault_detection_enabled(device)) {
++      static uint32_t ps4_marks;
++      const uint32_t mark[2] = {cmd_buffer->state.trace_id, p_atomic_inc_return(&ps4_marks)};
++      va = radv_buffer_get_va(device->trace_bo) + offsetof(struct radv_trace_data, primary_id);
++      radv_write_data(cmd_buffer, V_370_ME, va, 2, mark, false);
++   } else
++#endif
+    radv_write_data(cmd_buffer, V_370_ME, va, 1, &cmd_buffer->state.trace_id, false);
+ 
+    radeon_check_space(device->ws, cs->b, 2);
+diff --git a/src/amd/vulkan/radv_device.c b/src/amd/vulkan/radv_device.c
+index 33621ea..1252390 100644
+--- a/src/amd/vulkan/radv_device.c
++++ b/src/amd/vulkan/radv_device.c
+@@ -670,7 +670,8 @@ radv_device_init_device_fault_detection(struct radv_device *device)
+ 
+    if (!radv_device_fault_detection_enabled(device)) {
+ #ifdef __PS4__
+-      if (os_get_option("RADV_PS4_TRACE")) {
++      extern bool ac_ps4_hang_trace(void); /* RADV_PS4_TRACE, or the flight recorder */
++      if (ac_ps4_hang_trace()) {
+          if (!radv_init_trace(device))
+             return VK_ERROR_INITIALIZATION_FAILED;
+          /* The PS4 layer's flight recorder follows the GPU's progress through these ids. */

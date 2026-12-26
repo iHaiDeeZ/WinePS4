@@ -1363,7 +1363,8 @@ const Toggle TOGGLES[] = {
     {"Draws counted by the GPU", "Direct3D 12 and OpenGL games may let the GPU say how many draws to make; off: it is not offered (a test if a game's graphics freeze)", "RADV_PS4_DRAW_COUNT", "", "0"},
     {"Freed memory goes back", "Memory a program has freed goes back to the app while it runs, where its graphics can use it; off: it stays the program's until it ends, as before v01.53; applies to programs started after", "WINEPS4_VM_TRIM_MB", "", "0"},
     {"Freed memory stays reserved", "The address space of memory a program gives back is never let go for a moment: in that moment another thread's memory could land there, and be lost; off: as before v01.57; applies to programs started after", "WINEPS4_VM_REPLACE", "", "0"},
-    {"GPU hang trace","The GPU marks each draw as it reaches it: after a GPU hang, /data/Crema/gpu/gpu-hang.txt shows the draw it stopped on (costs some speed; for finding a game's hang)", "RADV_PS4_TRACE", "1", ""},
+    {"GPU hang trace", "Every game runs slower while this is on, and more so the more it draws: the GPU marks each draw, and finishes it before the next one (GPU hang trace waits for each draw). Only for a game that hangs the GPU: /data/Crema/gpu/gpu-hang.txt then shows the draw it stopped on, and /data/Crema/gpu/flight has what that draw used. Turn it off again once you have them", "RADV_PS4_TRACE", "1", ""},
+    {"GPU flight recorder", "Games run many times slower while this is on (GTA IV in the city: 2 to 4 frames a second): all the GPU's work is written to /data/Crema/gpu/flight before the GPU does it, with the GPU hang trace's marks. Only for a game the PS4 closes (a GPU fault) before there is a gpu-hang.txt. Turn it off again right after", "RADV_PS4_FLIGHT", "1", ""},
     {"GPU hang trace waits for each draw", "With the GPU hang trace on, the GPU finishes each draw before it marks it, so a hang's report names the last draw that FINISHED (slower still); off: it marks each draw as it reaches it", "RADV_PS4_TRACE_WAIT", "", "0"},
     {"Safe pixel shader inputs", "A pixel shader that reads no interpolated value gets a barycentric pair as its required input, as the PS4's own compiler and older Mesa give it, not the line stipple one Mesa 26 tested only on newer AMD GPUs (Ultimate Spider-Man froze the GPU at a pass of such shaders); applies to programs started after", "RADV_PS4_SAFE_PS_INPUT", "", "0"},
     {"Primitive IDs only where read", "The GPU makes primitive IDs only for a pixel shader that reads them, and then with the PS4 Pro's safe input settings (DXVK's quickly linked shaders always asked for them: PROClient and Ultimate Spider-Man froze the Pro's GPU at such a draw); applies to programs started after", "RADV_PS4_PRIM_ID_SAFE", "", "0"},
@@ -2411,6 +2412,27 @@ void add_engine_args(std::vector<std::string> &args) {
         args.push_back(word);
 }
 
+// (v01.58) What is said when a program starts with the GPU hang trace or the flight recorder on, "" with neither:
+// GTA IV's city ran at 2-4 frames a second for a switch left on after another game's hang. Its own settings go before the
+// general ones, as program_profile (port/ps4_main.c) has it; on: as Mesa's ac_ps4_hang_trace reads them.
+std::string gpu_trace_notice(const std::string &program, const std::string &name) {
+    if (program.rfind("/app0/", 0) == 0)
+        return {};  // (WinePS4's own tools: they draw nothing)
+    GameProfile own;
+    if (env_get("WINEPS4_PROFILES") != "0")
+        own = profile_load(program);
+    for (const char *key : {"RADV_PS4_FLIGHT", "RADV_PS4_TRACE"}) {
+        const std::string v = own.has_env(key) ? own.env_value(key) : env_get(key);
+        if (v.empty() || v == "0")
+            continue;
+        const bool flight = !std::strcmp(key, "RADV_PS4_FLIGHT");
+        return std::string(flight ? "GPU flight recorder" : "GPU hang trace") + " is on: " + name + " will run " +
+               (flight ? "many times slower. " : "slower. ") +
+               (own.has_env(key) ? "Its settings page turns it off" : "Settings > Diagnostics turns it off");
+    }
+    return {};
+}
+
 // Starts a program as a process of its own (port/ps4_main.c); "" when it started, else why not. env:
 // KEY=VALUE for its process only (v01.23, the Library's Start without Steam); pid_out: its process;
 // own_args: with the launch options from its settings (not for an uninstaller, which can be the game's own exe)
@@ -2435,9 +2457,14 @@ std::string launch(std::vector<std::string> args, const std::vector<std::string>
     const int pid = env.empty() ? ps4_launch_program(argv.data()) : ps4_launch_program_env(argv.data(), envp.data());
     if (pid < 0)
         return errno == EAGAIN ? "Windows is still being set up: try again in a moment." : std::string("It could not start: ") + std::strerror(errno);
+    const std::string trace = args.empty() ? std::string() : gpu_trace_notice(args[0], name);
+    if (!trace.empty())
+        std::printf("wineps4: %s\n", trace.c_str());
     {
         std::lock_guard lock(program_lock);
         programs_running[pid] = name;
+        if (!trace.empty())
+            ended_toasts.push_back(trace);  // (shown in the next frame, in place of "Starting ...")
     }
     if (pid_out)
         *pid_out = pid;
@@ -4083,6 +4110,7 @@ struct PageRow {
 const char *const PAGE_TOGGLES[] = {"WINEPS4_REAL_RAM", "WINEPS4_READ_AHEAD", "WINEPS4_SYSCALL_PROFILE", "RADV_PS4_TRACE", "RADV_PS4_TRACE_WAIT", "RADV_PS4_SAFE_PS_INPUT", "RADV_PS4_PRIM_ID_SAFE", "RADV_PS4_COMPUTE_UPLOAD", "RADV_PS4_HANG_END", "RADV_PS4_RASTER", "RADV_PS4_DRAW_COUNT", "WINEPS4_VM_TRIM_MB", "WINEPS4_VM_REPLACE", "RADV_DEBUG", "WINEPS4_HANG_DUMP", "WINEDEBUG", "WINEPS4_VM_LOG", "WINEPS4_FILE_READ_LOG", "WINEPS4_SOCKET_LOG",
                                     "WINEPS4_VULKAN_LOG", "WINEPS4_AUDIO_LOG", "WINEPS4_CODE_PROFILE", "WINEPS4_SOUND_FIR",
                                     "WINEPS4_CRASH_TRACE", "WINEPS4_THREADS_RR", "WINEPS4_GPU_WAIT", "WINEPS4_FRAMES_SHM",
+                                    "RADV_PS4_FLIGHT",
                                     "WINEPS4_FRAMES_DIRECT", "WINEPS4_FRAMES_OVERLAP", "WINEPS4_SCREEN_SCALE", "WINEPS4_FRAMES_ASYNC", "WINEPS4_GDI_SHM", "WINEPS4_LIMITER_SLEEP", "WINEPS4_FAST_SYNC_32", "WINEPS4_ALERT_FUTEX", "WINEPS4_HOLD_SIGNALS", "WINEPS4_FAST_QPC",
                                     "WINEPS4_FAST_YIELD", "WINEPS4_VK_BATCH", "WINEPS4_VK_BATCH_LOG", "WINEPS4_CALL_PROBE",
                                     "WINEPS4_MEDIA", "WINEPS4_MEDIA_DIRECT", "WINEPS4_MEDIA_LOG", "WINEPS4_AUDIO_BUFFER_MS", "WINEPS4_XACT_READ_AHEAD", "WINEPS4_XACT_BANK_OFFSET",
@@ -4154,7 +4182,7 @@ const Toggle *toggle_by_key(const std::string &key) {
 const char *const DIAG_KEYS[] = {"WINEDEBUG", "WINEPS4_VM_LOG", "WINEPS4_FILE_READ_LOG", "WINEPS4_MOUSE_LOG",
                                  "WINEPS4_THREAD_PROFILE", "WINEPS4_CODE_PROFILE", "WINEPS4_SYSCALL_PROFILE",
                                  "WINEPS4_SERVER_PROFILE", "WINEPS4_VK_BATCH_LOG", "WINEPS4_CODESHARE_PROBE",
-                                 "WINEPS4_CALL_PROBE", "RADV_PS4_TRACE"};
+                                 "WINEPS4_CALL_PROBE", "RADV_PS4_TRACE", "RADV_PS4_FLIGHT"};
 
 void diagnostics_off() {
     int n = 0;
