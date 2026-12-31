@@ -3821,3 +3821,21 @@ outside the shader cache's identity: no shader is made again for this version).
 ### Looked at and left
 RADV's memory budget (DXVK doesn't evict on an integrated GPU), 32-bit games' main thread before the others (it may hold DXVK's thread up),
 flexible memory as a second source (froze earlier versions), the driver's defaults for GTA IV without a log that asks for it.
+
+## v01.66 (in work: source only, no package yet)
+
+From v01.65's log of the Pro (.137), 2027-01-01 (logs/v01.65-137): GTA IV 5 minutes, quit from the quick menu; Steam; Bully.
+
+- **Steam installed Bully's DirectX at every start (111 s here, 100-260 s in older logs).** DXSETUP ended with 1 ("need restart") each time, so Steam
+  never noted it as done. Its log: everything installed, only its own empty folder in Temp couldn't be removed.
+  - UFS leaves a deleted file's record in the folder with inode 0 where it was the first of its 512 bytes. FreeBSD's readdir skips these, the one
+    in the PS4's toolchain doesn't. wineserver took the folder for not empty. Small folders have no such records: those were removed.
+  - The same records made CREATE_NEW of a file just deleted fail with "exists", and could list a file twice.
+  - Fixed in server/fd.c (is_dir_empty) and ntdll's file.c (find_file_in_dir, the listing). Inode 0 alone isn't enough: ps4_netfs gives 0 for
+    every file, so the name is looked for too.
+  - Shown on Linux with such records added (tests/deadentries.sh): v01.65's Wine ends DXSETUP with 1 and the same line in its log, the fixed one
+    with 0. Not seen on the PS4 yet.
+- GTA IV: 30-60 frames a second in the game, the GPU busy 29-45% of the time, the desktop and wineserver 2-3% of the CPU (v01.57: 5%). Whether it is
+  faster or slower than v01.57/v01.61 isn't settled: other scenes.
+- The log ends at 540 s, 4 s after Bully.exe started, with no closing line, crash.log or hang.log, and no entry in the PS4's error history. Not known
+  whether it was closed from the PS menu.
