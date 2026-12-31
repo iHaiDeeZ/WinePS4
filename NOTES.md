@@ -1203,6 +1203,9 @@ wait stays. The chicken switches (set_chicken_switches(2) with direct memory ali
 
 ## v00.89 crashed at start: the desktop may not call sceGnmSubmitDone (v00.90, 2026-12-03)
 
+(v01.65: misread. The first fault was a signal 11 on that thread, in crash.log; the SIGSYS is the PS4's answer to the kit's _exit after
+it: rdi 0x8b is 139 = 128 + 11, the exit code. That sceGnmSubmitDone may not be called there was never shown.)
+
 logs/v00.89 (klog.txt): the app's crash dump: SIGSYS on the desktop thread in libkernel (rax 0, rdi 0x8b),
 backtrace shell::screen_gpu_done -> ps4_shell_run -> main, after ~10 s of calls (the desktop loaded
 libSceGnmDriver but never opened the GPU: OpenNOW's processes call it only after RADV's device). v00.90:
@@ -2749,7 +2752,7 @@ catalog only vcrun2005 starts that helper, so this is NOT shown to be #59's caus
 - NFS Carbon, Underground 2, Most Wanted (#35, #37; v01.31): ntdll+0x51eb8 is RtlInitializeCriticalSectionEx writing
   DebugInfo, called with the address 0x2C: probably a structure of the game's file system that was never allocated. v01.31
   told programs of 636 MiB of memory (until v01.36): a possible reason, not a proven one.
-- #29, #34 (signal 11 at 0xfffff, Pro): the address fits none of the ELFs kept (v01.31, v01.47 on). Pros run in base mode
+- #29, #34 (signal 11 at 0xfffff, Pro; v01.65: it is Wine's virtual_init with no memory for its tables, see there): the address fits none of the ELFs kept (v01.31, v01.47 on). Pros run in base mode
   since v01.52.
 - #9: fixed in v00.72 (TEMP pointed at a folder the console lacks). #11: Settings > System > Remove WinePS4's files, v00.72.
 - .NET Framework 4.8 (#55): not offered. Its setup sees Wine Mono's NDP\v4\Full key (Release 533320, newer than 4.8's
@@ -3415,7 +3418,8 @@ needs 4 MiB, a GPU buffer its whole size): 1550 MiB free (largest run 1263) at t
 - tests/gpu-pieces.c plays the game's requests against a model of the kernel's memory. Up to v01.57: 740 GPU requests refused, 49 of
   them with nothing smaller either, 292 of the program's own; 1151 MiB free, largest run 6; a buffer of 31 MiB refused.
   Now: 60, all on purpose, none lost, none of the program's; 752 MiB free, largest run 118; the 31 MiB buffer is made. A tenth
-  of the kernel calls. It is a model: its demand is harsher than the game's. tests/vm-trim.c: 2020 refusals before, 0 now.
+  of the kernel calls. It is a model: its demand is harsher than the game's. tests/vm-trim.c: 2020 refusals before, 0 now
+  (v01.65: not so with the settings the app ships with since v01.60; see there).
 - Not known: programs' memory from pieces means more and smaller mappings (from 16 KiB up), which may cost the processor's address
   translation something; only the console can tell (compare with WINEPS4_VM_PIECES=0). With less than 384 MiB free and no
   run long enough, a small GPU buffer still waits for the GPU each time before it is made from pieces.
@@ -3738,3 +3742,82 @@ v01.63 on the Pro (.137): Steam couldn't be clicked or closed 97 s after the sta
 - On the Pro, 11 minutes with no freeze: Steam and Bully's DirectX (all steps), Bully 23-30 fps, quit from the quick menu, Steam ended in Task Manager,
   Far Cry 2 55-77 fps. The pool outside the 7 never under 183 MiB. The log stops during Far Cry 2 without closing lines: closed from the PS4's menu or a
   crash, not known; the PS4 answered afterwards. Power > Exit not tried yet. The desktop shows nothing for a minute while DirectX installs.
+
+## v01.65: the whole code audited: the desktop's share of the CPU, a server crash, games' own DLLs, the Library (2026-12-31, untested on the console)
+
+Asked for: "wine main thread is taking all juice from games", many bugs, more games, a better Library. Two audits (speed, stability) of 17 areas
+over the logs of v00.89 to v01.64 and the open issues, each finding given to a second reader to refute; then a review of the changes the same way
+(16 faults of this version's own, and 3 of those fixes', all fixed before it was packaged; "The review" below).
+
+### Where the CPU went
+In the logs the thread called "wine main thread" is the desktop's own, not the game's. A game's main thread is 83-93 % the game's own code.
+- **Every line in wine.log drew the whole desktop again**, under a full-screen game too. Now only with a Terminal window open.
+- The same game frame was copied to the screen again and again (`perf.same`), and cursor and title messages, a toast and a window that was told
+  its own place again (PS4_DISPLAY_WINDOW) drew the whole scene. A toast is a sprite over the game's frame now.
+- With the screen area under 100 %, scaling took about a core at 30 fps: 25.5 -> 3.7 ms a frame on the PC (tests/areascale.cpp).
+- **A stick that moves** made 43 % of wineserver's requests in GTA IV: hidclass and ntoskrnl made three events per report. They keep theirs now
+  (WINEPS4_KEVENT_POOL), and changes under 1 % of the way go out 10 times a second (WINEPS4_PAD_EXACT=1: all).
+- DirectInput asked the server twice a frame and twice per report (WINEPS4_DINPUT_POLL), PeekMessage gave its core away each time it found nothing
+  (WINEPS4_PEEK_YIELD), OpenGL frames were turned a row at a time by the CPU (WINEPS4_GL_PACK_INVERT).
+- SetThreadPriority had no effect on a 32-bit program's first thread (WINEPS4_FIRST_PRIORITY), and DXVK's thread for the shaders a game waits for
+  ran at the lowest one (WINEPS4_SHADER_FIRST).
+- What it gives in frames a second isn't known: nothing here was measured on a console. Nothing found explains Bully at 5-10 fps on a base PS4.
+  GTA IV at 2-5 fps in two logs was RADV_PS4_TRACE=1, a diagnostic switch left on.
+
+### Crashes and freezes
+- **wineserver used freed memory**, and the app closed: send_thread_wakeup ended a thread whose pipe was closed (its process killed) while its
+  caller walked the wait queue, the pipe's reads or the job that this freed. crash-prev.log of v01.57 is this one. The end waits for the main loop
+  now (server/thread.c, kill_dead_thread; server/completion.c as well). With the address sanitizer on the PC: job, message queue, pipe, pipe with
+  a completion port and timer each ended v01.64's server; now all five run on, and 25 of 25 hard kills.
+- **The desktop stood while the PS4 started or ended a program** (up to 15 s): a thread of its own starts them (WINEPS4_ASYNC_START), and the last
+  direct call that ends one goes to the enders.
+- The desktop's own crash ended in SIGSYS and the PS4's crash report, over a minute of a dead screen. It closes by the system's hand now
+  (WINEPS4_CRASH_EXIT). Not tried: it needs a crash on the console.
+- #29, #34 (signal 11 at 0xfffff): Wine's tables found no memory at a program's start and nobody looked. It says so now, with the figures, and the
+  program ends with 0xc0000017. Why the memory was refused on that Pro isn't known.
+- avicap32 called into a library that isn't built in: 16 faults per game in the logs, after which real ones were no longer reported.
+
+### Memory
+- The desktop's heap took 384 MiB at once; the most it ever used is 134. 192 now, more in pieces of 64 while 16 MiB stay free. Empty pieces go back (nothing ever called
+  ps4_heap_trim: WINEPS4_HEAP_TRIM).
+- Before a program is told there is no memory, it gets half of the 256 MiB kept for the graphics (WINEPS4_DIRECT_LAST_MB). tests/gpu-pieces.c with
+  the settings the app ships with: 150-340 requests of programs refused a run before, 0 in 8 seeds now.
+
+### Games
+- **A game's settings did nothing when Steam or a launcher started it**: they reached the PS4's side of the process, not its Windows environment
+  (WINEPS4_CHILD_ENV). DXVK drops all of DXVK_CONFIG from 260 characters on: a long one goes to a file (profiles/<exe>.dxvk.conf).
+- **DLLs beside a game** (WINEPS4_GAME_DLLS): a mod's dinput8, dinput, version, winmm, winhttp, dsound, ddraw, opengl32, and the Visual C++ runtimes
+  the game brings, when they are of the exe's machine type and, for the mods' names, not Microsoft's. The game page's and winecfg's choices go first.
+- Known needs (WINEPS4_GAME_FIXES): The Saboteur 4 cores, NFS Underground 2 one, Black Ops II late frees, Shadow of War no amd_ags.
+- #76, #67 (GTA IV closes in the first mission; v01.51 plays): no cause proven. Ask for the toast's exact words, wine.log and gpu-hang.txt. Tests for
+  a player, one at a time: RADV_PS4_HANG_END=10, RADV_PS4_RASTER=0, RADV_PS4_MAX_VGPRS=256, WINEPS4_PHYS_MB=2048, WINEPS4_VM_TRIM_MB=0.
+- #71 (The Amazing Spider-Man): addresses under 4 GiB run out with memory still free; "no room for ... below 4 GiB" says so now.
+
+### The Library
+- Tiles, frame, pictures and pages move (WINEPS4_LIBRARY_MOTION); the chosen game's artwork lies behind them.
+- Covers from the internet (shell/coverart.cpp, artmatch.h): Steam's store by title or number, then Wikipedia, only a title that matches (a
+  Definitive or Enhanced Edition is another game: Mafia got the remake's box); only while no program runs; covers/auto/. A game whose request
+  fails goes to the end of the queue. WINEPS4_LIBRARY_ONLINE=0 asks for nothing.
+
+### What the logs say more
+launcher.log is written before the start too; start.log has the desktop's steps up to the first picture, and a start without one is kept as
+start-failed.log; crash.log, hang.log and gpu-hang.txt name the version, program and time (three versions' folders held the same old hang.log).
+The GPU driver tells its raster setup, register limit and hang limit, and each longest submission from half a second on (patches/mesa-ps4-log.patch,
+outside the shader cache's identity: no shader is made again for this version).
+
+### The review: faults of the changes themselves, found before the package
+- Opening the Library with its animations off, and the desktop as the start screen, read through an empty list and closed the app; with them off
+  the picture was also one press behind. draw_library steps before it draws now (tests/libraryview.cpp draws in that order).
+- A program's process that crashed before program_main took itself for the desktop and closed everything (ps4_desktop_process).
+- "DLLs beside a game" off on a game's page did nothing when a launcher from the same kind of folder started it (drop_found_dlls).
+- Power > Exit while a program is still being started waits for that start and ends it.
+- One game Wikipedia couldn't answer for held up every cover after it; a full disk marked games as "nothing found" for two weeks.
+- A toast over a game drew a dark strip at the screen's left edge; the controller's icon came a minute late; the frame counter chosen for a
+  launcher was lost in its game; "7 processes" was reported as "Windows is still being set up".
+- Of the fixes: DirectInput's look at the queue with an empty mask could turn for ever in win32u's wait_message, with another thread's input in
+  front of a cursor message (no wait at all then); a photo there was no memory for left its frame and file behind (tests/picture.cpp); a search
+  for a background alone stopped the one for a cover for two weeks.
+
+### Looked at and left
+RADV's memory budget (DXVK doesn't evict on an integrated GPU), 32-bit games' main thread before the others (it may hold DXVK's thread up),
+flexible memory as a second source (froze earlier versions), the driver's defaults for GTA IV without a log that asks for it.

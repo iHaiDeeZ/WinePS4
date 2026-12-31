@@ -605,6 +605,10 @@ static BOOL scaled_message( struct ps4_display_header *msg, HWND hwnd, HWND top,
                  (client.right - window.left) * (screen.right - screen.left) / w,
                  (client.bottom - window.top) * (screen.bottom - screen.top) / h );
         OffsetRect( &place, screen.left - visible.left, screen.top - visible.top );
+        /* (v01.65) a frame with the screen's points already is never made larger: a game that changed to 1920x1080 frames
+         * before its 800x600 mode sent 3456x1944 ones, 52 MiB of shared memory that stayed until it ended */
+        if (width >= PS4_DISPLAY_WIDTH && height >= PS4_DISPLAY_HEIGHT &&
+            (place.right - place.left > width || place.bottom - place.top > height)) return FALSE;
     }
     else
     {

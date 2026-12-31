@@ -359,7 +359,10 @@ static BOOL open_ring( struct ps4_stream *stream, int format, const WCHAR *name 
     struct iovec iov;
     struct pollfd pfd;
     UINT32 ring_frames, reply = 1, i;
+    struct timespec now;
+    long long end, left = 2000;
     size_t size;
+    ssize_t got;
     int fd = -1, sock = -1;
 
     stream->ring_target = max( 4 * stream->period_frames, stream->fmt->nSamplesPerSec * RING_AHEAD_MS / 1000 );
@@ -410,11 +413,22 @@ static BOOL open_ring( struct ps4_stream *stream, int format, const WCHAR *name 
     cmsg->cmsg_type = SCM_RIGHTS;
     cmsg->cmsg_len = CMSG_LEN( sizeof(int) );
     memcpy( CMSG_DATA( cmsg ), &fd, sizeof(int) );
-    if (sendmsg( sock, &msg, 0 ) != sizeof(hello)) goto unmap;
+    /* (v01.65: a signal in between, as Wine's own to suspend a thread, isn't a refusal: the stream stayed unheard) */
+    do got = sendmsg( sock, &msg, 0 ); while (got == -1 && errno == EINTR);
+    if (got != sizeof(hello)) goto unmap;
 
     pfd.fd = sock;
     pfd.events = POLLIN;
-    if (poll( &pfd, 1, 2000 ) != 1 || read( sock, &reply, sizeof(reply) ) != sizeof(reply) || reply) goto unmap;
+    clock_gettime( CLOCK_MONOTONIC, &now );
+    end = now.tv_sec * 1000ll + now.tv_nsec / 1000000 + left;
+    while ((got = poll( &pfd, 1, (int)left )) == -1 && errno == EINTR)
+    {
+        clock_gettime( CLOCK_MONOTONIC, &now );
+        if ((left = end - (now.tv_sec * 1000ll + now.tv_nsec / 1000000)) < 0) left = 0;
+    }
+    if (got != 1) goto unmap;
+    do got = read( sock, &reply, sizeof(reply) ); while (got == -1 && errno == EINTR);
+    if (got != sizeof(reply) || reply) goto unmap;
 
     close( fd );
     stream->sock = sock;

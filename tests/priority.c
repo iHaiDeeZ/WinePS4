@@ -6,7 +6,8 @@
  *     sed '$d' > /tmp/priority-source.h
  * clang -O2 -g -Wall -DSOURCE='"/tmp/priority-source.h"' tests/priority.c -o /tmp/wineps4-priority -lpthread &&
  *     WINEPS4_MAIN_FIRST=1 /tmp/wineps4-priority && WINEPS4_QUICK_PRIORITY=0 /tmp/wineps4-priority (as before v01.58),
- *     and (v01.62: by itself for a 64-bit game) with nothing set, WINEPS4_MAIN_FIRST=0, WINEPS4_LIGHT_MODE=0, TEST_WOW64=1 */
+ *     and (v01.62: by itself for a 64-bit game) with nothing set, WINEPS4_MAIN_FIRST=0, WINEPS4_LIGHT_MODE=0, TEST_WOW64=1
+ * (v01.65) the last three also with WINEPS4_FIRST_PRIORITY=0: the first thread's own SetThreadPriority without effect */
 #include <sched.h>
 #include <pthread.h>
 #include <stdio.h>
@@ -24,7 +25,7 @@
 #define GetCurrentThreadId() HandleToULong( NtCurrentTeb()->ClientId.UniqueThread )
 typedef int BOOL;
 typedef void *HANDLE;
-struct ntdll_thread_data { pthread_t pthread_id; int ps4_base; };
+struct ntdll_thread_data { pthread_t pthread_id; int ps4_base, ps4_awaited; };
 typedef struct { struct ntdll_thread_data GdiTebBatch; struct { HANDLE UniqueProcess, UniqueThread; } ClientId;
                  int server_base, running, prio, told; } TEB;
 typedef struct { unsigned int ExitStatus; void *TebBaseAddress; struct { HANDLE UniqueProcess, UniqueThread; } ClientId;
@@ -99,6 +100,8 @@ int main( void )
     const char *env = getenv( "WINEPS4_QUICK_PRIORITY" ), *env2 = getenv( "WINEPS4_MAIN_FIRST" );
     const int quick = !(env && !strcmp( env, "0" ));
     const int first = env2 ? !strcmp( env2, "1" ) : !getenv( "TEST_WOW64" ) && !getenv( "WINEPS4_LIGHT_MODE" );
+    const char *env3 = getenv( "WINEPS4_FIRST_PRIORITY" );
+    const int own = !(env3 && !strcmp( env3, "0" ));  /* (v01.65: the first thread's, also when it doesn't go first) */
     static const char image[] = "C:\\Games\\Granny.exe";
     static WCHAR wide[sizeof(image)];
     int i;
@@ -117,15 +120,23 @@ int main( void )
     ps4_main_thread_first();
     check( tebs[0].prio == (first ? 695 : 700) );
     set_priority( GetCurrentThread(), 1 );
-    check( tebs[0].prio == (first ? 685 : 700) );  /* (before: no effect on the first thread) */
+    check( tebs[0].prio == (first ? 685 : own ? 690 : 700) );  /* (before v01.65: no effect unless it goes first) */
     set_priority( GetCurrentThread(), 0 );
     /* it yields among the others, and goes before them again */
     ps4_yield();
     check( yields == 1 && yield_prio == 700 && tebs[0].prio == (first ? 695 : 700) );
     set_priority( GetCurrentThread(), 1 ); ps4_yield();
-    check( yields == 2 && yield_prio == (first ? 690 : 700) && tebs[0].prio == (first ? 685 : 700) );
+    check( yields == 2 && yield_prio == (first || own ? 690 : 700) && tebs[0].prio == (first ? 685 : own ? 690 : 700) );
     set_priority( GetCurrentThread(), 0 );
     current = &tebs[1]; ps4_yield(); check( yields == 3 && yield_prio == 700 && tebs[1].prio == 700 ); current = &tebs[0];
+
+    /* (v01.65) a thread the game waits for (DXVK's for the shaders just asked for) is never put behind the game's others,
+     * and hears of its own value all the same */
+    current = &tebs[2]; tebs[2].GdiTebBatch.ps4_awaited = 1;
+    set_priority( GetCurrentThread(), -2 ); check( tebs[2].prio == 700 && get_priority( GetCurrentThread() ) == -2 );
+    set_priority( GetCurrentThread(), 1 ); check( tebs[2].prio == 690 );
+    tebs[2].GdiTebBatch.ps4_awaited = 0; set_priority( GetCurrentThread(), -2 ); check( tebs[2].prio == 720 );
+    set_priority( GetCurrentThread(), 0 ); check( tebs[2].prio == 700 );
 
     /* a worker that moves itself down and up around each task, by its own handle */
     current = &tebs[1];

@@ -62,6 +62,8 @@ bool winwin_patch(ps4ui::Canvas &c, int taskbar_top, int shadow, std::vector<Win
 // (v01.12) the full-screen program's whole-screen frame straight onto the screen (sw x sh, copy(dst, src) copies
 // it whole); false: not now (draw as before)
 bool winwin_direct(uint32_t *dst, int sw, int sh, const std::function<void(uint32_t *, const uint32_t *)> &copy);
+// (v01.65) The frame that would be shown so is the one already on the screen
+bool winwin_direct_shown();
 void winwin_set_direct(bool on);
 // Whether the active window is a program's full-screen one (Steam's Big Picture, a game): it covers
 // the desktop and its taskbar, which need not be drawn under it

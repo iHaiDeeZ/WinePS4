@@ -189,7 +189,7 @@ static void test_take_back( void )
     check_gpu( n * 64 + 512 );
     for (i = 0; i < 300 && get( &small[i], 16 ) == 1; i++) got++;    /* 256 KiB at a time */
     printf( "after giving to the GPU: %u MiB more for the program\n", got / 4 );
-    assert( got / 4 >= 75 );                                         /* 116 MiB held, 8 to the GPU; all of 300 */
+    assert( got / 4 >= 55 );                                         /* 116 MiB held, 8 to the GPU, 32 left (v01.65) */
     check_gpu( n * 64 + 512 );
     for (i = 0; i < 300; i++) drop( &small[i] );
     /* and with everything else taken by the GPU, what it was left with is enough to go on */
@@ -313,6 +313,7 @@ int main( void )
     printf( "%u rounds: %lu chunks, %lu releases (%lu MiB), %u requests refused\n", round, allocations,
             releases, released_pages >> 6, failed );
     check();
+    assert( !failed );  /* (v01.65: up to v01.64 thousands were, with over 100 MiB free: pieces_last) */
 
     /* the end: everything freed goes back */
     for (i = 0; i < 400; i++) drop( &blocks[i] );

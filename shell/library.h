@@ -4,6 +4,7 @@
 // own and kept as small pictures. The view itself is the desktop's (desktop.cpp).
 #pragma once
 
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -20,7 +21,8 @@ struct LibraryItem {
     std::string icon;        // a file whose icon stands for it when it has no cover ("" none)
     std::string cover;       // its cover picture ("" none)
     long long cover_time = 0;// the picture's time (a new one put there is read again)
-    bool cover_wide = false; // the cover is a wide banner (Steam's header.jpg), not a 2:3 one
+    std::string background;  // (v01.65) the wide picture behind it when it is the chosen one ("" none)
+    long long background_time = 0;
     std::string detail;      // under its title: "Steam", the program's file name
     long long played = 0;    // when it was last started (Unix time), 0 never
     std::string manifest;    // a Steam game's app manifest (appmanifest_<appid>.acf), the console's path
@@ -51,13 +53,30 @@ bool library_accepts(const std::string &path);
 // Where it looks for a cover the user gives: /data/WinePS4/covers
 extern const char *const LIBRARY_COVERS;
 
-// The item's cover as a width x height picture (rounded corners in its alpha, not premultiplied), made
-// on the cover thread the first time it's asked for: nullptr until then, or when it has none or it
-// can't be read (the view draws its icon on a coloured tile instead). Kept until library_covers_trim.
-const ps4ui::Image *library_cover(const LibraryItem &item, int width, int height, ps4ui::Color *tint = nullptr);
-// A cover came since the last call (the view draws again)
+// The item's cover as a width x height picture (rounded corners, premultiplied: Canvas::blit), made on the cover
+// thread the first time it's asked for: nullptr until then, or when it has none or it can't be read.
+const ps4ui::Image *library_cover(const LibraryItem &item, int width, int height);
+
+// (v01.65) The item's tile: its cover, or a picture made of its icon and title when it has none, with a shadow around
+// it: LIBRARY_SHADOW more on each side. nullptr while it's being made; it always comes. icon_of: the file its icon is
+// in (asked once, on the caller's thread).
+constexpr int LIBRARY_SHADOW = 22;
+using IconOf = std::string (*)(const LibraryItem &);
+const ps4ui::Image *library_tile(const LibraryItem &item, int width, int height, IconOf icon_of);
+
+// (v01.65) The whole screen behind the grid while the item is chosen: its background picture, or its cover's colours.
+// nullptr while it's being made; an empty picture when there is nothing to make it from.
+std::shared_ptr<const ps4ui::Image> library_backdrop(const LibraryItem &item, IconOf icon_of);
+
+// A picture came since the last call (the view draws again). The pointers above are good until the next call of this
+// or of library_covers_trim.
 bool library_covers_changed();
-// Drops the covers not among these keys' (the view's items)
+// Drops the pictures of items that aren't among these (the view's items)
 void library_covers_trim(const std::vector<LibraryItem> &keep);
+
+// (v01.65) The items' covers and backgrounds that have come from the internet since the scan, put in. True: some were
+bool library_fill_art(std::vector<LibraryItem> &items);
+// (v01.65) What to look for on the internet: the items with no cover or background here (coverart.h)
+void library_want_art(const std::vector<LibraryItem> &items);
 
 } // namespace shell

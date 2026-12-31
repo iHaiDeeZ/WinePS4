@@ -228,8 +228,10 @@ public:
             job = &fn;
             first = y0;
             last = y1;
-            next.store(0);
+            // (v01.65: next last. A thread still on its way from the job before takes parts as soon as next is 0; what
+            // it had counted was wiped when done came after it, and the desktop's loop waited here for ever)
             done.store(0);
+            next.store(0);
             generation++;
         }
         wake.notify_all();

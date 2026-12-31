@@ -228,12 +228,13 @@ static void test_pieces( void )
 
 static int pieces_now;
 static struct chunk { struct ps4_piece *pieces; unsigned int count; off_t phys; uint64_t size, used; } chunks[512];
-static unsigned int num_chunks, refused, too_little;
+static unsigned int num_chunks, refused, too_little, from_system;
+static int system_memory;  /* (the driver refuses a chunk on purpose only of the GPU's own memory) */
 static uint64_t gpu_bytes, next_chunk = MIB( 4 ), cleaned_longest;
 
 static int gpu_memory( struct chunk *c, uint64_t size )  /* ac_drm_bo_alloc, without the waits */
 {
-    const int is_chunk = pieces_now && ps4_is_chunk( size );
+    const int is_chunk = !system_memory && pieces_now && ps4_is_chunk( size );
     const uint64_t leave = pieces_now ? PS4_PIECES_LEAVE : 0;
     uint64_t free_bytes;
     int tries;
@@ -274,6 +275,18 @@ static void gpu_resource( uint64_t size )  /* DXVK's allocateMemory */
         }
         want /= 2;
     }
+    /* then DXVK asks for the same of system memory */
+    system_memory = 1;
+    for (want = size > MIB( 64 ) ? size : MIB( 64 ); pieces_now && want >= size && want >= MIB( 4 ); want /= 2)
+        if (gpu_memory( &chunks[num_chunks], want ))
+        {
+            chunks[num_chunks++].used = size;
+            gpu_bytes += want;
+            from_system++;
+            system_memory = 0;
+            return;
+        }
+    system_memory = 0;
     too_little++;
 }
 
@@ -300,19 +313,25 @@ static void program_drop( struct block *b )
     b->size = 0;
 }
 
-static void test_game( int now )
+/* now: 0 as v01.57 was, 1 the GPU's and the program's memory both in pieces, 2 as it ships since v01.60: the GPU's in
+ * pieces, the program's only when there is nothing else (v01.65; not at all before, and no test had this pair: the
+ * program was refused 150 to 340 requests in a run) */
+static void test_game( int now, unsigned int first_seed )
 {
     struct chunk extra;
     uint64_t largest, all;
     off_t desktop[24];
     unsigned int i, step, first_refused = 0;
 
-    pieces_now = pieces_on = now;
-    num_chunks = refused = too_little = program_refused = 0;
+    pieces_now = now != 0;
+    pieces_on = now == 1;
+    pieces_last = now != 0;
+    direct_last = now == 2 ? 128u << 20 : direct_reserve;
+    num_chunks = from_system = refused = too_little = program_refused = 0;
     gpu_bytes = cleaned_longest = 0;
     next_chunk = MIB( 4 );
     next_va = VA_BASE;
-    seed = 11;
+    seed = first_seed;
     asks = maps = allocs = 0;
     /* the desktop, the services and what the pool lost to them: 1.7 GiB, as run5's log has it at the game's start */
     for (i = 0; i < 24; i++) assert( !sceKernelAllocateDirectMemory( 0, sceKernelGetDirectMemorySize(), MIB( 71 ), HOST_PAGE, 0, &desktop[i] ) );
@@ -341,12 +360,13 @@ static void test_game( int now )
     printf( "  %s: %u of the GPU's requests refused, %u with nothing smaller either, %u of the program's; the GPU has %llu MiB, "
             "the program %llu; %llu MiB free, the largest run %llu; the longest chunk to clean %llu MiB; %lu allocations, %lu asks, "
             "%lu maps\n",
-            now ? "now" : "v01.57", refused, too_little, program_refused, (unsigned long long)gpu_bytes >> 20, backed_direct >> 6,
+            now == 2 ? "as it ships" : now ? "all in pieces" : "v01.57", refused, too_little, program_refused, (unsigned long long)gpu_bytes >> 20, backed_direct >> 6,
             (unsigned long long)all >> 20, (unsigned long long)largest >> 20, (unsigned long long)cleaned_longest >> 20, allocs, asks, maps );
     /* a render target of 31 MiB now: as large as they come, and no chunk DXVK could halve */
     i = gpu_memory( &extra, MIB( 31 ) );
     printf( "  a buffer of 31 MiB then: %s\n", i ? "made" : "refused" );
-    if (now) assert( i && !too_little && !program_refused );
+    if (now == 2) assert( !too_little && !program_refused );
+    else if (now) assert( i && !too_little && !program_refused );
     else assert( !i && too_little && program_refused );  /* (what this is about) */
     if (i) { if (extra.count) ps4_release_pieces( extra.pieces, extra.count ); else sceKernelReleaseDirectMemory( extra.phys, MIB( 31 ) + 65536 ); free( extra.pieces ); }
 
@@ -372,8 +392,9 @@ int main( void )
     refuse = 0;
     setvbuf( stdout, NULL, _IONBF, 0 );
     test_pieces();
-    test_game( 0 );
-    test_game( 1 );
+    test_game( 0, 11 );
+    test_game( 1, 11 );
+    for (unsigned int i = 11; i < 19; i++) test_game( 2, i );
     puts( "buffers from pieces: ok" );
     return 0;
 }

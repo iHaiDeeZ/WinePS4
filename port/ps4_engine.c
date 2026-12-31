@@ -153,6 +153,7 @@ struct pe
     int fd;
     unsigned int sections;
     struct { uint32_t va, size, at; } section[32];
+    unsigned int machine;         /* 0x14c: 32 bits, 0x8664: 64 */
     uint32_t rsrc;                /* the resources' address, 0 none */
     unsigned long long stack;     /* SizeOfStackReserve */
 };
@@ -178,6 +179,7 @@ static int pe_open( const char *path, struct pe *pe )
     if (!read_at( pe->fd, 0, optional, 64 ) || optional[0] != 'M' || optional[1] != 'Z') goto bad;
     at = le32( optional + 0x3c );
     if (!read_at( pe->fd, at, head, sizeof(head) ) || memcmp( head, "PE\0\0", 4 )) goto bad;
+    pe->machine = le16( head + 4 );
     count = le16( head + 6 );
     size = le16( head + 20 );
     memset( optional, 0, sizeof(optional) );
@@ -274,6 +276,75 @@ static int pe_version( const struct pe *pe, unsigned int number[4], const char *
     }
     free( data );
     return found;
+}
+
+/* --- the DLLs a game brings (v01.65) ---------------------------------------------------------------------------- */
+
+/* whether its version resource names Microsoft */
+static int is_microsofts( const struct pe *pe )
+{
+    static const char mark[] = "Microsoft Corp";
+    const size_t max = 8192;
+    uint8_t *data = malloc( max );
+    size_t n, i, j;
+    int found = 0;
+
+    if (!data) return 1;
+    n = pe_resource( pe, 16 /* RT_VERSION */, 0, data, max );
+    for (i = 0; !found && i + 2 * (sizeof(mark) - 1) <= n; i += 2)
+    {
+        for (j = 0; mark[j] && le16( data + i + 2 * j ) == (uint8_t)mark[j]; j++) {}
+        found = !mark[j];
+    }
+    free( data );
+    return found;
+}
+
+int ps4_game_dlls( const char *path, char *out, size_t size )
+{
+    static const char *const names[] =
+    {
+        /* what mods and fan patches are loaded by (not xinput: Wine's own is the controller's way in) */
+        "dinput8", "dinput", "winmm", "version", "winhttp", "dsound", "ddraw", "opengl32",
+        /* the Visual C++ runtimes: Wine's end a program that calls what they do not have (Proton takes the game's too) */
+        "atl100", "atl110", "atl120", "atl140", "msvcp100", "msvcp110", "msvcp120", "msvcp140", "msvcp140_1",
+        "msvcp140_2", "msvcp140_atomic_wait", "msvcp140_codecvt_ids", "msvcr100", "msvcr110", "msvcr120", "vcruntime140",
+        "vcruntime140_1", "concrt140", "vcomp100", "vcomp110", "vcomp120", "vcomp140",
+    };
+    const unsigned int mods = 8;
+    char folder[1024], file[1300];
+    unsigned int machine, i;
+    size_t used = 0;
+    struct dirent *e;
+    struct pe pe;
+    int count = 0;
+    DIR *d;
+
+    if (!size) return 0;
+    out[0] = 0;
+    if (!path || !ends_with( path, ".exe" ) || !console_path( path, folder, sizeof(folder) ) || !pe_open( folder, &pe )) return 0;
+    machine = pe.machine;
+    pe_close( &pe );
+    parent_of( folder );
+    if (!(d = opendir( folder ))) return 0;
+    while ((e = readdir( d )))  /* (one look through the folder, not a search for each name) */
+    {
+        const size_t len = strlen( e->d_name );
+
+        if (len < 5 || strcasecmp( e->d_name + len - 4, ".dll" )) continue;
+        for (i = 0; i < sizeof(names) / sizeof(names[0]); i++)
+            if (strlen( names[i] ) == len - 4 && !strncasecmp( e->d_name, names[i], len - 4 )) break;
+        if (i == sizeof(names) / sizeof(names[0])) continue;
+        if (snprintf( file, sizeof(file), "%s/%s", folder, e->d_name ) >= (int)sizeof(file) || !pe_open( file, &pe )) continue;
+        if (pe.machine == machine && (i >= mods || !is_microsofts( &pe )) && used + strlen( names[i] ) + 6 < size)
+        {
+            used += (size_t)snprintf( out + used, size - used, "%s%s=n,b", used ? ";" : "", names[i] );
+            count++;
+        }
+        pe_close( &pe );
+    }
+    closedir( d );
+    return count;
 }
 
 /* --- Unreal Engine ---------------------------------------------------------------------------------------------- */

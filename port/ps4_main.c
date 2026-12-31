@@ -36,6 +36,7 @@
 #include <strings.h>
 #include <sys/ioctl.h>
 #include <sys/stat.h>
+#include <sys/statvfs.h>
 #include <sys/resource.h>
 #include <sys/wait.h>
 #include <time.h>
@@ -132,7 +133,13 @@ void ps4_kit_configure_heap( ps4_kit_heap_options *options )
          * library's memory, "Failed to create the system memory", and the PS4 closed the app) */
         options->log_tag = "desktop";
         options->source_order = PS4_KIT_HEAP_DIRECT_FIRST;
-        options->direct_max = 384u << 20;
+        /* (v01.65: 384 MiB until then, all of it taken from the games at once, and 134 were the most ever used; more comes
+         * 64 MiB at a time) */
+        options->direct_max = 192u << 20;
+        options->overflow_direct_max = 64u << 20;
+        options->max_overflow_heaps = 8;
+        options->overflow_direct_reserve = 256u << 20;
+        options->overflow_direct_last = 16u << 20;  /* (as the programs': a malloc that fails here ends the desktop and every program) */
         options->system_pool_max = 128u << 20;  /* (only if direct memory failed) */
         return;
     }
@@ -163,7 +170,9 @@ void ps4_kit_configure_heap( ps4_kit_heap_options *options )
     options->overflow_direct_reserve = 256u << 20;  /* (what the memory layer keeps for the app too) */
     /* (v01.57) ... of all that is free, and down to 128 MiB before an allocation fails: a shader compiler got none
      * with 347 MiB free, because no one run held 16 + 256 MiB (issue #36) */
-    options->overflow_direct_last = 128u << 20;
+    /* (v01.65: 16 MiB, 128 before: Windows' memory and the GPU's now stop at 32 and 64, so this lasts longest. Wine and
+     * the shader compilers have no way out of a malloc that fails; a game's VirtualAlloc or a texture has) */
+    options->overflow_direct_last = 16u << 20;
     /* (the automatic arenas of threads that wait for the heap's lock come out of the main heap: a few small ones) */
     options->auto_arena_size = 2u << 20;
     options->max_auto_arenas = 6;
@@ -179,6 +188,8 @@ void ps4_kit_configure_heap( ps4_kit_heap_options *options )
 #ifndef WINEPS4_VERSION
 #define WINEPS4_VERSION "00.00"
 #endif
+const char ps4_version_text[] = WINEPS4_VERSION;  /* (port/ps4_wine_port.c: crash.log) */
+static int start_failed;  /* the last start never drew (open_start_log) */
 
 #define DATA_DIR   "/data/WinePS4"
 #define PREFIX_DIR DATA_DIR "/prefix"
@@ -356,6 +367,45 @@ static void open_log( void )
     setvbuf( stderr, NULL, _IONBF, 0 );
 }
 
+/* (v01.65) The desktop's start, a line for each step in start.log, each on the disk before the next step: one that ended or
+ * stood in between left nothing to tell where (its wine.log starts later, and the console is switched off then). The next
+ * start finds that the last one never drew, and keeps the log as start-failed.log. WINEPS4_START_TRACE=0: none. */
+static int start_log = -1;
+
+void ps4_start_step( const char *step )
+{
+    char line[200];
+    const int n = snprintf( line, sizeof(line), "%6.2f s  %s\n", app_seconds(), step );
+
+    if (start_log < 0) return;
+    if (write( start_log, line, n ) == n) fsync( start_log );
+    if (strcmp( step, "first picture" )) return;
+    close( start_log );
+    start_log = -1;
+}
+
+static void open_start_log( void )
+{
+    char last[4096];
+    ssize_t n = 0;
+    int fd = open( DATA_DIR "/start.log", O_RDONLY );
+
+    if (fd >= 0)
+    {
+        n = read( fd, last, sizeof(last) - 1 );
+        close( fd );
+    }
+    last[n > 0 ? n : 0] = 0;
+    if (n > 0 && !strstr( last, "first picture" ) && !strstr( last, "turned off" ))
+    {
+        rename( DATA_DIR "/start.log", DATA_DIR "/start-failed.log" );
+        start_failed = 1;
+    }
+    start_log = open( DATA_DIR "/start.log", O_WRONLY | O_CREAT | O_TRUNC, 0666 );
+    snprintf( last, sizeof(last), "WinePS4 v" WINEPS4_VERSION ", process %d, time %lld", (int)getpid(), (long long)time( NULL ) );
+    ps4_start_step( last );
+}
+
 /* KEY=VALUE lines; '#' starts a comment */
 static void load_env_file( void )
 {
@@ -405,16 +455,19 @@ static int copy_file( const char *from, const char *to, mode_t mode )
 {
     /* (the desktop's heap: a static buffer was 1 MiB of every process's image, v00.72) */
     static char *buffer;
+    char fresh[1100];
     int in, out, ok = 1;
     ssize_t n;
 
     if (!buffer && !(buffer = malloc( 1 << 20 ))) return 0;
     if ((in = open( from, O_RDONLY )) < 0) return 0;
     /* a copy from an earlier version may be read-only (the package's files are): replaced, not
-     * written into (v00.14 could not update the prefix); the copy is the user's to change */
-    unlink( to );
+     * written into (v00.14 could not update the prefix); the copy is the user's to change.
+     * (v01.65) written under another name first: on a full disk the old file was gone and the new one cut off,
+     * the registry's last good copy too */
     (void)mode;
-    if ((out = open( to, O_WRONLY | O_CREAT | O_TRUNC, 0666 )) < 0)
+    if (snprintf( fresh, sizeof(fresh), "%s.new~", to ) >= (int)sizeof(fresh) ||
+        (out = open( fresh, O_WRONLY | O_CREAT | O_TRUNC, 0666 )) < 0)
     {
         close( in );
         return 0;
@@ -426,7 +479,13 @@ static int copy_file( const char *from, const char *to, mode_t mode )
     }
     if (n < 0) ok = 0;
     close( in );
-    close( out );
+    if (close( out )) ok = 0;
+    if (ok && rename( fresh, to ))
+    {
+        unlink( to );  /* (a folder or a file that can't be replaced in place) */
+        ok = !rename( fresh, to );
+    }
+    if (!ok) unlink( fresh );
     copied_files++;
     return ok;
 }
@@ -733,8 +792,37 @@ static void mend_prefix( const char *what )
 
 /* The prefix made by the PC's Wine build, without dosdevices/ (symbolic links cannot be packaged;
  * ntdll creates c: and z: when the folder is missing). system.reg is copied last, then the mark. */
-static void setup_prefix( void )
+static int registry_whole( const char *path );
+
+/* (v01.65) how much of from's files to does not have yet: missing there, or of another size */
+static unsigned long long tree_need( const char *from, const char *to )
 {
+    unsigned long long need = 0;
+    struct dirent *entry;
+    DIR *dir = opendir( from );
+
+    if (!dir) return 0;
+    while ((entry = readdir( dir )))
+    {
+        char src[1024], dst[1024];
+        struct stat st, there;
+
+        if (!strcmp( entry->d_name, "." ) || !strcmp( entry->d_name, ".." )) continue;
+        snprintf( src, sizeof(src), "%s/%s", from, entry->d_name );
+        snprintf( dst, sizeof(dst), "%s/%s", to, entry->d_name );
+        if (stat( src, &st )) continue;
+        if (S_ISDIR( st.st_mode )) need += tree_need( src, dst );
+        else if (stat( dst, &there ) || there.st_size != st.st_size) need += st.st_size;
+    }
+    closedir( dir );
+    return need;
+}
+
+static int setup_prefix( void )  /* 0: Windows can't start, and the screen says why */
+{
+    const char *space = getenv( "WINEPS4_SPACE_CHECK" );
+    struct statvfs disk;
+    unsigned long long room;
     time_t start;
     FILE *mark;
 
@@ -745,7 +833,29 @@ static void setup_prefix( void )
 
         if ((!check || strcmp( check, "0" )) && prefix_broken( what, sizeof(what) )) mend_prefix( what );
         else copy_system32_from_lib( 0 );  /* (those of Wine's DLLs this version changed) */
-        return;
+        return 1;
+    }
+    /* (v01.65) The first start copies 1.2 GB. On a nearly full disk it stopped in the middle, Windows started without its
+     * registry, and every start copied it all again; nothing said so. What is there already counts: a second try needs
+     * only the rest. (WINEPS4_SPACE_CHECK=0: no look) */
+    if ((!space || strcmp( space, "0" )) && !statvfs( "/data", &disk ) && disk.f_blocks &&
+        (room = (unsigned long long)disk.f_bavail * disk.f_frsize) < (1536ull << 20))
+    {
+        const unsigned long long need = tree_need( WINE_APP_DIR "/prefix/drive_c", PREFIX_DIR "/drive_c" ) +
+                                        tree_need( WINE_APP_DIR "/lib/wine/x86_64-windows", PREFIX_DIR "/drive_c/windows/system32" ) +
+                                        tree_need( WINE_APP_DIR "/lib/wine/i386-windows", PREFIX_DIR "/drive_c/windows/syswow64" ) +
+                                        (64ull << 20);
+
+        logf_( "wineps4: %llu MiB free on the disk, Windows' files need up to %llu MiB more\n", room >> 20, need >> 20 );
+        if (room < need)
+        {
+            char text[200];
+
+            snprintf( text, sizeof(text), "did not start: its files need %llu MB more free space on the PS4. Free some and start "
+                      "WinePS4 again", (need - room + 999999) / 1000000 );
+            ps4_shell_status( text );
+            return 0;
+        }
     }
     logf_( "wineps4: copying the prefix (" PREFIX_VERSION ") from " WINE_APP_DIR "/prefix\n" );
     ps4_shell_status( "copying its files (first start of a version that has new ones, about a minute)" );
@@ -756,7 +866,14 @@ static void setup_prefix( void )
         !copy_file( WINE_APP_DIR "/prefix/userdef.reg", PREFIX_DIR "/userdef.reg", 0644 ) ||
         !copy_file( WINE_APP_DIR "/prefix/.update-timestamp", PREFIX_DIR "/.update-timestamp", 0644 ) ||
         !copy_file( WINE_APP_DIR "/prefix/system.reg", PREFIX_DIR "/system.reg", 0644 ))
-        logf_( "wineps4: the prefix copy had errors\n" );
+    {
+        logf_( "wineps4: the prefix copy had errors (%s)\n", strerror( errno ) );
+        if (!registry_whole( PREFIX_DIR "/system.reg" ))  /* (v01.65: no Windows without it) */
+        {
+            ps4_shell_status( "did not start: its files could not all be copied. Is the PS4's disk full? Free some space and start WinePS4 again" );
+            return 0;
+        }
+    }
     else if ((mark = fopen( PREFIX_MARK, "w" )))
     {
         fprintf( mark, "%s\n", PREFIX_VERSION );
@@ -764,6 +881,7 @@ static void setup_prefix( void )
     }
     logf_( "wineps4: copied %u files, %llu MiB in %ld s\n", copied_files, copied_bytes >> 20,
            (long)(time( NULL ) - start) );
+    return 1;
 }
 
 /* The registry's files whole at every start (v00.87). wineserver writes each to a temporary file and renames it
@@ -863,6 +981,7 @@ static void check_registry( void )
  * (WINESERVERSOCKET). Either way it runs the program and ends; the desktop learns how from wait4. */
 
 extern int ps4_program_process;
+extern int ps4_desktop_process;
 extern int ps4_wineserver_stopped;
 extern void ps4_start_wineserver_listening( void );
 
@@ -1014,10 +1133,11 @@ void ps4_process_ended( int pid, int code )
 
 /* Starts /app0/wineps4.bin for args (a Unix path or Windows command line, then its arguments), with
  * extra_env's KEY=VALUE strings (a NULL-terminated list, or NULL) added to the environment, each in
- * place of the desktop's own value of that key: its pid, or -1. A local process of the app; where the
+ * place of the desktop's own value of that key, or with whole_env's and nothing else (v01.65, from a thread:
+ * the desktop's own may change meanwhile): its pid, or -1. A local process of the app; where the
  * PS4 refuses that, forked (the child only execs: the desktop has threads, nothing that may lock after
  * fork). */
-static int launch( char *const args[], char *const extra_env[] )
+static int launch( char *const args[], char *const extra_env[], char *const whole_env[] )
 {
     extern char **environ;
     char *argv[66], **envp = environ;
@@ -1031,7 +1151,8 @@ static int launch( char *const args[], char *const extra_env[] )
         errno = EAGAIN;
         return -1;
     }
-    if (extra_env && extra_env[0])
+    if (whole_env) envp = (char **)whole_env;
+    else if (extra_env && extra_env[0])
     {
         int n = 0;
 
@@ -1059,7 +1180,7 @@ static int launch( char *const args[], char *const extra_env[] )
     }
     else if (pid > 0) ps4_child_started( pid, args[0] );
     pthread_mutex_unlock( &ps4_spawn_lock );
-    if (envp != environ) free( envp );
+    if (envp != environ && envp != whole_env) free( envp );
     if (local < 0 && local != -ENOSYS) errno = -local;
     if (pid > 0)
         logf_( "wineps4: started %s (%s %d)\n", args[0], local == -ENOSYS ? "forked process" :
@@ -1069,14 +1190,19 @@ static int launch( char *const args[], char *const extra_env[] )
 
 int ps4_launch_program( char *const args[] )
 {
-    return launch( args, NULL );
+    return launch( args, NULL, NULL );
 }
 
 /* (v01.23) The same with environment variables for this program only (the Library's Start without
  * Steam: the folder of gbe_fork's steam_api, the game's appid) */
 int ps4_launch_program_env( char *const args[], char *const env[] )
 {
-    return launch( args, env );
+    return launch( args, env, NULL );
+}
+
+int ps4_launch_program_whole( char *const args[], char *const env[] )
+{
+    return launch( args, NULL, env );
 }
 
 /* Before the desktop ends or restarts: the wineserver kills every Windows process it knows, the
@@ -1110,7 +1236,9 @@ void ps4_end_programs( void )
     for (i = 0; i < child_count; i++) kill( children[i], SIGKILL );
     pthread_mutex_unlock( &children_lock );
     /* (v01.64: 10 s, 3 before. The PS4 can't close an app one of whose processes still ends, and says so for ever) */
-    for (waited = 0; waited < 1000 && children_left(); waited++) usleep( 10000 );
+    /* (v01.65: a standing start as well. Its lock is looked at first: what it started is counted before that comes free) */
+    for (waited = 0; waited < 1000 && ((!locked && !(locked = !pthread_mutex_trylock( &ps4_spawn_lock ))) || children_left()); waited++)
+        usleep( 10000 );
     if (children_left()) logf_( "wineps4: %d of %d processes still there after 10 s\n", children_left(), total );
     else logf_( "wineps4: all %d processes ended (%d local, %d outside first) in %d ms\n", total + outside, locals, outside, waited * 10 );
     usleep( 200000 );  /* (the log's thread writes it out) */
@@ -1742,9 +1870,9 @@ static void boot_windows( void )
     int pid;
 
     disable_prefix_update();
-    boot_pid = launch( boot_args, boot_env );
+    boot_pid = launch( boot_args, boot_env, NULL );
     if (boot_pid == -1) logf_( "wineps4: wineboot did not start: %s\n", strerror( errno ) );
-    explorer_pid = pid = launch( desktop_args, NULL );
+    explorer_pid = pid = launch( desktop_args, NULL, NULL );
     if (pid == -1) logf_( "wineps4: explorer.exe did not start: %s\n", strerror( errno ) );
     while (!wine_booted && boot_pid != -1)
     {
@@ -1951,7 +2079,7 @@ static void *freeze_watch( void *arg )
         }
         else ps4_line_str( &text, "free" );
         ps4_calls_report( &text );
-        ps4_line_str( &text, ": its threads go into /data/WinePS4/hang.log" );
+        ps4_line_str( &text, " (WinePS4 v" WINEPS4_VERSION "): its threads go into /data/WinePS4/hang.log" );
         freeze_log( &text );
         text.text[text.len] = 0;
         /* the kernel's view first (its own thread), then the signals' */
@@ -2064,7 +2192,7 @@ static void *setup_thread( void *arg )
     int waited;
 
     ps4_shell_status( "starting" );
-    setup_prefix();
+    if (!setup_prefix()) return NULL;
     check_registry();
     make_user_folders();
     trim_windows_startup();
@@ -2208,7 +2336,8 @@ static void start_guard( void )
  * then 110 s with no frame and 95% of the cores in use; that the busy ones waited for those nine is inferred.)
  * Windows gives such threads a turn every few seconds.
  * Here one that got under 5% of a core for a quarter second shares the cores with the normal ones until it
- * has slept (2 s at most, then again), and has a quarter second above them all if that wasn't enough.
+ * has slept (0.6 s at most, then again: 2 s before v01.65, long enough for shader compilers to take a core from the
+ * game's own threads for whole seconds), and has a quarter second above them all if that wasn't enough.
  *
  * Not in Windows' background programs (wineps4-lite.bin, those outside the 7: no memory of the app's, no
  * busy threads) nor launchers' web helpers, which run below the games on purpose. WINEPS4_GUARD=0: off. */
@@ -2219,7 +2348,7 @@ static void program_guard( const char *image )
     ps4_guard_options_t options =
     {
         .period_ms = 250, .busy_ms = 100, .starve_ms = 250, .low_share = 5,
-        .step = { PS4_PRIO_PROGRAM, PS4_PRIO_GUARD_TOP }, .hold_ms = 2000, .turn_ms = 250, .log_fd = 2,
+        .step = { PS4_PRIO_PROGRAM, PS4_PRIO_GUARD_TOP }, .hold_ms = 600, .turn_ms = 250, .log_fd = 2,
     };
 
     if (guard && !strcmp( guard, "0" )) return;
@@ -2236,6 +2365,36 @@ static void program_guard( const char *image )
  * ps4_prio.h); set as the process starts, before Wine starts threads (a process the desktop forked would
  * have kept the priority of the desktop's thread that started it) */
 extern void ps4_program_cores( void );  /* (port/ps4_wine_port.c, v01.16) */
+
+/* (v01.65) The settings of its own this process puts in its environment, or takes out of it. A program the desktop starts
+ * gets its Windows environment from this one; one that Steam or a launcher starts gets its parent's, and all of these
+ * (the frame cap and DXVK's other options, the Windows version, the heap options, GTA IV's video memory, the DLL files)
+ * were in wine.log and nowhere else. ntdll puts them in the Windows environment too (dlls/ntdll/unix/env.c,
+ * init_startup_info). WINEPS4_CHILD_ENV=0: as before. */
+static const char *own_names[128] = { "WINEPS4_DINPUT_POLL" };  /* (the last NULL; this one: a live switch of the desktop's that a
+    Windows DLL reads. Not DXVK_HUD: a game keeps the one its launcher's settings gave it; its own go in through own_env) */
+
+const char *const *ps4_program_env_names( void )
+{
+    static const char *const none[] = { NULL };
+    const char *on = getenv( "WINEPS4_CHILD_ENV" );
+
+    return on && !strcmp( on, "0" ) ? none : own_names;
+}
+
+static void own_env( const char *name, const char *value )  /* value NULL: taken out */
+{
+    /* (Wine keeps these two worlds apart: the console's folders are not Windows') */
+    static const char *const unix_only[] = { "PATH", "PWD", "HOME", "TEMP", "TMP", "TMPDIR", "WINEPREFIX", "WINEDLLOVERRIDES" };
+    unsigned int i;
+
+    if (value) setenv( name, value, 1 );
+    else unsetenv( name );
+    for (i = 0; i < sizeof(unix_only) / sizeof(unix_only[0]); i++) if (!strcmp( name, unix_only[i] )) return;
+    if (!strncmp( name, "XDG_", 4 ) || !strncmp( name, "QT_", 3 )) return;
+    for (i = 0; own_names[i]; i++) if (!strcmp( name, own_names[i] )) return;
+    if (i < sizeof(own_names) / sizeof(own_names[0]) - 1) own_names[i] = strdup( name );
+}
 
 /* (v01.20) Old OpenGL games copy the driver's extension string into a fixed buffer and crash on a
  * long one (id Tech 2/3 games: Quake III, Return to Castle Wolfenstein, the Jedi Knight games, Call of
@@ -2279,9 +2438,9 @@ static void program_env( const char *image )
         if (!now || !strstr( now, "VideoMemorySize=" ))
         {
             snprintf( value, sizeof(value), "%s%sVideoMemorySize=128", now && *now ? now : "", now && *now ? "," : "" );
-            setenv( "WINE_D3D_CONFIG", value, 1 );
+            own_env( "WINE_D3D_CONFIG", value );
         }
-        if (!getenv( "WINEPS4_PHYS_MB" )) setenv( "WINEPS4_PHYS_MB", "4096", 1 );
+        if (!getenv( "WINEPS4_PHYS_MB" )) own_env( "WINEPS4_PHYS_MB", "4096" );
         logf_( "wineps4: %s: DXGI's video memory 128 MB, so the game reads the shared memory, half of the %s MiB it "
                "is told the machine has (WINE_D3D_CONFIG=%s)\n", name, getenv( "WINEPS4_PHYS_MB" ),
                getenv( "WINE_D3D_CONFIG" ) );
@@ -2360,6 +2519,45 @@ static void add_dll_overrides( const char *dlls, const char *program )
  *   [args]  (v01.53) launch options: the desktop's to read (shell/desktop.cpp launch), nothing here
  * Lines starting with '#' or ';' are comments. Settings > Apps > Per-game settings off (WINEPS4_PROFILES=0):
  * none is read. */
+/* (v01.65) DXVK reads a variable of 260 characters or more as if it were not there, so a game with many options had none:
+ * then they go in a file beside its settings (<exe>.dxvk.conf), which DXVK takes before a dxvk.conf in the game's folder */
+static void long_dxvk_config( const char *profile, const char *options )
+{
+    char path[540], fresh[548], windows[548];
+    size_t i, n = strlen( profile );
+    FILE *f;
+    int ok;
+
+    if (n > 4 && !strcmp( profile + n - 4, ".ini" )) n -= 4;
+    snprintf( path, sizeof(path), "%.*s.dxvk.conf", (int)n, profile );
+    snprintf( fresh, sizeof(fresh), "%s.new", path );
+    if ((f = fopen( fresh, "w" )))
+    {
+        fputs( "# WinePS4 writes this file as the game starts, from its settings\n", f );
+        for (i = 0; options[i]; i++)
+        {
+            if (options[i] != ';') { fputc( options[i], f ); continue; }
+            fputc( '\n', f );
+            while (options[i + 1] == ' ') i++;
+        }
+        fputc( '\n', f );
+        ok = !ferror( f );
+        if (fclose( f )) ok = 0;
+        if (ok && !rename( fresh, path ))
+        {
+            snprintf( windows, sizeof(windows), "Z:%s", path );
+            for (i = 0; windows[i]; i++) if (windows[i] == '/') windows[i] = 0x5c;  /* (backslash) */
+            own_env( "DXVK_CONFIG", NULL );
+            own_env( "DXVK_CONFIG_FILE", windows );
+            logf_( "wineps4: process %d: DXVK's options are %zu characters, too many for a variable: in %s\n",
+                   (int)getpid(), strlen( options ), path );
+            return;
+        }
+    }
+    logf_( "wineps4: process %d: %s: %s; DXVK drops options of 260 characters and more\n", (int)getpid(), path, strerror( errno ) );
+    own_env( "DXVK_CONFIG", options );
+}
+
 /* the game's [dlls], kept for after gpu_environment (whose Direct3D entries they go over) */
 static char profile_dlls[2048], profile_program[256];
 static int profile_stack_kb;  /* (v01.57) its [env] has WINEPS4_THREAD_STACK_KB, also with nothing: program_engine leaves it */
@@ -2419,8 +2617,7 @@ static void program_profile( const char *image )
         if (section != 1 || !(eq = strchr( p, '=' )) || eq == p) continue;
         *eq = 0;
         for (end = eq; end > p && (end[-1] == ' ' || end[-1] == '\t'); end--) end[-1] = 0;
-        if (eq[1]) setenv( p, eq + 1, 1 );
-        else unsetenv( p );
+        own_env( p, eq[1] ? eq + 1 : NULL );
         if (!strcmp( p, "WINEPS4_THREAD_STACK_KB" )) profile_stack_kb = 1;
         count++;
     }
@@ -2428,10 +2625,28 @@ static void program_profile( const char *image )
     if (dxvk[0])
     {
         const char *now = getenv( "DXVK_CONFIG" );
-        char value[4096];
+        char value[4096] = "";
+        size_t used = 0;
 
-        snprintf( value, sizeof(value), "%s%s%s", now && *now ? now : "", now && *now ? "; " : "", dxvk );
-        setenv( "DXVK_CONFIG", value, 1 );
+        /* (v01.65: what the program that started this one had, without the options this one's settings name: they were
+         * added again in each process, until DXVK dropped them all for their length) */
+        while (now && *now)
+        {
+            const size_t all = strcspn( now, ";" );
+            size_t key = strcspn( now, "=;" );
+            const char *own;
+
+            while (key && now[key - 1] == ' ') key--;
+            for (own = dxvk; *own; own += strcspn( own, ";" ), own += *own ? strspn( own, "; " ) : 0)
+                if (!strncasecmp( own, now, key ) && (own[key] == ' ' || own[key] == '=')) break;
+            if (key && !*own && used + all + 3 < sizeof(value))
+                used += (size_t)snprintf( value + used, sizeof(value) - used, "%.*s; ", (int)all, now );
+            now += all;
+            now += strspn( now, "; " );
+        }
+        snprintf( value + used, sizeof(value) - used, "%s", dxvk );
+        if (strlen( value ) < 260) own_env( "DXVK_CONFIG", value );
+        else long_dxvk_config( path, value );
     }
     if (dlls[0])
     {
@@ -2523,7 +2738,7 @@ static void dll_files_environment( const char *image )
     const char *dxvk = getenv( "WINEPS4_DXVK" ), *v, *slash = image ? strrchr( image, 0x5c ) : NULL;
     char paths[4096], *p, *save = NULL;
 
-    unsetenv( "WINEPS4_DLL_FILES" );  /* (not the parent's: worked out again here) */
+    own_env( "WINEPS4_DLL_FILES", NULL );  /* (not the parent's: worked out again here) */
     files.used = 0;
     files.count = 0;
     files.list[0] = 0;
@@ -2535,11 +2750,140 @@ static void dll_files_environment( const char *image )
     if ((v = getenv( "WINEPS4_VKD3D_VERSION" )) && *v) dll_files_add_version( &files, v, 1 );
     if ((v = getenv( "WINEPS4_DXVK_VERSION" )) && *v && !(dxvk && !strcmp( dxvk, "0" ))) dll_files_add_version( &files, v, 0 );
     if (!files.count) return;
-    setenv( "WINEPS4_DLL_FILES", files.list, 1 );
+    own_env( "WINEPS4_DLL_FILES", files.list );
     if (!profile_program[0])
         snprintf( profile_program, sizeof(profile_program), "%s", slash ? slash + 1 : image ? image : "" );
     logf_( "wineps4: process %d: %s: %u DLL files in place of the system's (WINEPS4_DLL_FILES=%s)\n", (int)getpid(),
            profile_program, files.count, files.list );
+}
+
+/* whether WINEDLLOVERRIDES ("a,b=n;c=d") names the DLL */
+static int dll_overridden( const char *name )
+{
+    const char *p = getenv( "WINEDLLOVERRIDES" );
+
+    while (p && *p)
+    {
+        const char *end = p + strcspn( p, ";" ), *eq = p + strcspn( p, "=;" );
+
+        while (p < eq)
+        {
+            size_t len = strcspn( p, ",=;" );
+            const size_t name_len = dll_name_len( p, len );
+            if (name_len == strlen( name ) && !strncasecmp( p, name, name_len )) return 1;
+            p += len;
+            if (*p++ != ',') break;
+        }
+        p = end + (*end == ';');
+    }
+    return 0;
+}
+
+/* The DLLs the user chose something for in Wine's own configuration (winecfg), for every program or this one: "a=x;b=x".
+ * The variable goes over the registry in Wine's loader, so what is found by itself must not be put there for these. */
+static void registry_dlls( const char *program, char *out, size_t size )
+{
+    static const char every[] = "[Software\\\\Wine\\\\DllOverrides]";
+    char own[320], line[1024];
+    size_t used = 0;
+    int inside = 0;
+    FILE *f;
+
+    out[0] = 0;
+    snprintf( own, sizeof(own), "[Software\\\\Wine\\\\AppDefaults\\\\%.200s\\\\DllOverrides]", program );
+    if (!(f = fopen( PREFIX_DIR "/user.reg", "r" ))) return;
+    while (fgets( line, sizeof(line), f ))
+    {
+        const char *name = line + 1;
+        size_t len;
+
+        if (line[0] == '[') inside = !strncasecmp( line, every, strlen( every ) ) || !strncasecmp( line, own, strlen( own ) );
+        if (!inside || line[0] != '"') continue;
+        if (*name == '*') name++;
+        len = strcspn( name, "\"" );
+        if (used + len + 4 >= size) break;
+        used += (size_t)snprintf( out + used, size - used, "%.*s=x;", (int)len, name );
+    }
+    fclose( f );
+}
+
+/* The entries program_dlls put there in the program that started this one: each program's own folder and switch decide.
+ * Before the program's own settings are read, which may name the same ones. */
+static void drop_found_dlls( void )
+{
+    const char *found = getenv( "WINEPS4_FOUND_DLLS" ), *now = getenv( "WINEDLLOVERRIDES" ), *p;
+    char value[4096] = "";
+    size_t used = 0, len, n;
+
+    if (!found) return;
+    for (; now && *now; now += len + (now[len] == ';'))
+    {
+        len = strcspn( now, ";" );
+        for (p = found; *p; p += n + (p[n] == ';'))
+            if ((n = strcspn( p, ";" )) == len && !strncmp( p, now, len )) break;
+        if (*p || !len || used + len + 2 > sizeof(value)) continue;
+        used += (size_t)snprintf( value + used, sizeof(value) - used, "%s%.*s", used ? ";" : "", (int)len, now );
+    }
+    setenv( "WINEDLLOVERRIDES", value, 1 );
+    unsetenv( "WINEPS4_FOUND_DLLS" );
+}
+
+/* (v01.65) What a game brings or is known to need, where neither its own settings nor Settings say anything about it:
+ *   the DLLs beside it that Windows would load from there (ps4_game_dlls: mods, fan patches, its Visual C++ runtimes);
+ *     Wine took its own, so a mod did nothing. WINEPS4_GAME_DLLS=0: off
+ *   the settings below, from the notes of Proton and its fixes for single games. WINEPS4_GAME_FIXES=0: off */
+static void program_dlls( const char *image )
+{
+    static const struct { const char *program, *dll; } known[] =
+    {
+        { "ShadowOfWar.exe", "amd_ags_x64=d" },  /* AMD's driver library, which finds no AMD driver here */
+    };
+    const char *own = getenv( "WINEPS4_GAME_DLLS" ), *fixes = getenv( "WINEPS4_GAME_FIXES" );
+    char found[2048] = "", use[2048] = "", chosen[4096] = "", name[64], *tok, *save = NULL;
+    const char *base = image, *p;
+    unsigned int i;
+
+    for (p = image; *p; p++) if (*p == '\\' || *p == '/') base = p + 1;
+    if (!strcasecmp( base, "steam.exe" ) || ps4_is_web_helper( image )) return;  /* (Steam's own run with Wine's) */
+    if (!own || strcmp( own, "0" )) ps4_game_dlls( image, found, sizeof(found) );
+    for (i = 0; i < sizeof(known) / sizeof(known[0]); i++)
+        if ((!fixes || strcmp( fixes, "0" )) && !strcasecmp( base, known[i].program ))
+            snprintf( found + strlen( found ), sizeof(found) - strlen( found ), "%s%s", found[0] ? ";" : "", known[i].dll );
+    if (found[0]) registry_dlls( base, chosen, sizeof(chosen) );
+    for (tok = strtok_r( found, ";", &save ); tok; tok = strtok_r( NULL, ";", &save ))
+    {
+        snprintf( name, sizeof(name), "%.*s", (int)strcspn( tok, "=" ), tok );
+        if (dll_listed( profile_dlls, name ) || dll_overridden( name ) || dll_listed( chosen, name )) continue;
+        snprintf( use + strlen( use ), sizeof(use) - strlen( use ), "%s%s", use[0] ? ";" : "", tok );
+    }
+    if (!use[0]) return;
+    add_dll_overrides( use, base );
+    setenv( "WINEPS4_FOUND_DLLS", use, 1 );
+}
+
+static void program_fixes( const char *image )
+{
+    static const struct { const char *program, *name, *value; } known[] =
+    {
+        { "Saboteur.exe", "WINEPS4_CPU_COUNT", "4" },      /* does not start with more */
+        { "speed2.exe", "WINEPS4_CPU_COUNT", "1" },        /* Need for Speed Underground 2: hangs with more */
+        { "t6mp.exe", "WINE_HEAP_DELAY_FREE", "1" },       /* Black Ops II's multiplayer and zombies use freed memory */
+        { "t6zm.exe", "WINE_HEAP_DELAY_FREE", "1" },
+    };
+    const char *on = getenv( "WINEPS4_GAME_FIXES" ), *base = image, *p;
+    unsigned int i;
+
+    if (on && !strcmp( on, "0" )) return;
+    for (p = image; *p; p++) if (*p == '\\' || *p == '/') base = p + 1;
+    for (i = 0; i < sizeof(known) / sizeof(known[0]); i++)
+    {
+        const char *now = getenv( known[i].name );
+
+        if (strcasecmp( base, known[i].program ) || (now && *now)) continue;
+        own_env( known[i].name, known[i].value );
+        logf_( "wineps4: process %d: %s: %s=%s (known to need it; its settings say nothing about it)\n", (int)getpid(), base,
+               known[i].name, known[i].value );
+    }
 }
 
 static void program_priority( const char *image )
@@ -2630,9 +2974,51 @@ static void program_engine( const char *image )
     else logf_( "wineps4: process %d: %s: %s\n", (int)getpid(), file, name );
 }
 
+/* (v01.65) The C library's extra heaps of 64 MiB, mapped while shaders are compiled, go back once they are empty: ps4-kit
+ * does that when asked, and nothing did, so each stayed the program's until it ended. WINEPS4_HEAP_TRIM=0: so */
+extern void ps4_heap_trim( void );
+
+static void *heap_trim_thread( void *arg )
+{
+    sigset_t set;
+
+    (void)arg;
+    sigfillset( &set );  /* (no thread of Wine's: its signals are for others) */
+    pthread_sigmask( SIG_BLOCK, &set, NULL );
+    ps4_thread_name( "heap trim" );
+    for (;;)
+    {
+        sleep( 5 );
+        ps4_heap_trim();
+    }
+    return NULL;
+}
+
+static void start_heap_trim( void )
+{
+    const char *on = getenv( "WINEPS4_HEAP_TRIM" );
+    pthread_attr_t attr;
+    pthread_t thread;
+
+    if (ps4_outside_process || (on && !strcmp( on, "0" ))) return;
+    pthread_attr_init( &attr );
+    pthread_attr_setstacksize( &attr, 64 << 10 );
+    if (!pthread_create( &thread, &attr, heap_trim_thread, NULL )) pthread_detach( thread );
+    pthread_attr_destroy( &attr );
+}
+
+/* (v01.65) for the GPU driver's hang report (Mesa's ac_ps4_drm.c) */
+static char program_text[200] = "WinePS4 v" WINEPS4_VERSION;
+
+const char *ac_ps4_program( void )
+{
+    return program_text;
+}
+
 static int program_main( int argc, char **argv )
 {
     ps4_program_process = 1;
+    if (argc >= 2) snprintf( program_text, sizeof(program_text), "WinePS4 v" WINEPS4_VERSION ", %s", argv[1] );
     setvbuf( stdout, NULL, _IONBF, 0 );  /* (wine.log and the Terminal, through the desktop's pipe) */
     setvbuf( stderr, NULL, _IONBF, 0 );
     if (!local_child) watch_lifeline();  /* (a local process watches its socket to the desktop) */
@@ -2645,6 +3031,7 @@ static int program_main( int argc, char **argv )
         logf_( "wineps4: process %d: %s (outside the PS4's 7, budget %ld, regular flexible memory only)\n",
                (int)getpid(), argv[1], ps4_budget_id() );
     else logf_( "wineps4: process %d: %s\n", (int)getpid(), argv[1] );
+    drop_found_dlls();  /* (v01.65) */
     program_profile( argv[1] );  /* (before anything reads a switch: the hang watch, the GPU's) */
     program_engine( argv[1] );
     ps4_thread_register();  /* for the hang dump; ntdll registers the threads it starts */
@@ -2652,10 +3039,13 @@ static int program_main( int argc, char **argv )
     gpu_environment( argv[1] );
     chromium_memory_margin( argv[1] );
     program_env( argv[1] );
+    program_fixes( argv[1] );  /* (v01.65) */
     dll_files_environment( argv[1] );  /* (v01.46: before the overrides, which it adds to) */
+    program_dlls( argv[1] );  /* (v01.65: before the game's own choices, which go over it) */
     if (profile_dlls[0]) add_dll_overrides( profile_dlls, profile_program );  /* (v01.33: last, over the others) */
     program_priority( argv[1] );
     program_guard( argv[1] );  /* (before Wine lays out the address space and starts threads) */
+    start_heap_trim();
 #ifndef WINEPS4_LITE
     if (!ps4_outside_process && !ps4_is_web_helper( argv[1] )) ps4_frame_report_start( argv[1] );  /* (Settings > Diagnostics > Frame rate report) */
 #endif
@@ -2681,6 +3071,7 @@ int main( int argc, char **argv )
         return program_main( program_argc, program_argv );
     }
     if (getenv( "WINESERVERSOCKET" ) || getenv( "WINEPS4_PROGRAM" )) return program_main( argc, argv );
+    ps4_desktop_process = 1;
 
     /* the desktop: its threads above every program's (include/ps4_prio.h), before it starts any */
     started_priority = ps4_kit_thread_priority();
@@ -2694,7 +3085,9 @@ int main( int argc, char **argv )
         is_program_process();
     }
     write_desktop_pid();  /* (before any program starts: the ones it starts itself tell by it) */
+    open_start_log();
     open_log();
+    ps4_start_step( "wine.log is open" );
     ps4_heartbeat_open();  /* (before any program starts: they watch the desktop by it) */
     ps4_kstate_log = kstate_log;
     ps4_dirs_reset();  /* (the processes' shared folder paths: none from the last session) */
@@ -2717,6 +3110,18 @@ int main( int argc, char **argv )
      * without it Wine hands them to start.exe */
     setenv( "WINEARCH", "wow64", 0 );
     load_env_file();
+    if (getenv( "WINEPS4_START_TRACE" ) && !strcmp( getenv( "WINEPS4_START_TRACE" ), "0" ))
+    {
+        ps4_start_step( "turned off" );
+        if (start_log >= 0) close( start_log );
+        start_log = -1;
+    }
+    ps4_start_step( "settings read" );
+    if (start_failed)
+    {
+        logf_( "wineps4: the last start never drew a picture: " DATA_DIR "/start-failed.log\n" );
+        ps4_shell_notice( "WinePS4's last start stopped before its first picture. What it did is in /data/WinePS4/start-failed.log" );
+    }
     start_guard();
     ps4_sections_init();  /* (programs' sections in direct memory: the page they test, before any starts) */
     { void ps4_codeshare_probe_init( void ); ps4_codeshare_probe_init(); }
@@ -2736,6 +3141,8 @@ int main( int argc, char **argv )
     ps4_thread_name( "desktop" );
     start_freeze_watch();
     ps4_memory_guard_start();  /* (port/ps4_spawn_desk.c: the app's flexible memory) */
+    start_heap_trim();
+    ps4_start_step( "the desktop starts" );
     ps4_shell_run( NULL );  /* does not return */
     return 0;
 }

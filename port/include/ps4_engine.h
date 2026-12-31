@@ -29,6 +29,12 @@ struct ps4_engine
  * nothing kept; PS4_ENGINE_NONE for a program that isn't there or can't be read. */
 int ps4_engine_detect( const char *path, struct ps4_engine *engine );
 
+/* (v01.65) The DLLs in the program's own folder that Windows would load from there and Wine takes its own of instead,
+ * as overrides ("dinput8=n,b;msvcp140=n,b"), "" for none: their number. Those a mod or a fan patch puts beside a game
+ * (not Microsoft's own files, which some games ship and which need Windows' other parts), and the Visual C++ runtimes a
+ * game brings. Only files made for the program's own kind of processor. */
+int ps4_game_dlls( const char *path, char *out, size_t size );
+
 /* "Unreal Engine 5.6.1", "Unity 6000.0.59f2 (Mono)" */
 const char *ps4_engine_name( const struct ps4_engine *engine, char *out, size_t size );
 

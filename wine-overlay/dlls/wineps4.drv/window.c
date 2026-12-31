@@ -297,7 +297,14 @@ void PS4DRV_SetWindowText( HWND hwnd, LPCWSTR text )
 void PS4DRV_ActivateWindow( HWND hwnd, HWND previous )
 {
     struct ps4_display_header msg = { .type = PS4_DISPLAY_RAISE, .hwnd = (UINT_PTR)hwnd };
-    if (is_toplevel( hwnd )) ps4drv_send( &msg, NULL, 0 );
+    const char *env = getenv( "WINEPS4_WINDOW_ORDER" );
+
+    if (!is_toplevel( hwnd )) return;
+    /* (v01.62) to the top in wineserver too, its dialogs over it: win32u leaves that to a PC's window manager, so
+     * the window that showed on top here was under others there, and they got its clicks */
+    if ((!env || strcmp( env, "0" )) && !(NtUserGetWindowLongW( hwnd, GWL_STYLE ) & WS_MINIMIZE))
+        NtUserSetWindowPos( hwnd, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE );
+    ps4drv_send( &msg, NULL, 0 );
 }
 
 /* WinePS4's own command from the desktop's taskbar: the window to the front, restored if it was

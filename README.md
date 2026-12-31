@@ -69,8 +69,9 @@ DLLs stand in for Windows'.
   Settings > Apps).
 
 **The Library and the quick menu**
-- **The Library**: your Steam games and programs as a grid of covers (Steam's own pictures, or yours), the screen
-  WinePS4 opens on. Cross starts a game. Triangle opens its menu and **its own settings**: Windows version,
+- **The Library**: your Steam games and programs as a grid of covers (Steam's own pictures, yours, or found on the
+  internet), with the chosen game's artwork behind them, the screen WinePS4 opens on. Cross starts a game.
+  Triangle opens its menu and **its own settings**: Windows version,
   processor cores, DXVK or Wine's Direct3D, a frame cap, vertical sync and more.
 - **Start without Steam**: a Steam game you own and installed on the console can start without the Steam client
   (gbe_fork's Steam API), which leaves the PS4's processes and memory to the game.
@@ -205,12 +206,18 @@ the desktop: **Add to Library**), the last played first.
 
 A game's window hides the Library, and when the game ends the Library comes back. Covers come from
 `/data/WinePS4/covers/` (named after the game's Steam app id, title or program, `.jpg` or `.png`), a `cover.jpg` next
-to the program, Steam's own library pictures, or else the program's icon. Nothing is downloaded.
+to the program, or Steam's own library pictures. For a game with none of these, WinePS4 looks one up on the internet:
+it sends the game's title (for a Steam game, its number) to Steam's store, and to Wikipedia when Steam doesn't have
+the game. It does so only while no program runs, and keeps what it finds in `covers/auto/`. A wrong cover: put your
+own in `covers/`, which always goes first. Settings > Diagnostics > **Covers from the internet** turns it off;
+**Library animations** there turns the movement off. Both are in the Library's menu too. A game without any picture
+shows its program's icon.
 
 **Game settings** (Triangle > Game settings) are a game's own: the Windows version it sees, its processor cores,
 DXVK or Wine's Direct3D, DXVK's frame counter, a frame cap, vertical sync, anisotropic filtering, any `dxvk.conf` line,
 **DLL overrides** (the game's own copy of a DLL or Wine's: the DLLs next to the game that Wine also has are listed,
-others can be added by name), the Diagnostics switches that act in a program, **launch options** (`-windowed`,
+others can be added by name; by itself, WinePS4 takes a mod's `dinput8`, `version`, `winmm`, `winhttp`, `dsound`,
+`ddraw` or `opengl32` and the Visual C++ runtimes that lie beside a game), the Diagnostics switches that act in a program, **launch options** (`-windowed`,
 `-d3d11`; for a Steam game, when it starts without Steam), and any environment variable. They
 apply the next time it starts. For every program at once, **Start > Wine config** opens Wine's own configuration.
 
@@ -398,12 +405,15 @@ Everything lives in **`/data/WinePS4/`**:
 - `desktop.ini`, `recent.txt`: the theme, background, pointer speed, start screen, quick menu buttons and frame counter, and your
   recent programs.
 - `updates.txt`: what WinePS4 knows of its newest release, and when it last asked.
-- `library.txt`, `covers/`, `profiles/`: the Library's list (programs added, removed, renamed), your cover pictures,
-  and each game's own settings.
+- `library.txt`, `covers/`, `profiles/`: the Library's list (programs added, removed, renamed), your cover pictures
+  (`covers/auto/`: those found on the internet), and each game's own settings.
 - `Recycle Bin/`: what you deleted from `/data`.
 - `shadercache/`: Vulkan's shaders, made again when missing.
 - `ca-certificates.crt` (optional): your own list of root certificates, used instead of the package's.
-- `wine.log` (written again at every start), `hang.log`, `crash.log`, `boot-trace.log`: logs for bug reports.
+- `wine.log` (written again at every start), `hang.log`, `crash.log`, `boot-trace.log`: logs for bug reports. The last
+  start's are `wine-prev.log`, `hang-prev.log` and `crash-prev.log`.
+- `launcher.log`, `start.log`: how far WinePS4's start came; a start that never showed a picture is kept as
+  `start-failed.log`.
 
 **Removing it:** use **Settings > System > Remove WinePS4's files**, then delete the app. Don't delete
 `/data/WinePS4` over FTP: `prefix/dosdevices/z:` is a link to the whole console, and an FTP client that follows it
@@ -435,6 +445,11 @@ needed, and some programs that need Windows itself won't run.
 **Why does it say "The PS4 runs 7 Windows processes at once at most"?**
 The PS4 gives an app seven processes. WinePS4 starts Windows' background programs outside them and runs each
 Chromium program in one process, but when seven programs run, close one before starting another.
+
+**WinePS4 doesn't start, or closes before it shows anything.**
+[Open an issue](https://github.com/iHaiDeeZ/WinePS4/issues) with `launcher.log`, `start.log` and `start-failed.log`
+from `/data/WinePS4/` (those that are there), and `/data/ps4-kit/boot-trace.log`. The first start needs 1.5 GB of free
+space; WinePS4 says so when there is less.
 
 **WinePS4 froze.**
 Close it from the PS4's home screen, then [open an issue](https://github.com/iHaiDeeZ/WinePS4/issues) with

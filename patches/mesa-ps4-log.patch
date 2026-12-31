@@ -1,0 +1,53 @@
+diff --git a/src/amd/common/ac_ps4_drm.c b/src/amd/common/ac_ps4_drm.c
+--- a/src/amd/common/ac_ps4_drm.c
++++ b/src/amd/common/ac_ps4_drm.c
+@@ -567,6 +567,9 @@
+    }
+ }
+ 
++/* (WinePS4 v01.65) the embedder's: which version and program this is, for the hang report */
++const char *ac_ps4_program(void) __attribute__((weak));
++
+ /* Writes the command buffers of the first submission the GPU hasn't finished, decoded by Mesa's
+  * IB parser, to /data/Crema/gpu/gpu-hang.txt: once, but the hang watch's (sure) again when the one
+  * before was of another submission - a thread that waited 2 s for something else while the GPU went on. */
+@@ -593,6 +596,8 @@
+       __atomic_store_n(&dev->hang_report_done, completed + 1, __ATOMIC_RELEASE);
+       return;
+    }
++   /* (WinePS4 v01.65: whose and when; an old report was read as the new one's) */
++   fprintf(f, "%s, process %d, time %lld\n", ac_ps4_program ? ac_ps4_program() : "a program", (int)getpid(), (long long)time(NULL));
+    fprintf(f, "waiting for %llu, GPU completed %llu, submitted %llu\n\n",
+            (unsigned long long)waited_seq, (unsigned long long)completed,
+            (unsigned long long)dev->last_seq);
+@@ -712,10 +717,17 @@
+    struct ps4_hang_state state = {0};
+    void ps4_boost_thread(void);
+    ps4_boost_thread();
++   unsigned longest = 4; /* (WinePS4 v01.65: near misses, from half a second on) */
+    for (;;) {
++      const struct ps4_hang_state before = state;
+       sceKernelUsleep(100000);
+       if (ps4_hang_turn(&state, ps4_completed(dev), __atomic_load_n(&dev->handed_seq, __ATOMIC_ACQUIRE), limit))
+          break;
++      if (before.turns > longest && state.head != before.head) {
++         longest = before.turns;
++         ps4_log("radv/ps4: submission %llu was on the GPU for about %u00 ms, the longest so far (at %u00 ms the program would "
++                 "have been ended)\n", (unsigned long long)before.head, before.turns, limit);
++      }
+    }
+    /* the report on a thread of its own: it takes the device's lock, which a thread that waits for the
+     * GPU may hold for good. A waiting thread may be writing it already. */
+@@ -1701,6 +1713,12 @@
+       ps4_install_fault_capture(dev, dev->gnm_module);
+    ps4_fault_dev = dev; /* the last device created is the one in use */
+    ps4_start_flight_recorder(dev);
++   {
++      /* (WinePS4 v01.65: what this program's GPU was set up with, beside its hang report) */
++      const char *raster = getenv("RADV_PS4_RASTER"), *vgprs = getenv("RADV_PS4_MAX_VGPRS"), *end = getenv("RADV_PS4_HANG_END");
++      ps4_log("radv/ps4: raster setup %s, at most %s VGPRs a shader, hang limit %s s\n", raster && *raster ? raster : "all 8",
++              vgprs && *vgprs ? vgprs : "220", end && *end ? end : "2");
++   }
+    ps4_start_hang_watch(dev);
+    /* (the tessellation factor ring: mapped at the first tessellated draw, ac_ps4_tess_factor_ring) */
+    ps4_log("radv/ps4: device initialized\n");

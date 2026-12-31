@@ -6,6 +6,8 @@
 #include <algorithm>
 #include <cctype>
 #include <cstring>
+#include <memory>
+#include <new>
 
 #include "third_party/stb_image.h"
 
@@ -34,26 +36,25 @@ bool from_stb(const std::string &path, Picture &out) {
     int w = 0, h = 0, n = 0;
     if (!stbi_info(path.c_str(), &w, &h, &n) || static_cast<long long>(w) * h > MAX_PIXELS)
         return false;
-    unsigned char *data = stbi_load(path.c_str(), &w, &h, &n, 4);
+    const std::unique_ptr<unsigned char, void (*)(void *)> data(stbi_load(path.c_str(), &w, &h, &n, 4), stbi_image_free);
     if (!data)
         return false;
     out.width = w;
     out.height = h;
     out.pixels.resize(static_cast<size_t>(w) * h);
-    std::memcpy(out.pixels.data(), data, out.pixels.size() * 4);
+    std::memcpy(out.pixels.data(), data.get(), out.pixels.size() * 4);
     for (uint32_t &p : out.pixels)
         p |= 0xff000000u;  // (a transparent picture as it would be on black)
-    stbi_image_free(data);
     return true;
 }
 
 // a frame into RGBA at (x, y) of out (width out_w), clipped
 void put_frame(const AVFrame *f, uint32_t *out, int out_w, int out_h, int x, int y) {
+    std::vector<uint32_t> rgba(static_cast<size_t>(f->width) * f->height);  // (first: it may throw)
     SwsContext *sws = sws_getContext(f->width, f->height, static_cast<AVPixelFormat>(f->format), f->width, f->height,
                                      AV_PIX_FMT_RGBA, SWS_BILINEAR, nullptr, nullptr, nullptr);
     if (!sws)
         return;
-    std::vector<uint32_t> rgba(static_cast<size_t>(f->width) * f->height);
     uint8_t *dst[4] = {reinterpret_cast<uint8_t *>(rgba.data()), nullptr, nullptr, nullptr};
     int stride[4] = {f->width * 4, 0, 0, 0};
     sws_scale(sws, f->data, f->linesize, 0, f->height, dst, stride);
@@ -76,8 +77,23 @@ struct Decoder {
     bool done = false;
 };
 
-bool from_ffmpeg(const std::string &path, Picture &out, std::string &error) {
+// What from_ffmpeg holds: let go also when there is no memory for a picture's points (v01.65: load_picture goes on then)
+struct Opened {
     AVFormatContext *fmt = nullptr;
+    std::vector<Decoder> dec;
+    ~Opened() {
+        for (Decoder &d : dec) {
+            av_frame_free(&d.frame);
+            avcodec_free_context(&d.ctx);
+        }
+        avformat_close_input(&fmt);
+    }
+};
+
+bool from_ffmpeg(const std::string &path, Picture &out, std::string &error) {
+    Opened opened;
+    AVFormatContext *&fmt = opened.fmt;
+    std::vector<Decoder> &dec = opened.dec;
     if (avformat_open_input(&fmt, path.c_str(), nullptr, nullptr) < 0) {
         error = "not a picture WinePS4 can read";
         return false;
@@ -101,14 +117,13 @@ bool from_ffmpeg(const std::string &path, Picture &out, std::string &error) {
     if (!grid) {
         const int best = av_find_best_stream(fmt, AVMEDIA_TYPE_VIDEO, -1, -1, nullptr, 0);
         if (best < 0) {
-            avformat_close_input(&fmt);
             error = "no picture in it";
             return false;
         }
         wanted.push_back(best);
     }
 
-    std::vector<Decoder> dec(fmt->nb_streams);
+    dec.resize(fmt->nb_streams);
     for (int s : wanted) {
         const AVCodecParameters *par = fmt->streams[s]->codecpar;
         const AVCodec *codec = avcodec_find_decoder(par->codec_id);
@@ -179,11 +194,6 @@ bool from_ffmpeg(const std::string &path, Picture &out, std::string &error) {
     }
     if (!ok)
         error = "the picture could not be decoded (or is over 50 megapixels)";
-    for (Decoder &d : dec) {
-        av_frame_free(&d.frame);
-        avcodec_free_context(&d.ctx);
-    }
-    avformat_close_input(&fmt);
     return ok;
 }
 
@@ -199,9 +209,16 @@ bool is_picture_name(const std::string &name) {
 
 bool load_picture(const std::string &path, Picture &out, std::string &error) {
     out = Picture{};
-    if (from_stb(path, out))
-        return true;
-    return from_ffmpeg(path, out, error);
+    // (v01.65) a big photo while a game has the memory: said, not the end of the desktop and of every program
+    try {
+        if (from_stb(path, out))
+            return true;
+        return from_ffmpeg(path, out, error);
+    } catch (const std::bad_alloc &) {
+        out = Picture{};
+        error = "There is not enough memory for this picture now";
+        return false;
+    }
 }
 
 void cover(const Picture &src, int width, int height, uint32_t *out) {

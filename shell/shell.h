@@ -31,6 +31,8 @@ int ps4_wine_ready( void );
 int ps4_launch_program( char *const args[] );
 /* (v01.23) the same, with KEY=VALUE strings (NULL-ended) in its environment over the desktop's */
 int ps4_launch_program_env( char *const args[], char *const env[] );
+/* (v01.65) the same with env as its whole environment: from a thread, while the desktop's own may change */
+int ps4_launch_program_whole( char *const args[], char *const env[] );
 /* ends every program process, before the desktop exits or restarts */
 void ps4_end_programs( void );
 /* the mixer programs' sound streams come to (port/ps4_audio_desk.c), started with the desktop */
@@ -38,6 +40,8 @@ void ps4_audio_start( void );
 /* the freeze report (port/ps4_main.c): the desktop's loop says it went round; a thread of the
  * desktop's joins the report's thread stacks (port/ps4_wine_port.c) */
 void ps4_desktop_beat( void );
+/* (v01.65) a step of the desktop's start, in start.log (port/ps4_main.c); "first picture" is the last */
+void ps4_start_step( const char *step );
 void ps4_thread_register( void );
 void ps4_thread_name( const char *name );  /* (port/ps4_kstate.c: the kernel's view of the threads) */
 /* what the desktop's loop does now, for the freeze report (port/ps4_kstate.c) */

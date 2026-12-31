@@ -224,6 +224,37 @@ static void test_graphics( void )
     unlink( USER_INI );
 }
 
+/* (v01.65) the DLLs beside a game that go before Wine's own */
+static void test_dlls( void )
+{
+    static const unsigned int v[4] = { 1, 2, 3, 4 };
+    const char *const game = GAMES "/Dlls/Game.exe";
+    char out[2048], small[24];
+    size_t n;
+    int count;
+
+    mkdir( GAMES "/Dlls", 0777 );
+    program( game, 300000, 0x100000, "A game", 1, 0, 0, 0, NULL );
+    check( !ps4_game_dlls( game, out, sizeof(out) ) && !out[0], "no DLLs: none" );
+    n = make_pe( 0x100000, v, "A fan patch", NULL );
+    put( GAMES "/Dlls/DInput8.dll", pe, n, 0 );
+    put( GAMES "/Dlls/xinput1_3.dll", pe, n, 0 );       /* the controller stays Wine's */
+    put( GAMES "/Dlls/steam_api.dll", pe, n, 0 );
+    n = make_pe( 0x100000, v, "Microsoft Corporation", NULL );
+    put( GAMES "/Dlls/dsound.dll", pe, n, 0 );          /* Windows' own copy: Wine's */
+    put( GAMES "/Dlls/MSVCP140.dll", pe, n, 0 );        /* the runtime is Microsoft's, and the game's */
+    count = ps4_game_dlls( game, out, sizeof(out) );
+    check( count == 2 && strstr( out, "dinput8=n,b" ) && strstr( out, "msvcp140=n,b" ) && strlen( out ) == 24, "a mod's and the runtime" );
+    n = make_pe( 0x100000, v, "A fan patch", NULL );
+    w16( le32( pe + 0x3c ) + 4, le16( pe + le32( pe + 0x3c ) + 4 ) == 0x8664 ? 0x14c : 0x8664 );
+    put( GAMES "/Dlls/winmm.dll", pe, n, 0 );
+    text( GAMES "/Dlls/version.dll", "not a program" );
+    check( ps4_game_dlls( game, out, sizeof(out) ) == 2, "one for the other processor, and one that is none: left out" );
+    check( ps4_game_dlls( game, small, sizeof(small) ) == 1 && strlen( small ) < sizeof(small), "a short buffer holds whole names" );
+    check( !ps4_game_dlls( "C:\\windows\\system32\\notepad.exe", out, sizeof(out) ) && !out[0], "none in Windows' folder" );
+    check( !ps4_game_dlls( GAMES "/Dlls/none.exe", out, sizeof(out) ), "none for a program that is not there" );
+}
+
 int main( int argc, char **argv )
 {
     static const int dx12_first[] = { 18, 2 }, dx11_first[] = { 2, 18 }, vulkan_only[] = { 21 }, not_apis[] = { 77, 2 };
@@ -385,6 +416,7 @@ int main( int argc, char **argv )
         }
     }
     check( 1, "damaged files" );
+    test_dlls();
     if (system( "rm -rf " TOP )) return 2;
     printf( failures ? "%d FAILED\n" : "all as expected\n", failures );
     return failures != 0;

@@ -26,10 +26,12 @@
  *
  *  WINEPS4_VM_LOG=1               log every operation (env.txt), off by default
  *  WINEPS4_DIRECT_RESERVE_MB=n    direct memory left to the rest of the app (default 256)
+ *  WINEPS4_DIRECT_LAST_MB=n       ... and still left when a program would be refused otherwise (default 128; 256: refused)
  *  WINEPS4_OUTSIDE_MAX_MB=n       the most a process outside the 7 backs (default 256)
  *  WINEPS4_VM_REPLACE=0           memory given back is unmapped, then reserved again (as before v01.57)
  *  WINEPS4_VM_TRIM_MB=n           freed memory a program keeps for itself; past it, it goes back to the app
  *                                 (default 128; 0: kept until the program ends, as up to v01.52)
+ *  WINEPS4_VM_PIECES=0            never less than 4 MiB at a time (v01.65: shorter pieces when there is nothing else)
  *  WINEPS4_VM_PIECES=1            chunks from the pool's end and, while it is in pieces, from the short ones (see
  *                                 gather_pieces); v01.58 and v01.59 had it on, v01.60 as up to v01.57: chunks from the
  *                                 pool's start, never under 4 MiB */
@@ -133,6 +135,11 @@ static uint32_t free_pages[MAX_DIRECT];
 static unsigned int free_count;
 static unsigned int trim_pages = (128u << 20) >> 14, trim_at = (128u << 20) >> 14;  /* 0: never by itself */
 static size_t direct_reserve = 256u << 20;
+/* (v01.65) ... and what is left alone even then, when the program would be refused otherwise: the GPU driver goes down to
+ * 64 MiB, so a program that stopped at 256 failed while the driver went on. WINEPS4_DIRECT_LAST_MB=256: refused, as before */
+static size_t direct_last = 128u << 20;
+#define DIRECT_FLOOR ((unsigned long long)32 << 20)  /* (v01.65) what a program's returned memory never goes below, for the
+                                                      * C library's heaps (port/ps4_main.c: down to 16 MiB) */
 static size_t memory_margin;  /* (ps4_vm_set_memory_margin) */
 
 static uint32_t *l1[L1_ENTRIES];
@@ -239,6 +246,7 @@ static unsigned int given_back;
 /* (v01.60: off unless asked for. In v01.59's first run on a console wineboot and explorer were refused pages of theirs
  * (EACCES, see map_direct) and ended, which no run up to v01.57 shows; this is what had changed about them.) */
 static int pieces_on;                                /* WINEPS4_VM_PIECES=1: on */
+static int pieces_last = 1;                          /* (v01.65) pieces when there is nothing else; WINEPS4_VM_PIECES=0: never */
 #define PIECE_PAGES  16u                             /* 256 KiB: the shortest run taken, and given back */
 #define GATHER_PAGES ((16u << 20) / HOST_PAGE)       /* taken at a time: asking the kernel for them costs a call each */
 #define SCATTERED    ((unsigned long long)64 << 20)  /* this much free outside the largest run: pieces first */
@@ -247,7 +255,7 @@ static int pieces_on;                                /* WINEPS4_VM_PIECES=1: on 
 static int chunk_allowed( unsigned int pages, unsigned long long total )
 {
     const unsigned long long size = (unsigned long long)pages * HOST_PAGE;
-    return total >= size + (given_back >= pages ? 0 : direct_reserve);
+    return total >= size + (given_back < pages ? direct_reserve : direct_reserve < DIRECT_FLOOR ? direct_reserve : DIRECT_FLOOR);
 }
 
 /* pages of direct memory that are the program's from now on; runs of them end where the allocation does */
@@ -353,10 +361,38 @@ static int new_chunk( void )
         pages /= 2;
     if (pages < CHUNK_PAGES_MIN)
     {
+        /* (v01.65) no run of 4 MiB, but that much in shorter ones: those, before the program is refused. trim_free gives
+         * back runs from 256 KiB on, so a program could give its memory away and not get it again: with hundreds of MiB
+         * free, in pieces, its next VirtualAlloc failed. WINEPS4_VM_PIECES=0: refused, as before. */
+        if (!pieces_on && pieces_last && total >= direct_reserve && gather_pieces( total ))
+        {
+            static int told;
+            if (!told++) fprintf( stderr, "wineps4 vm: the free direct memory is in pieces (%llu MiB in all, the largest run "
+                                  "%zu MiB): this program takes those now\n", total >> 20, size >> 20 );
+            return 1;
+        }
+        if (direct_last < direct_reserve && !memory_margin)  /* (not a web helper) */
+        {
+            const size_t reserve = direct_reserve;
+            static int told;
+            int taken = 0;
+
+            direct_reserve = direct_last;
+            for (pages = GATHER_PAGES; pages >= CHUNK_PAGES_MIN; pages /= 2)
+                if (size >= (size_t)pages * HOST_PAGE && chunk_allowed( pages, total )) break;
+            if (pages < CHUNK_PAGES_MIN && pieces_last) taken = gather_pieces( total ) != 0;
+            direct_reserve = reserve;
+            if ((taken || pages >= CHUNK_PAGES_MIN) && !told++)
+                fprintf( stderr, "wineps4 vm: %llu MiB of direct memory left: this program takes some of the %zu MiB kept for the app "
+                         "(down to %zu)\n", total >> 20, direct_reserve >> 20, direct_last >> 20 );
+            if (taken) return 1;
+            if (pages >= CHUNK_PAGES_MIN) goto take;
+        }
         fprintf( stderr, "wineps4 vm: direct memory used up (%llu MiB free in all, the largest run %zu MiB; %zu MiB kept "
                  "for the app)\n", total >> 20, size >> 20, direct_reserve >> 20 );
         return 0;
     }
+take:
     if ((!pieces_on || sceKernelAllocateDirectMemory( start + (off_t)size - (off_t)pages * HOST_PAGE, start + (off_t)size,
                                                       (size_t)pages * HOST_PAGE, HOST_PAGE, 0, &phys )) &&
         sceKernelAllocateDirectMemory( 0, sceKernelGetDirectMemorySize(), (size_t)pages * HOST_PAGE, HOST_PAGE, 0, &phys ))
@@ -382,6 +418,14 @@ static unsigned int take_direct( unsigned int max, uint32_t *first )
         while (n < max && free_count && free_pages[free_count - 1] == *first + n && !is_edge( *first + n ))
         {
             free_count--;
+            n++;
+        }
+        /* (v01.65) and downwards: forget_range gives pages back one by one as it goes up, so the last of a run came off
+         * first and each page was a run of its own: a kernel call and a mapping for every 16 KiB used again */
+        while (n < max && free_count && free_pages[free_count - 1] + 1 == *first && !is_edge( *first ))
+        {
+            free_count--;
+            --*first;
             n++;
         }
         return n;
@@ -814,7 +858,8 @@ static void vm_init( void )
     pthread_mutexattr_destroy( &attr );
     vm_log = (env = getenv( "WINEPS4_VM_LOG" )) && atoi( env );
     if ((env = getenv( "WINEPS4_DIRECT_RESERVE_MB" ))) direct_reserve = (size_t)atoi( env ) << 20;
-    if ((env = getenv( "WINEPS4_VM_PIECES" ))) pieces_on = atoi( env ) != 0;
+    if ((env = getenv( "WINEPS4_DIRECT_LAST_MB" )) && *env) direct_last = (size_t)atoi( env ) << 20;
+    if ((env = getenv( "WINEPS4_VM_PIECES" )) && *env) pieces_on = pieces_last = atoi( env ) != 0;
     if ((env = getenv( "WINEPS4_VM_TRIM_MB" )))
         trim_at = trim_pages = atoi( env ) > 0 && atoi( env ) < 65536 ? ((unsigned int)atoi( env ) << 20 >> PAGE_SHIFT) : 0;
     if ((flexible_only = ps4_outside_process))
@@ -929,7 +974,7 @@ uint64_t ac_ps4_reclaim_memory( uint64_t size )
         pages += trim_free( CHUNK_PAGES_MIN, keep );
         pages += trim_free( PIECE_PAGES, keep );
         /* (shorter ones no buffer can use, and none of the programs could take them back) */
-        if (!pieces_on) pages += trim_free( 1, keep );
+        if (!pieces_on && !pieces_last) pages += trim_free( 1, keep );  /* (runs too short to be taken again stay) */
     }
     trim_at = trim_pages;
     vm_leave();

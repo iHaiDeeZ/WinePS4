@@ -138,7 +138,7 @@ WebAnswer web_get(const WebRequest &request) {
     }
     curl_easy_setopt(easy, CURLOPT_URL, request.url.c_str());
     curl_easy_setopt(easy, CURLOPT_ERRORBUFFER, error);
-    curl_easy_setopt(easy, CURLOPT_USERAGENT, "WinePS4");
+    curl_easy_setopt(easy, CURLOPT_USERAGENT, "WinePS4 (https://github.com/iHaiDeeZ/WinePS4)");
     curl_easy_setopt(easy, CURLOPT_HTTPHEADER, headers);
     curl_easy_setopt(easy, CURLOPT_FOLLOWLOCATION, 1L);
     curl_easy_setopt(easy, CURLOPT_MAXREDIRS, 8L);

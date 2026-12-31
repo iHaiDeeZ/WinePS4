@@ -296,6 +296,7 @@ int ps4_foreign_signal( void *teb, int sig, siginfo_t *info, void *context )
 static long raw_syscall3( long number, long a, long b, long c );
 
 int ps4_program_process;   /* this process runs a Windows program (set by ps4_main) */
+int ps4_desktop_process;   /* this process is the desktop (set by ps4_main's main; both 0: it didn't get that far) */
 int ps4_wineserver_stopped;  /* the desktop's wineserver ended (it failed to start) */
 volatile int ps4_controller_opened;  /* the program opened a game controller (ntdll's NtCreateFile, v00.72) */
 static int program_ended;  /* the hang dump stops then */
@@ -499,12 +500,44 @@ void ps4_wine_exit( int status )
  * vk-commands, one of the driver's or DXVK's own) is no Windows exception, and the kit would end the process there and then.
  * A program ends as it always does: once the GPU is done, its memory given back, by the system's hand. Not twice: a
  * fault in here, and the handler's timer 15 s later, get the kit's plain end (the return). */
+extern const char ps4_version_text[];
+extern void ps4_outside_kill_now( void );  /* (port/ps4_spawn_desk.c) */
+int sceSystemServiceLoadExec( const char *path, const char *args[] );
+
+/* (v01.65) the kit's crash.log, after the registers: which version, and what it was. The file stays for ever, and an old
+ * version's crash was read as the new one's */
+void ps4_crash_guest_regs( int fd )
+{
+    char line[160];
+    const int n = snprintf( line, sizeof(line), "WinePS4 v%s, %s, process %d, time %lld\n", ps4_version_text,
+                            ps4_desktop_process ? "the desktop" : "a program", (int)getpid(), (long long)time( NULL ) );
+    if (n > 0 && write( fd, line, n ) != n) return;
+}
+
 void ps4_crash_restart( void )
 {
     static int ending;
     const int status = 139;  /* (128 + SIGSEGV) */
 
-    if (!ps4_program_process || __atomic_exchange_n( &ending, 1, __ATOMIC_SEQ_CST )) return;
+    if (!ps4_program_process)
+    {
+        /* (v01.65) The desktop's own end was the kit's _exit, which the PS4 answers with SIGSYS: its crash report over a
+         * minute of a dead screen. The app is closed as Power > Exit closes it. If that stands (a lock the crash holds),
+         * the kit's timer comes here a second time: it waits, then does what it did. WINEPS4_CRASH_EXIT=0: at once, as before */
+        const char *how = getenv( "WINEPS4_CRASH_EXIT" );
+
+        if (how && !strcmp( how, "0" )) return;
+        if (!ps4_desktop_process) return;  /* (a program's process that did not get to program_main ends alone: the kit's _exit) */
+        if (__atomic_exchange_n( &ending, 1, __ATOMIC_SEQ_CST ))
+        {
+            sleep( 10 );  /* (a close is under way: the kit's _exit in its middle would be the crash report again) */
+            return;
+        }
+        ps4_outside_kill_now();
+        sceSystemServiceLoadExec( "exit", NULL );
+        for (;;) sleep( 1 );
+    }
+    if (__atomic_exchange_n( &ending, 1, __ATOMIC_SEQ_CST )) return;
     __atomic_store_n( &program_ended, 1, __ATOMIC_SEQ_CST );
     end_gpu();
     give_back_memory();

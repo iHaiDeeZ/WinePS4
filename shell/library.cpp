@@ -1,11 +1,13 @@
-// WinePS4's Library (library.h): its list and its covers. Nothing here goes to the internet: the
-// covers are Steam's own (the pictures its client keeps for its library, appcache/librarycache), ones
-// the user puts in /data/WinePS4/covers or next to a program, else the program's icon on a tile.
+// WinePS4's Library (library.h): its list and its covers. The covers are ones the user puts in
+// /data/WinePS4/covers or next to a program, Steam's own (the pictures its client keeps for its library,
+// appcache/librarycache), ones found on the internet (v01.65, coverart.h), else a picture made of the program's icon.
 #include "library.h"
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cctype>
+#include <cmath>
 #include <condition_variable>
 #include <cstdio>
 #include <cstdlib>
@@ -22,8 +24,11 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include "coverart.h"
 #include "exeicon.h"
 #include "picture.h"
+
+extern "C" void ps4_kit_set_thread_priority(int priority);
 
 namespace shell {
 
@@ -397,6 +402,20 @@ std::string main_program(const std::string &folder) {
 
 const char *const STEAM_TALL[] = {"library_600x900.jpg", "library_600x900_2x.jpg", "library_capsule.jpg"};
 const char *const STEAM_WIDE[] = {"header.jpg", "library_header.jpg"};
+const char *const STEAM_BACKGROUND[] = {"library_hero.jpg", "library_hero_2x.jpg"};
+
+// (v01.65) The user's own background for a game: its cover's name with "-background" after it
+std::string custom_background(std::vector<std::string> names, const std::string &folder) {
+    for (std::string &n : names)
+        if (!n.empty())
+            n += "-background";
+    const std::string mine = custom_cover(names, "");
+    if (mine.empty() && !folder.empty())
+        for (const char *ext : PICTURE_EXTS)
+            if (is_file(folder + "/background" + ext))
+                return folder + "/background" + ext;
+    return mine;
+}
 
 } // namespace
 
@@ -463,10 +482,15 @@ std::vector<LibraryItem> library_scan(PathResolver resolve) {
             it.cover = custom_cover({it.appid, name, it.title}, it.folder);
             if (it.cover.empty())
                 it.cover = steam_art(cache, it.appid, STEAM_TALL, std::size(STEAM_TALL));
-            if (it.cover.empty()) {  // (a game with no 2:3 picture: its wide one)
+            if (it.cover.empty())
+                it.cover = art_cover(it.appid, name);
+            if (it.cover.empty())  // (a game with no 2:3 picture: its wide one)
                 it.cover = steam_art(cache, it.appid, STEAM_WIDE, std::size(STEAM_WIDE));
-                it.cover_wide = !it.cover.empty();
-            }
+            it.background = custom_background({it.appid, name, it.title}, it.folder);
+            if (it.background.empty())
+                it.background = steam_art(cache, it.appid, STEAM_BACKGROUND, std::size(STEAM_BACKGROUND));
+            if (it.background.empty())
+                it.background = art_background(it.appid, name);
             if (!icons_read)
                 icons = shortcut_icons(resolve), icons_read = true;
             it.icon = icons.count(it.appid) && is_file(icons[it.appid]) ? icons[it.appid] : main_program(it.folder);
@@ -504,12 +528,21 @@ std::vector<LibraryItem> library_scan(PathResolver resolve) {
         it.title = saved.titles.count(path) ? saved.titles[path] : program_title(path);
         it.detail = base_name(path);
         it.played = saved.played.count(path) ? saved.played[path] : 0;
-        it.cover = custom_cover({stem(base_name(path)), program_title(path), it.title}, it.folder);
+        const std::vector<std::string> names = {stem(base_name(path)), program_title(path), it.title};
+        it.cover = custom_cover(names, it.folder);
+        if (it.cover.empty())
+            it.cover = art_cover("", it.title);
+        it.background = custom_background(names, it.folder);
+        if (it.background.empty())
+            it.background = art_background("", it.title);
         items.push_back(it);
     }
-    for (LibraryItem &it : items)
+    for (LibraryItem &it : items) {
         if (!it.cover.empty())
             it.cover_time = file_time(it.cover);
+        if (!it.background.empty())
+            it.background_time = file_time(it.background);
+    }
     if (changed)
         write_saved(saved);
     std::stable_sort(items.begin(), items.end(), [](const LibraryItem &a, const LibraryItem &b) {
@@ -578,18 +611,43 @@ void library_played(const std::string &key) {
     write_saved(s);
 }
 
+bool library_fill_art(std::vector<LibraryItem> &items) {
+    bool some = false;
+    for (LibraryItem &it : items) {
+        if (it.cover.empty() || ends_with(it.cover, "header.jpg"))
+            if (const std::string came = art_cover(it.appid, it.title); !came.empty())
+                it.cover = came, it.cover_time = file_time(came), some = true;
+        if (it.background.empty())
+            if (const std::string came = art_background(it.appid, it.title); !came.empty())
+                it.background = came, it.background_time = file_time(came), some = true;
+    }
+    return some;
+}
+
+void library_want_art(const std::vector<LibraryItem> &items) {
+    std::vector<ArtWanted> list;
+    for (const LibraryItem &it : items)
+        // (a cover next to one the user or Steam gave isn't looked for; a wide one from Steam's cache is still replaced)
+        if (it.cover.empty() || it.background.empty() || ends_with(it.cover, "header.jpg"))
+            list.push_back(ArtWanted{it.appid, it.title, it.cover.empty() || ends_with(it.cover, "header.jpg")});
+    art_want(std::move(list));
+}
+
 // --- the covers' thread ---------------------------------------------------------------------------
 
 namespace {
 
+using ps4ui::Color;
+using ps4ui::Image;
+
 struct CoverJob {
-    std::string key, path;
-    bool wide = false;
+    enum Kind { Cover, Tile, Backdrop } kind = Cover;
+    std::string key, cover, background, icon, title;
     int width = 0, height = 0;
 };
 struct CoverDone {
-    ps4ui::Image image;  // empty: none could be made
-    ps4ui::Color tint;
+    std::shared_ptr<const Image> image;  // empty: none could be made
+    uint64_t used = 0;                   // (the look it was last asked for in)
 };
 
 // (never destroyed: exit() runs the static destructors while the thread waits on these)
@@ -599,85 +657,339 @@ std::map<std::string, CoverDone> &covers_done = *new std::map<std::string, Cover
 std::set<std::string> &covers_asked = *new std::set<std::string>;
 std::deque<CoverJob> &covers_wanted = *new std::deque<CoverJob>;
 std::atomic<bool> covers_new{false};
+uint64_t covers_look = 1;  // (one more at each library_covers_changed)
 
-constexpr int CORNER = 12;
+constexpr float CORNER = 12;
+constexpr size_t COVERS_KEPT = 90, BACKDROPS_KEPT = 3;  // (a tile is about 0.4 MB, a backdrop 8)
+constexpr int BACK_W = 1920, BACK_H = 1080;
+constexpr float BOTTOM[3] = {6, 8, 12};                 // the screen's lowest rows
 
-// The cover as a width x height tile: a 2:3 picture cut to fit (cover()); a wide banner across the
-// middle of a darkened, enlarged copy of itself. Its corners rounded in its alpha; tint: its average
-// colour (the Library's background takes it from the chosen tile)
-CoverDone make_cover(const CoverJob &job) {
-    CoverDone done;
-    Picture pic;
-    std::string why;
-    if (!load_picture(job.path, pic, why) || pic.width <= 0 || pic.height <= 0)
-        return done;
-    const int w = job.width, h = job.height;
-    ps4ui::Image &img = done.image;
-    img.width = w, img.height = h;
-    img.pixels.assign(static_cast<size_t>(w) * h, 0xff000000u);
-    cover(pic, w, h, img.pixels.data());
-    if (job.wide) {
-        for (uint32_t &p : img.pixels)  // (a third of its brightness)
-            p = ((p & 0xff) / 3) | ((((p >> 8) & 0xff) / 3) << 8) | ((((p >> 16) & 0xff) / 3) << 16) | 0xff000000u;
-        const int bh = std::clamp(static_cast<int>(static_cast<long long>(w) * pic.height / pic.width), 1, h);
-        std::vector<uint32_t> band(static_cast<size_t>(w) * bh);
-        cover(pic, w, bh, band.data());
-        const int top = std::max(0, (h - bh) / 2 - h / 8);
-        for (int y = 0; y < bh && top + y < h; y++)
-            std::memcpy(&img.pixels[static_cast<size_t>(top + y) * w], &band[static_cast<size_t>(y) * w], static_cast<size_t>(w) * 4);
-    }
-    uint64_t sum[3] = {};
-    for (const uint32_t p : img.pixels)
-        sum[0] += p & 0xff, sum[1] += (p >> 8) & 0xff, sum[2] += (p >> 16) & 0xff;
-    const uint64_t n = img.pixels.size();
-    done.tint = ps4ui::Color{static_cast<uint8_t>(sum[0] / n), static_cast<uint8_t>(sum[1] / n), static_cast<uint8_t>(sum[2] / n), 255};
-    // the rounded corners: each corner pixel's alpha, how much of it lies inside the arc
-    for (int y = 0; y < CORNER; y++)
-        for (int x = 0; x < CORNER; x++) {
-            float covered = 0;
-            for (int s = 0; s < 16; s++) {
-                const float dx = CORNER - (x + (s % 4 + 0.5f) / 4), dy = CORNER - (y + (s / 4 + 0.5f) / 4);
-                covered += dx * dx + dy * dy <= CORNER * CORNER ? 1.f : 0.f;
-            }
-            const uint32_t a = static_cast<uint32_t>(covered / 16 * 255 + 0.5f);
-            for (const auto &[cx, cy] : {std::pair{x, y}, std::pair{w - 1 - x, y}, std::pair{x, h - 1 - y}, std::pair{w - 1 - x, h - 1 - y}}) {
-                uint32_t &p = img.pixels[static_cast<size_t>(cy) * w + cx];
-                p = (p & 0x00ffffffu) | (a << 24);
+float smooth(float a, float b, float x) {  // 0 up to a, 1 from b on
+    const float t = std::clamp((x - a) / (b - a), 0.f, 1.f);
+    return t * t * (3 - 2 * t);
+}
+
+// Halved while it is more than twice as large as needed: cover() then looks at every pixel that is left
+void shrink_near(Picture &p, int width, int height) {
+    while (p.width >= 2 * width && p.height >= 2 * height && p.width > 3 && p.height > 3) {
+        const int w = p.width / 2, h = p.height / 2;
+        std::vector<uint32_t> out(static_cast<size_t>(w) * h);
+        for (int y = 0; y < h; y++) {
+            const uint32_t *a = &p.pixels[static_cast<size_t>(2 * y) * p.width], *b = a + p.width;
+            for (int x = 0; x < w; x++, a += 2, b += 2) {
+                const uint32_t rb = (a[0] & 0xff00ff) + (a[1] & 0xff00ff) + (b[0] & 0xff00ff) + (b[1] & 0xff00ff) + 0x20002;
+                const uint32_t g = ((a[0] >> 8) & 0xff) + ((a[1] >> 8) & 0xff) + ((b[0] >> 8) & 0xff) + ((b[1] >> 8) & 0xff) + 2;
+                out[static_cast<size_t>(y) * w + x] = ((rb >> 2) & 0xff00ff) | ((g >> 2) << 8) | 0xff000000u;
             }
         }
-    return done;
+        p.pixels.swap(out);
+        p.width = w, p.height = h;
+    }
+}
+
+// The average colour of a picture's lively pixels (grey ones count little, black and white ones less): what a
+// program's icon is remembered by. Straight alpha.
+std::array<float, 3> lively_colour(const Image &img) {
+    double sum[3] = {}, all = 0;
+    for (const uint32_t p : img.pixels) {
+        const float r = p & 0xff, g = (p >> 8) & 0xff, b = (p >> 16) & 0xff, a = p >> 24;
+        const float top = std::max({r, g, b}), low = std::min({r, g, b});
+        const float weight = a / 255 * (0.02f + (top > 0 ? (top - low) / top : 0) * top / 255);
+        sum[0] += r * weight, sum[1] += g * weight, sum[2] += b * weight, all += weight;
+    }
+    if (all < 1e-3)
+        return {70, 84, 110};
+    return {static_cast<float>(sum[0] / all), static_cast<float>(sum[1] / all), static_cast<float>(sum[2] / all)};
+}
+
+// The colour at a brightness of its own (its largest part), a very grey one a little bluer
+std::array<float, 3> at_brightness(std::array<float, 3> c, float top) {
+    const float most = std::max({c[0], c[1], c[2], 1.f}), least = std::min({c[0], c[1], c[2]});
+    if (most - least < 24)
+        c = {most * 0.80f, most * 0.88f, most};
+    const float k = top / std::max({c[0], c[1], c[2], 1.f});
+    return {c[0] * k, c[1] * k, c[2] * k};
+}
+
+uint32_t packed(float r, float g, float b) {
+    const auto part = [](float v) { return static_cast<uint32_t>(std::clamp(v + 0.5f, 0.f, 255.f)); };
+    return part(r) | (part(g) << 8) | (part(b) << 16) | 0xff000000u;
+}
+
+// A program with no cover: its icon, large, over a glow of the icon's own colours, its title under it
+bool icon_tile(const CoverJob &job, Image &img) {
+    const int w = img.width, h = img.height;
+    Image icon = job.icon.empty() ? Image{} : file_icon(job.icon, 256);
+    const std::array<float, 3> tone = icon.empty() ? std::array<float, 3>{70, 96, 140} : lively_colour(icon);
+    const std::array<float, 3> high = at_brightness(tone, 150), low = at_brightness(tone, 30);
+    const float cx = w / 2.f, cy = h * 0.37f, reach = w * 0.95f;
+    for (int y = 0; y < h; y++)
+        for (int x = 0; x < w; x++) {
+            // from the middle of the icon outwards, and darker towards the title
+            const float d = std::hypot(x + 0.5f - cx, (y + 0.5f - cy) * 0.85f) / reach;
+            const float k = (1 - smooth(0, 1, d)) * (1 - 0.75f * smooth(h * 0.52f, h * 0.86f, static_cast<float>(y)));
+            img.pixels[static_cast<size_t>(y) * w + x] = packed(low[0] + (high[0] - low[0]) * k, low[1] + (high[1] - low[1]) * k,
+                                                                low[2] + (high[2] - low[2]) * k);
+        }
+    ps4ui::Canvas c(w, h);
+    std::memcpy(c.data(), img.pixels.data(), img.pixels.size() * 4);
+    if (!icon.empty()) {
+        ps4ui::premultiply(icon);
+        const float size = w * 0.56f;
+        // (its shadow: the icon in black, softly, by being drawn a few times around)
+        Image dark = icon;
+        for (uint32_t &p : dark.pixels)
+            p &= 0xff000000u;
+        for (int k = 0; k < 8; k++)
+            c.blit_scaled(dark, cx + 5 * std::cos(k * 0.785f), cy + 6 + 5 * std::sin(k * 0.785f), size / 256, 26);
+        c.blit_scaled(icon, cx, cy, size / 256);
+    } else {
+        c.fill_round_rect(static_cast<int>(cx - w * 0.22f), static_cast<int>(cy - w * 0.17f), static_cast<int>(w * 0.44f),
+                          static_cast<int>(w * 0.34f), 10, ps4ui::rgb(0xffffff, 0x30));
+        c.fill_rect(static_cast<int>(cx - w * 0.22f) + 8, static_cast<int>(cy - w * 0.17f) + 22, static_cast<int>(w * 0.44f) - 16, 2,
+                    ps4ui::rgb(0xffffff, 0x50));
+    }
+    // the title, centred, on up to three lines (a smaller one when it needs more)
+    int px = std::max(12, w / 10), lines = c.wrapped_lines(job.title, px, w - w / 6, ps4ui::Weight::Bold);
+    while (lines > 3 && px > 13)
+        lines = c.wrapped_lines(job.title, --px, w - w / 6, ps4ui::Weight::Bold);
+    std::vector<std::string> rows(1);
+    for (size_t i = 0; i <= job.title.size(); i++) {  // (words put on lines as wide as the tile)
+        size_t end = job.title.find(' ', i);
+        end = end == std::string::npos ? job.title.size() : end;
+        const std::string word = job.title.substr(i, end - i);
+        if (!rows.back().empty() && c.text_width(rows.back() + " " + word, px, ps4ui::Weight::Bold) > w - w / 6 && rows.size() < 3)
+            rows.emplace_back();
+        rows.back() += (rows.back().empty() ? "" : " ") + word;
+        i = end;
+    }
+    const int step = px * 5 / 4, top = static_cast<int>(h * 0.79f) - step * (static_cast<int>(rows.size()) - 1) / 2 + px / 3;
+    for (size_t k = 0; k < rows.size(); k++) {
+        const int tw = std::min(c.text_width(rows[k], px, ps4ui::Weight::Bold), w - w / 6);
+        c.text((w - tw) / 2, top + static_cast<int>(k) * step, rows[k], px, ps4ui::rgb(0xffffff, 0xf0), ps4ui::Weight::Bold, w - w / 6);
+    }
+    std::memcpy(img.pixels.data(), c.data(), img.pixels.size() * 4);
+    return true;
+}
+
+// The cover cut to a 2:3 tile; one of another shape (a store's banner, a CD case's front) whole, over a darkened,
+// enlarged copy of itself
+bool cover_tile(const CoverJob &job, Image &img) {
+    Picture pic;
+    std::string why;
+    if (job.cover.empty() || !load_picture(job.cover, pic, why) || pic.width <= 0 || pic.height <= 0)
+        return false;
+    const int w = img.width, h = img.height;
+    const float shape = static_cast<float>(pic.width) / pic.height, tile = static_cast<float>(w) / h;
+    shrink_near(pic, w, h);
+    cover(pic, w, h, img.pixels.data());
+    if (shape < tile * 1.22f && shape > tile * 0.80f)
+        return true;
+    // (blurred: brought down to a few pixels and up again)
+    Picture small;
+    small.width = 12, small.height = 18;
+    small.pixels.resize(12 * 18);
+    Picture whole;
+    whole.width = w, whole.height = h;
+    whole.pixels = img.pixels;
+    shrink_near(whole, 12, 18);
+    cover(whole, 12, 18, small.pixels.data());
+    for (int y = 0; y < h; y++)
+        for (int x = 0; x < w; x++) {
+            const float sx = std::clamp((x + 0.5f) * 12 / w - 0.5f, 0.f, 10.999f), sy = std::clamp((y + 0.5f) * 18 / h - 0.5f, 0.f, 16.999f);
+            const int ix = static_cast<int>(sx), iy = static_cast<int>(sy);
+            const float fx = smooth(0, 1, sx - ix), fy = smooth(0, 1, sy - iy);
+            float part[3];
+            for (int k = 0; k < 3; k++) {
+                const auto at = [&](int xx, int yy) { return static_cast<float>((small.pixels[static_cast<size_t>(yy) * 12 + xx] >> (8 * k)) & 0xff); };
+                part[k] = ((at(ix, iy) * (1 - fx) + at(ix + 1, iy) * fx) * (1 - fy) + (at(ix, iy + 1) * (1 - fx) + at(ix + 1, iy + 1) * fx) * fy) * 0.45f;
+            }
+            img.pixels[static_cast<size_t>(y) * w + x] = packed(part[0], part[1], part[2]);
+        }
+    int bw = w, bh = static_cast<int>(w / shape + 0.5f);
+    if (bh > h)
+        bh = h, bw = static_cast<int>(h * shape + 0.5f);
+    std::vector<uint32_t> band(static_cast<size_t>(bw) * bh);
+    cover(pic, bw, bh, band.data());
+    const int left = (w - bw) / 2, above = bh < h * 2 / 3 ? (h - bh) * 2 / 5 : (h - bh) / 2;
+    for (int y = 0; y < bh; y++)
+        std::memcpy(&img.pixels[static_cast<size_t>(above + y) * w + left], &band[static_cast<size_t>(y) * bw], static_cast<size_t>(bw) * 4);
+    return true;
+}
+
+// How far a point is outside a w x h rounded rectangle (less than 0: inside)
+float outside(float x, float y, float w, float h, float radius) {
+    const float qx = std::fabs(x - w / 2) - w / 2 + radius, qy = std::fabs(y - h / 2) - h / 2 + radius;
+    return std::hypot(std::max(qx, 0.f), std::max(qy, 0.f)) + std::min(std::max(qx, qy), 0.f) - radius;
+}
+
+// The picture with rounded corners, a hairline of light along its edge and, with a margin, its shadow
+Image finished(const Image &img, int margin) {
+    const int w = img.width, h = img.height;
+    Image out;
+    out.width = w + 2 * margin, out.height = h + 2 * margin;
+    out.pixels.assign(static_cast<size_t>(out.width) * out.height, 0);
+    for (int y = 0; y < out.height; y++)
+        for (int x = 0; x < out.width; x++) {
+            const float px = x - margin + 0.5f, py = y - margin + 0.5f;
+            uint32_t &to = out.pixels[static_cast<size_t>(y) * out.width + x];
+            const int ix = x - margin, iy = y - margin;
+            const bool in = ix >= 0 && iy >= 0 && ix < w && iy < h;
+            if (in && ix >= 14 && iy >= 14 && ix < w - 14 && iy < h - 14) {
+                to = img.pixels[static_cast<size_t>(iy) * w + ix] | 0xff000000u;
+                continue;
+            }
+            const float d = outside(px, py, static_cast<float>(w), static_cast<float>(h), CORNER);
+            const float covered = in ? std::clamp(0.5f - d, 0.f, 1.f) : 0.f;
+            // (the shadow lies 6 px lower than the picture)
+            const float far = margin ? std::max(0.f, outside(px, py - 6, static_cast<float>(w), static_cast<float>(h), CORNER) + 4) : 0.f;
+            const float shade = margin ? 0.55f * (1 - smooth(0, static_cast<float>(margin) - 2, far)) : 0.f;
+            const float light = covered * 26 * (1 - std::clamp(-d - 0.5f, 0.f, 1.f));
+            const uint32_t p = in ? img.pixels[static_cast<size_t>(iy) * w + ix] : 0;
+            const auto part = [&](int k) { return static_cast<uint32_t>(std::min(255.f * covered, ((p >> k) & 0xff) * covered + light) + 0.5f); };
+            const uint32_t alpha = static_cast<uint32_t>((covered + (1 - covered) * shade) * 255 + 0.5f);
+            to = part(0) | (part(8) << 8) | (part(16) << 16) | (alpha << 24);
+        }
+    return out;
+}
+
+// The screen behind the grid: the game's background picture along the top, going over into its own colours, blurred
+// and dark; without one its cover's (or icon's) colours alone
+Image make_backdrop(const CoverJob &job) {
+    Image out;
+    Picture wide, pic;
+    std::string why;
+    const bool has_wide = !job.background.empty() && load_picture(job.background, wide, why) && wide.width >= 600 && wide.width > wide.height;
+    if (!has_wide && !(!job.cover.empty() && load_picture(job.cover, pic, why) && pic.width > 0)) {
+        Image icon = job.icon.empty() ? Image{} : file_icon(job.icon, 256);
+        if (icon.empty())
+            return out;
+        const std::array<float, 3> high = at_brightness(lively_colour(icon), 130), low = at_brightness(lively_colour(icon), 40);
+        pic.width = 64, pic.height = 36;
+        pic.pixels.resize(64 * 36);
+        for (int y = 0; y < 36; y++)
+            for (int x = 0; x < 64; x++) {
+                const float k = (1 - smooth(0, 1, std::hypot((x - 44) / 42.f, (y - 4) / 30.f)));
+                pic.pixels[static_cast<size_t>(y) * 64 + x] = packed(low[0] + (high[0] - low[0]) * k, low[1] + (high[1] - low[1]) * k, low[2] + (high[2] - low[2]) * k);
+            }
+    }
+    // its colours: 64x36 pixels of it, blurred
+    constexpr int AW = 64, AH = 36;
+    Picture near = has_wide ? wide : pic;
+    shrink_near(near, AW, AH);
+    std::vector<uint32_t> tiny(AW * AH);
+    cover(near, AW, AH, tiny.data());
+    std::array<std::vector<float>, 3> tone;
+    for (int k = 0; k < 3; k++) {
+        std::vector<float> &t = tone[k];
+        t.resize(AW * AH);
+        for (int i = 0; i < AW * AH; i++)
+            t[i] = static_cast<float>((tiny[i] >> (8 * k)) & 0xff);
+        std::vector<float> was;
+        for (int pass = 0; pass < 3; pass++)
+            for (const bool across : {true, false}) {
+                was = t;
+                for (int y = 0; y < AH; y++)
+                    for (int x = 0; x < AW; x++) {
+                        float sum = 0;
+                        for (int d = -4; d <= 4; d++)
+                            sum += across ? was[y * AW + std::clamp(x + d, 0, AW - 1)] : was[std::clamp(y + d, 0, AH - 1) * AW + x];
+                        t[y * AW + x] = sum / 9;
+                    }
+            }
+    }
+    out.width = BACK_W, out.height = BACK_H;
+    out.pixels.resize(static_cast<size_t>(BACK_W) * BACK_H);
+    const int wide_h = has_wide ? std::clamp(static_cast<int>(static_cast<long long>(BACK_W) * wide.height / wide.width), 400, 760) : 0;
+    std::vector<uint32_t> art(static_cast<size_t>(BACK_W) * wide_h);
+    if (has_wide) {
+        shrink_near(wide, BACK_W, wide_h);
+        cover(wide, BACK_W, wide_h, art.data());
+    }
+    std::vector<float> across(BACK_W), column(BACK_W);
+    std::vector<int> from(BACK_W);
+    for (int x = 0; x < BACK_W; x++) {
+        const float sx = std::clamp((x + 0.5f) * AW / BACK_W - 0.5f, 0.f, AW - 1.001f);
+        from[x] = static_cast<int>(sx);
+        across[x] = sx - from[x];
+        column[x] = 0.30f + 0.62f * smooth(120, 1250, static_cast<float>(x));  // (the title is at the left: darker there)
+    }
+    static const float bayer[4][4] = {{0, 8, 2, 10}, {12, 4, 14, 6}, {3, 11, 1, 9}, {15, 7, 13, 5}};
+    std::vector<float> line(BACK_W);
+    for (int y = 0; y < BACK_H; y++) {
+        const float sy = std::clamp((y + 0.5f) * AH / BACK_H - 0.5f, 0.f, AH - 1.001f), fy = sy - static_cast<int>(sy);
+        const float down = smooth(330, 1000, static_cast<float>(y)) * 0.90f;
+        const float above = 0.55f + 0.45f * smooth(20, 170, static_cast<float>(y));  // (the top row's words)
+        const float shown = has_wide ? 1 - smooth(wide_h * 0.42f, wide_h * 0.97f, static_cast<float>(y)) : 0.f;
+        uint32_t *const to = &out.pixels[static_cast<size_t>(y) * BACK_W];
+        std::fill(to, to + BACK_W, 0xff000000u);
+        const uint32_t *const picture = shown > 0 ? &art[static_cast<size_t>(y) * BACK_W] : nullptr;
+        for (int k = 0; k < 3; k++) {
+            const float *const a = &tone[k][static_cast<size_t>(static_cast<int>(sy)) * AW], *const b = a + AW;
+            for (int x = 0; x < BACK_W; x++) {
+                const int i = from[x];
+                const float fx = across[x];
+                line[x] = ((a[i] * (1 - fx) + a[i + 1] * fx) * (1 - fy) + (b[i] * (1 - fx) + b[i + 1] * fx) * fy) * 0.40f;
+            }
+            if (picture)
+                for (int x = 0; x < BACK_W; x++)
+                    line[x] += (static_cast<float>((picture[x] >> (8 * k)) & 0xff) * column[x] * above - line[x]) * shown;
+            for (int x = 0; x < BACK_W; x++) {
+                // (dithered: a TV shows the steps of a dark gradient)
+                const float v = line[x] + (BOTTOM[k] - line[x]) * down + bayer[y & 3][x & 3] * 0.0625f;
+                to[x] |= static_cast<uint32_t>(std::min(v, 255.f)) << (8 * k);
+            }
+        }
+    }
+    return out;
+}
+
+Image make_picture(const CoverJob &job) {
+    if (job.kind == CoverJob::Backdrop)
+        return make_backdrop(job);
+    Image img;
+    img.width = job.width, img.height = job.height;
+    img.pixels.assign(static_cast<size_t>(job.width) * job.height, 0xff000000u);
+    if (!cover_tile(job, img) && (job.kind == CoverJob::Cover || !icon_tile(job, img)))
+        return Image{};
+    return finished(img, job.kind == CoverJob::Tile ? LIBRARY_SHADOW : 0);
 }
 
 void *cover_thread(void *) {
     ps4ui::set_serial(true);  // (the canvas's threads are the desktop's)
+#ifndef WINEPS4_HOST_TEST
+    ps4_kit_set_thread_priority(710);  // (below a program's threads: port/include/ps4_prio.h)
+#endif
     for (;;) {
         CoverJob job;
         {
             std::unique_lock lock(covers_lock);
             covers_wake.wait(lock, [] { return !covers_wanted.empty(); });
-            job = covers_wanted.front();
-            covers_wanted.pop_front();
+            // the tiles first, the last backdrop asked for after them
+            auto at = std::find_if(covers_wanted.begin(), covers_wanted.end(), [](const CoverJob &j) { return j.kind != CoverJob::Backdrop; });
+            if (at == covers_wanted.end())
+                at = std::prev(covers_wanted.end());
+            job = std::move(*at);
+            covers_wanted.erase(at);
         }
-        CoverDone done = make_cover(job);
+        auto done = std::make_shared<const Image>(make_picture(job));
         std::lock_guard lock(covers_lock);
         if (covers_asked.count(job.key)) {  // (not dropped meanwhile)
-            covers_done[job.key] = std::move(done);
+            covers_done[job.key] = CoverDone{std::move(done), covers_look};
             covers_new = true;
         }
     }
     return nullptr;
 }
 
-std::string cover_key(const LibraryItem &item, int width, int height) {
-    return item.cover + "|" + std::to_string(item.cover_time) + "|" + std::to_string(width) + "x" + std::to_string(height) +
-           (item.cover_wide ? "w" : "");
+// Everything a picture of the item is made from, then which picture
+std::string picture_prefix(const LibraryItem &item) {
+    return item.key + "|" + item.cover + "|" + std::to_string(item.cover_time) + "|" + item.background + "|" +
+           std::to_string(item.background_time) + "|" + item.title + "|";
 }
 
-} // namespace
-
-const ps4ui::Image *library_cover(const LibraryItem &item, int width, int height, ps4ui::Color *tint) {
-    if (item.cover.empty())
-        return nullptr;
+// The picture when it's made; else it's asked for, once
+std::shared_ptr<const Image> picture_of(const LibraryItem &item, CoverJob::Kind kind, int width, int height, IconOf icon_of) {
     static bool started = false;
     if (!started) {
         pthread_attr_t attr;
@@ -689,37 +1001,83 @@ const ps4ui::Image *library_cover(const LibraryItem &item, int width, int height
         pthread_attr_destroy(&attr);
         started = true;
     }
-    const std::string key = cover_key(item, width, height);
+    const std::string key = picture_prefix(item) + "ctb"[kind] + std::to_string(width) + "x" + std::to_string(height);
     std::lock_guard lock(covers_lock);
-    auto it = covers_done.find(key);
+    const auto it = covers_done.find(key);
     if (it != covers_done.end()) {
-        if (it->second.image.empty())
-            return nullptr;
-        if (tint)
-            *tint = it->second.tint;
-        return &it->second.image;
+        it->second.used = covers_look;
+        return it->second.image;
     }
     if (covers_asked.insert(key).second) {
-        covers_wanted.push_back(CoverJob{key, item.cover, item.cover_wide, width, height});
+        CoverJob job{kind, key, item.cover, item.background, icon_of ? icon_of(item) : std::string(), item.title, width, height};
+        if (kind == CoverJob::Backdrop)  // (one wanted at a time: the chosen item's)
+            for (auto j = covers_wanted.begin(); j != covers_wanted.end();)
+                j = j->kind == CoverJob::Backdrop ? (covers_asked.erase(j->key), covers_wanted.erase(j)) : std::next(j);
+        covers_wanted.push_back(std::move(job));
         covers_wake.notify_one();
     }
     return nullptr;
 }
 
-bool library_covers_changed() { return covers_new.exchange(false); }
+// The ones not looked at for longest go, when there are more than so many of a kind
+void drop_oldest(bool backdrops, size_t most) {
+    for (;;) {
+        size_t n = 0;
+        auto oldest = covers_done.end();
+        for (auto it = covers_done.begin(); it != covers_done.end(); ++it) {
+            if ((it->first[it->first.rfind('|') + 1] == 'b') != backdrops)
+                continue;
+            n++;
+            if (oldest == covers_done.end() || it->second.used < oldest->second.used)
+                oldest = it;
+        }
+        if (n <= most || oldest->second.used + 1 >= covers_look)  // (never one the last picture showed)
+            return;
+        covers_asked.erase(oldest->first);
+        covers_done.erase(oldest);
+    }
+}
+
+} // namespace
+
+const ps4ui::Image *library_cover(const LibraryItem &item, int width, int height) {
+    if (item.cover.empty())
+        return nullptr;
+    const std::shared_ptr<const Image> p = picture_of(item, CoverJob::Cover, width, height, nullptr);
+    return p && !p->empty() ? p.get() : nullptr;
+}
+
+const ps4ui::Image *library_tile(const LibraryItem &item, int width, int height, IconOf icon_of) {
+    const std::shared_ptr<const Image> p = picture_of(item, CoverJob::Tile, width, height, icon_of);
+    return p && !p->empty() ? p.get() : nullptr;
+}
+
+std::shared_ptr<const ps4ui::Image> library_backdrop(const LibraryItem &item, IconOf icon_of) {
+    return picture_of(item, CoverJob::Backdrop, 0, 0, icon_of);
+}
+
+bool library_covers_changed() {
+    if (!covers_new.exchange(false))
+        return false;
+    std::lock_guard lock(covers_lock);
+    covers_look++;
+    drop_oldest(false, COVERS_KEPT);
+    drop_oldest(true, BACKDROPS_KEPT);
+    return true;
+}
 
 void library_covers_trim(const std::vector<LibraryItem> &keep) {
     std::set<std::string> prefixes;
     for (const LibraryItem &it : keep)
-        if (!it.cover.empty())
-            prefixes.insert(it.cover + "|" + std::to_string(it.cover_time) + "|");
+        prefixes.insert(picture_prefix(it));
     const auto kept = [&](const std::string &key) { return prefixes.count(key.substr(0, key.rfind('|') + 1)) > 0; };
     std::lock_guard lock(covers_lock);
+    for (auto it = covers_wanted.begin(); it != covers_wanted.end();)
+        it = kept(it->key) ? std::next(it) : covers_wanted.erase(it);
     for (auto it = covers_done.begin(); it != covers_done.end();)
         it = kept(it->first) ? std::next(it) : covers_done.erase(it);
     for (auto it = covers_asked.begin(); it != covers_asked.end();)
-        it = kept(*it) || std::any_of(covers_wanted.begin(), covers_wanted.end(), [&](const CoverJob &j) { return j.key == *it; })
-                 ? std::next(it) : covers_asked.erase(it);
+        it = kept(*it) ? std::next(it) : covers_asked.erase(it);
 }
 
 } // namespace shell

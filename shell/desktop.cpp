@@ -23,6 +23,7 @@
 #include <mutex>
 #include <set>
 #include <string>
+#include <thread>
 #include <tuple>
 #include <vector>
 
@@ -48,7 +49,10 @@
 #include "updates.h"
 #include "program_imports.h"
 #include "gameprofile.h"
+#include "areascale.h"
+#include "coverart.h"
 #include "library.h"
+#include "libraryview.h"
 #include "nosteam.h"
 #include "picture.h"
 #include "padowner.h"
@@ -180,8 +184,12 @@ struct LibraryView {
     double launched = 0, gone = 0, returned = 0;
     std::string last_launch;          // (Cross twice, a double click: started once)
     double last_launch_at = -100;
+    std::string starting;             // (v01.65) the title of the program on its way, shown until its window comes
+    double starting_at = 0;
 };
 LibraryView lib;
+bool view_fades = false;  // (v01.65) the next picture comes over the last one softly: the Library, its pages, the desktop
+bool programs_run = false;  // (v01.65: a Windows program runs, as updates_step last saw it)
 
 // (v01.23) A game's settings page, over the Library: its profile (gameprofile.h, by its program's name)
 // and, for a Steam game, how Cross starts it and the program Start without Steam runs
@@ -320,6 +328,7 @@ std::atomic<int> tricks_code{0};
 // before launch() gave its pid; when it was started, whether it was in the process list, and since when
 // it has been out of the list or its result.txt there without its end having come
 std::atomic<int> last_exit_pid{0}, last_exit_code{0};
+std::atomic<unsigned> exits{0};  // (v01.65) how many have ended, for a program that ends before its start is known
 double tricks_started = 0, tricks_ended_since = 0;
 bool tricks_seen = false, tricks_stopped = false;
 std::string tricks_running_id, tricks_running_title;
@@ -327,6 +336,9 @@ std::string last_ended;                        // "<name> ended (exit code N)"
 int last_ended_code = 0;
 std::deque<std::string> ended_toasts;          // for the desktop's thread
 std::atomic<bool> program_changed{false};
+// (v01.65) programs that could not be started, for the desktop's thread: their name, and why
+std::deque<std::pair<std::string, std::string>> start_errors;
+std::atomic<bool> output_changed{false};  // (v01.65: the programs' text alone: only a Terminal window shows it)
 // what the log thread (port/ps4_main.c) has for the Terminal, until the desktop's loop takes it: it
 // waits for this lock only, never for program_lock, which the desktop's loop holds while it draws
 std::mutex output_lock;
@@ -1301,9 +1313,23 @@ void write_lines(const char *path, const std::vector<std::string> &lines) {
     }
 }
 
+// (v01.65: the file's lines are kept for a second: it was opened and read at every call, for one switch once a frame
+// of every full-screen game)
+struct EnvLines {
+    std::mutex lock;
+    std::vector<std::string> lines;
+    double read = -10;
+};
+EnvLines &env_lines = *new EnvLines;
+
 std::string env_get(const char *key) {
     const std::string prefix = std::string(key) + "=";
-    for (const std::string &l : read_lines(ENV_FILE))
+    std::lock_guard lock(env_lines.lock);
+    if (const double t = now_seconds(); t - env_lines.read > 1) {
+        env_lines.lines = read_lines(ENV_FILE);
+        env_lines.read = t;
+    }
+    for (const std::string &l : env_lines.lines)
         if (l.rfind(prefix, 0) == 0)
             return l.substr(prefix.size());
     return {};
@@ -1318,6 +1344,10 @@ void env_set(const char *key, const std::string &value) {
     if (!value.empty())
         out.push_back(prefix + value);
     write_lines(ENV_FILE, out);
+    {
+        std::lock_guard lock(env_lines.lock);
+        env_lines.read = -10;
+    }
     // (and in the desktop's own environment: programs it starts from now on have it, not only after a
     // restart of WinePS4; port/ps4_spawn_desk.c gives the live ones to programs other programs start)
     if (value.empty())
@@ -1335,6 +1365,8 @@ struct Toggle {
 };
 
 const Toggle TOGGLES[] = {
+    {"Library animations", "The Library's tiles, frame and pictures move and fade from one place to the next; off: they are there at once, as before v01.65", "WINEPS4_LIBRARY_MOTION", "", "0"},
+    {"Covers from the internet", "The Library looks for a cover and a background for each game that has none here: its title (a Steam game's number) is sent to Steam's store, and to Wikipedia for a game Steam does not have; only while no program runs, kept in /data/WinePS4/covers/auto; off: nothing is asked for, as before v01.65", "WINEPS4_LIBRARY_ONLINE", "", "0"},
     {"Hang report", "Writes where Wine is stuck to hang.log when a program runs for 20 s and more", "WINEPS4_HANG_DUMP", "20", ""},
     {"Wine debug messages", "Exceptions, DLL loading and every stub's message in wine.log (WINEDEBUG=+seh,+loaddll)", "WINEDEBUG", "+seh,+loaddll", ""},
     {"Memory log", "Every mapping of WinePS4's memory layer in wine.log (slow)", "WINEPS4_VM_LOG", "1", ""},
@@ -1364,7 +1396,8 @@ const Toggle TOGGLES[] = {
     {"All of the GPU's pixel units", "Games draw with all 8 of the PS4's render backends; off: with half of them, as before v01.52 (a test if a game's picture is wrong); applies to programs started after", "RADV_PS4_RASTER", "", "0"},
     {"Draws counted by the GPU", "Direct3D 12 and OpenGL games may let the GPU say how many draws to make; off: it is not offered (a test if a game's graphics freeze)", "RADV_PS4_DRAW_COUNT", "", "0"},
     {"Freed memory goes back", "Memory a program has freed goes back to the app while it runs, where its graphics can use it; off: it stays the program's until it ends, as before v01.53; applies to programs started after", "WINEPS4_VM_TRIM_MB", "", "0"},
-    {"Memory from many pieces", "When the PS4's memory is in pieces, a program's new memory is put together from the short ones, and the long ones are left to its graphics; off: only pieces of 4 MB and more are used. Off since v01.60: with it on, Windows' own programs were refused memory on a PS4; applies to programs started after", "WINEPS4_VM_PIECES", "1", ""},
+    {"The last memory for programs too", "When a program would be told there is no memory left, it gets half of the 256 MB kept for the app's graphics first; off: it is told so at 256 MB, as before v01.65; applies to programs started after", "WINEPS4_DIRECT_LAST_MB", "", "256"},
+    {"Memory from many pieces", "When the PS4's memory is in pieces, a program's new memory is put together from the short ones, and the long ones are left to its graphics; off: that is done only when no piece of 4 MB is left (v01.65). Off since v01.60: with it on, Windows' own programs were refused memory on a PS4; applies to programs started after", "WINEPS4_VM_PIECES", "1", ""},
     {"Graphics memory from many pieces", "A game's graphics memory no longer has to be one piece: when none is long enough, it is put together from several, and memory a game asks too much of at once is refused without waiting for the GPU (Granny Remake failed 80 times in a level, with 500 MB free); off: as up to v01.57; applies to programs started after", "RADV_PS4_PIECES", "", "0"},
     {"Shaders in one file", "A program's compiled shaders are kept together in one file too, and read in one go when it starts; off: from a small file each, whenever one is needed, which takes the disk seconds while a level loads; applies to programs started after", "WINEPS4_SHADER_PACK", "", "0"},
     {"Freed memory stays reserved", "The address space of memory a program gives back is never let go for a moment: in that moment another thread's memory could land there, and be lost; off: as before v01.57; applies to programs started after", "WINEPS4_VM_REPLACE", "", "0"},
@@ -1407,6 +1440,21 @@ const Toggle TOGGLES[] = {
     {"Main thread first", "A program's first thread, which runs a game's logic in most engines, gets a core before the program's other threads of the same Windows priority, and SetThreadPriority works on it; by itself for 64-bit games in light mode since v01.62; off: it takes its turn with them; applies to programs started after", "WINEPS4_MAIN_FIRST", "", "0"},
     {"Quick thread priorities", "A thread that changes its own priority (Unreal Engine 5's workers do around every task) does it without asking Wine's server; off: two requests each time, as before v01.58; applies to programs started after", "WINEPS4_QUICK_PRIORITY", "", "0"},
     {"Fast memory copies", "Copying and comparing memory in Windows' ntdll.dll and C runtimes, 16 bytes at a time with few branches; off: the slower functions as before v01.58; applies to programs started after", "WINEPS4_FAST_COPY", "", "0"},
+    {"Threads wait less for messages", "A program that looks for Windows messages once a frame no longer gives its core away each time it finds none; only one that looks again and again without a pause does; off (as before v01.65): every empty look gives the core away; applies to programs started after", "WINEPS4_PEEK_YIELD", "", "1"},
+    {"A program's own thread priority", "The first thread of a 32-bit program gets the priority the game asks for it, as its other threads do; off: it is ignored, as before v01.65; applies to programs started after", "WINEPS4_FIRST_PRIORITY", "", "0"},
+    {"Shaders the game waits for first", "DXVK's thread for the shaders a game has just asked for has the game's own priority, not the lowest; off: as before v01.65; applies to programs started after", "WINEPS4_SHADER_FIRST", "", "0"},
+    {"DirectInput asks less", "A game with DirectInput (GTA IV, Bully) no longer looks for new input from Windows' server on each read: the desktop sends it there by itself; off: two requests a frame and two for each controller report, as before v01.65; applies to programs started after", "WINEPS4_DINPUT_POLL", "", "1"},
+    {"Controller driver keeps its events", "The controller's driver uses its waiting events again and does not make three new ones for each report (43 % of all requests to Wine's server while a stick moved in GTA IV); off: as before v01.65; applies when WinePS4 starts again", "WINEPS4_KEVENT_POOL", "", "0"},
+    {"Controller: small movements together", "A stick held still trembles by less than 1 %, and each tremble was a report to Windows: those go out ten times a second; anything larger, and every button, at once; off: every tremble, as before v01.65; applies when WinePS4 starts again", "WINEPS4_PAD_EXACT", "", "1"},
+    {"OpenGL frames turned by the GPU", "The GPU turns an OpenGL game's frame the right way up as it is read, not the CPU a row at a time; off: as before v01.65; applies to programs started after", "WINEPS4_GL_PACK_INVERT", "", "0"},
+    {"Programs start on their own thread", "The desktop goes on, with a running game's controller and frames, while the PS4 starts another program (up to 15 s when memory is short); off: it waits, as before v01.65; applies when WinePS4 starts again", "WINEPS4_ASYNC_START", "", "0"},
+    {"A game's settings when Steam starts it", "What a game's settings page says (frame cap, DXVK options, Windows version, heap options) reaches the game also when Steam or a launcher starts it; off: only the settings for the PS4's side did, as before v01.65; applies to programs started after", "WINEPS4_CHILD_ENV", "", "0"},
+    {"DLLs beside a game", "A mod's or a fan patch's DLL in the game's folder (dinput8, version, winmm, winhttp, dsound, ddraw, opengl32) and the Visual C++ runtimes the game brings are loaded before Wine's own, as on Windows; a game's own DLL choices go first; off: only what you choose on its page, as before v01.65; applies to programs started after", "WINEPS4_GAME_DLLS", "", "0"},
+    {"Known fixes for games", "Settings that a few games are known to need (The Saboteur, Need for Speed Underground 2, Black Ops II, Shadow of War), where the game's own page says nothing about them; off: none; applies to programs started after", "WINEPS4_GAME_FIXES", "", "0"},
+    {"Empty heaps go back", "Memory a program's shader compilers took for a moment (64 MB at a time) goes back to the games once it is empty; off: it stays that program's until it ends, as before v01.65; applies to programs started after", "WINEPS4_HEAP_TRIM", "", "0"},
+    {"Close properly after a crash", "When WinePS4's desktop itself crashes, it writes its report and closes as Power > Exit does; off: it stops at once, and the PS4 makes its own crash report first (over a minute), as before v01.65; applies when WinePS4 starts again", "WINEPS4_CRASH_EXIT", "", "0"},
+    {"Look for free space at the first start", "The first start copies Windows' files (1.2 GB): without the space for them WinePS4 says so and stops; off: it tries all the same; applies when WinePS4 starts again", "WINEPS4_SPACE_CHECK", "", "0"},
+    {"Start log", "Each step of WinePS4's start in start.log; a start that stopped before the first picture is kept as start-failed.log; applies when WinePS4 starts again", "WINEPS4_START_TRACE", "", "0"},
     {"Starvation guard","A program's thread left without a core for a quarter second gets a share of one until its work is done (the PS4 itself never gives it one); applies to programs started after", "WINEPS4_GUARD", "", "0"},
     {"C: drive check","At every start, the C: drive is checked for the Windows files every start needs; when some are missing (deleted over FTP, or lost when the console was switched off), the missing ones are put back from WinePS4's package and nothing you changed is replaced; off: as before v01.32; applies when WinePS4 starts again", "WINEPS4_PREFIX_REPAIR", "", "0"},
     {"GTA IV video memory","GTA IV gets 2048 MB of video memory, not 512 MB: in its process Wine's Windows graphics say 128 MB of video memory, so the game reads the shared memory (as DXVK's own GTA IV rule), and the machine is said to have 4096 MB, half of which that is; off: 512 MB, as before v01.34; applies when GTA IV starts again", "WINEPS4_GTA4_VRAM", "", "0"},
@@ -2019,7 +2067,10 @@ void refresh_processes(bool force = false) {
 struct PerfLog {
     double when = 0, drawing = 0, longest = 0;
     int frames = 0, quick = 0;  // (quick: only programs' changed pixels copied in, winwin_patch)
+    int same = 0;               // (v01.65) copies of a game's frame that was on the screen already, left out
     WinFrames seen;             // (v01.56) the frames of the program in front, at the last line
+    std::map<int, double> cpu;  // (v01.65) each process's CPU time at the last line, and the desktop's: the shares are of
+    double desktop_cpu = 0;     // the 10 s between (they were of what had passed since Task Manager's last look: up to 1 s)
 } perf;
 
 void perf_frame(double seconds, bool quick) {
@@ -2037,23 +2088,31 @@ void perf_tick(double t) {
     if (!on || t - perf.when < 10)
         return;
     const bool first = perf.when == 0;
+    const double elapsed = std::max(1.0, t - perf.when);
     perf.when = t;
-    refresh_processes(true);
+    refresh_processes();
+    std::map<int, double> cpu_now;
+    for (const ProcessView &v : process_views)
+        cpu_now[v.pid] = v.cpu;
+    const double desktop_now = process_cpu_seconds();
+    const auto share = [&](double seconds) { return std::max(0.0, seconds) * 100 / elapsed / APP_CORES; };
     if (!first) {
-        std::vector<const ProcessView *> busy;
-        for (const ProcessView &v : process_views)
-            if (v.cpu_percent >= 1)
-                busy.push_back(&v);
-        std::sort(busy.begin(), busy.end(), [](const ProcessView *a, const ProcessView *b) { return a->cpu_percent > b->cpu_percent; });
-        char text[160];
-        std::snprintf(text, sizeof text, "wineps4: performance: the desktop and wineserver %.0f%%", desktop_cpu_percent);
+        std::vector<std::pair<double, const ProcessView *>> busy;
+        for (const ProcessView &v : process_views) {
+            const auto before = perf.cpu.find(v.pid);  // (one that started since: all it has used)
+            if (const double part = share(v.cpu - (before == perf.cpu.end() ? 0 : before->second)); part >= 1)
+                busy.emplace_back(part, &v);
+        }
+        std::sort(busy.begin(), busy.end(), [](const auto &a, const auto &b) { return a.first > b.first; });
+        char text[240];
+        std::snprintf(text, sizeof text, "wineps4: performance: the desktop and wineserver %.0f%%", share(desktop_now - perf.desktop_cpu));
         std::string line = text;
         for (size_t i = 0; i < busy.size() && i < 6; i++) {
-            std::snprintf(text, sizeof text, ", %s %.0f%%", busy[i]->name.c_str(), busy[i]->cpu_percent);
+            std::snprintf(text, sizeof text, ", %s %.0f%%", busy[i].second->name.c_str(), busy[i].first);
             line += text;
         }
-        std::snprintf(text, sizeof text, " of the app's 7 cores; the desktop drew %d frames (%d quick), %.1f ms each, the longest "
-                      "%.0f ms; direct memory %llu MiB free", perf.frames, perf.quick, perf.frames ? perf.drawing * 1000 / perf.frames : 0.0,
+        std::snprintf(text, sizeof text, " of the app's 7 cores; the desktop drew %d frames (%d quick, %d left out), %.1f ms each, the longest "
+                      "%.0f ms; direct memory %llu MiB free", perf.frames, perf.quick, perf.same, perf.frames ? perf.drawing * 1000 / perf.frames : 0.0,
                       perf.longest * 1000, memory_free >> 20);
         line += text;
         // (its largest free run: what a 64 MiB chunk or a new process's heap needs; the figure until v00.72)
@@ -2113,7 +2172,9 @@ void perf_tick(double t) {
         line += std::string("; the desktop's ") + heap;
         ps4_log_line((line + "\n").c_str());  // (straight into wine.log: never waiting for the programs' pipe)
     }
-    perf.frames = perf.quick = 0;
+    perf.cpu.swap(cpu_now);
+    perf.desktop_cpu = desktop_now;
+    perf.frames = perf.quick = perf.same = 0;
     perf.drawing = perf.longest = 0;
 }
 
@@ -2452,6 +2513,107 @@ std::string gpu_trace_notice(const std::string &program, const std::string &name
     return {};
 }
 
+// (v01.65) Programs are started by a thread of their own: the PS4 takes a good part of a second to start a process, up
+// to 15 s when it is out of memory, and the desktop's loop, which gives a running game its controller and its frames their
+// way to the screen, stood still that long (WINEPS4_ASYNC_START=0: as before).
+extern "C" char **environ;
+
+struct Starting {
+    std::vector<std::string> args, env;  // (env: all of its environment, as it was when the user chose it)
+    std::string name, trace;
+    int mark;  // its place in programs_running until it has a process: below zero
+};
+std::mutex starting_lock;
+std::condition_variable starting_wait;
+std::deque<Starting> starting_queue;
+
+// (program_lock held) a program that the desktop started has ended
+void note_end(const std::string &name, int code) {
+    // (v01.52) DXGI_ERROR_DEVICE_HUNG: port/ps4_wine_port.c's ac_ps4_gpu_hung ended it
+    if (static_cast<uint32_t>(code) == 0x887a0006u)
+        last_ended = name + " stopped the GPU, so WinePS4 closed it";
+    else if (static_cast<uint32_t>(code) == 0xc0000017u)  // (v01.65: STATUS_NO_MEMORY, before its first instruction)
+        last_ended = name + " could not start: no memory left. Close other programs first";
+    else
+        last_ended = name + " ended (exit code " + std::to_string(code) + ")";
+    last_ended_code = code;
+    ended_toasts.push_back(last_ended);
+}
+
+const char *const NO_PROCESS = "The PS4 gave it no process: it runs 7 Windows processes at once at most. Close a program first.";
+
+void start_programs() {
+    for (;;) {
+        Starting s;
+        {
+            std::unique_lock guard(starting_lock);
+            starting_wait.wait(guard, [] { return !starting_queue.empty(); });
+            s = std::move(starting_queue.front());
+            starting_queue.pop_front();
+        }
+        std::vector<char *> argv, envp;
+        for (const std::string &a : s.args)
+            argv.push_back(const_cast<char *>(a.c_str()));
+        argv.push_back(nullptr);
+        for (const std::string &e : s.env)
+            envp.push_back(const_cast<char *>(e.c_str()));
+        envp.push_back(nullptr);
+        const unsigned before = exits.load();
+        const int pid = ps4_launch_program_whole(argv.data(), envp.data());
+        const int why = errno;
+        {
+            std::lock_guard guard(program_lock);
+            programs_running.erase(s.mark);
+            if (pid < 0) {
+                // (Windows is ready when this thread starts something: the PS4 refused the process)
+                start_errors.emplace_back(s.name, why == EAGAIN ? NO_PROCESS
+                                                                : std::string("It could not start: ") + std::strerror(why));
+            } else {
+                if (!s.trace.empty())
+                    ended_toasts.push_back(s.trace);  // (shown in the next frame, in place of "Starting ...")
+                if (exits.load() != before && last_exit_pid.load() == pid)
+                    note_end(s.name, last_exit_code.load());  // (it ended already)
+                else
+                    programs_running[pid] = s.name;
+            }
+        }
+        if (pid >= 0 && !s.trace.empty())
+            std::printf("wineps4: %s\n", s.trace.c_str());
+        program_changed = true;
+    }
+}
+
+bool start_later(const std::vector<std::string> &args, const std::vector<std::string> &env, const std::string &name,
+                 const std::string &trace) {
+    static const bool on = [] {
+        if (env_get("WINEPS4_ASYNC_START") == "0")
+            return false;
+        std::thread(start_programs).detach();
+        return true;
+    }();
+    static int mark = -1;
+    if (!on)
+        return false;
+    Starting s{args, env, name, trace, mark--};
+    // (the program's own variables go over the desktop's of the same name)
+    for (char **e = environ; *e; e++) {
+        const size_t key = std::strcspn(*e, "=") + 1;
+        if (std::none_of(env.begin(), env.end(), [&](const std::string &own) { return own.compare(0, key, *e, std::min(key, std::strlen(*e))) == 0; }))
+            s.env.push_back(*e);
+    }
+    {
+        std::lock_guard guard(program_lock);
+        programs_running[s.mark] = name;
+    }
+    {
+        std::lock_guard guard(starting_lock);
+        starting_queue.push_back(std::move(s));
+    }
+    starting_wait.notify_one();
+    program_changed = true;
+    return true;
+}
+
 // Starts a program as a process of its own (port/ps4_main.c); "" when it started, else why not. env:
 // KEY=VALUE for its process only (v01.23, the Library's Start without Steam); pid_out: its process;
 // own_args: with the launch options from its settings (not for an uninstaller, which can be the game's own exe)
@@ -2466,6 +2628,9 @@ std::string launch(std::vector<std::string> args, const std::vector<std::string>
         add_profile_args(args);
         add_engine_args(args);
     }
+    const std::string trace = args.empty() ? std::string() : gpu_trace_notice(args[0], name);
+    if (!pid_out && ps4_wine_ready() && start_later(args, env, name, trace))
+        return {};
     std::vector<char *> argv, envp;
     for (const std::string &a : args)
         argv.push_back(const_cast<char *>(a.c_str()));
@@ -2473,10 +2638,12 @@ std::string launch(std::vector<std::string> args, const std::vector<std::string>
     for (const std::string &e : env)
         envp.push_back(const_cast<char *>(e.c_str()));
     envp.push_back(nullptr);
+    ps4_desktop_phase("starting a program");
     const int pid = env.empty() ? ps4_launch_program(argv.data()) : ps4_launch_program_env(argv.data(), envp.data());
     if (pid < 0)
-        return errno == EAGAIN ? "Windows is still being set up: try again in a moment." : std::string("It could not start: ") + std::strerror(errno);
-    const std::string trace = args.empty() ? std::string() : gpu_trace_notice(args[0], name);
+        return errno != EAGAIN      ? std::string("It could not start: ") + std::strerror(errno)
+               : ps4_wine_ready() ? NO_PROCESS
+                                    : "Windows is still being set up: try again in a moment.";
     if (!trace.empty())
         std::printf("wineps4: %s\n", trace.c_str());
     {
@@ -3754,9 +3921,8 @@ Rect menu_item_rect(int i);  // (with the dialogs, below)
 const char *const PAD_LAUNCHERS[] = {"steam.exe", "steamwebhelper.exe", "epicgameslauncher.exe", "galaxyclient.exe",
                                      "eadesktop.exe", "upc.exe", "battle.net.exe", "explorer.exe", "ubisoftconnect.exe"};
 
-constexpr int LIB_COLS = 6, LIB_TILE_W = 220, LIB_TILE_H = 330, LIB_GAP = 44, LIB_ROW_H = LIB_TILE_H + 78, LIB_TOP = 178,
-              LIB_HINTS_H = 64, LIB_ROWS_SHOWN = 2;
-constexpr int LIB_LEFT = (W - (LIB_COLS * LIB_TILE_W + (LIB_COLS - 1) * LIB_GAP)) / 2;
+// (v01.65: how the grid looks and moves is libraryview.cpp's)
+constexpr int LIB_COLS = libview::COLS, LIB_HINTS_H = libview::HINTS_H, LIB_LEFT = libview::LEFT, LIB_ROWS_SHOWN = 2;
 const Color LIB_TEXT = rgb(0xffffff), LIB_TEXT2 = rgb(0xb4bccb), LIB_TEXT3 = rgb(0x7a8394), LIB_BOTTOM = rgb(0x06080c),
             LIB_ACCENT = rgb(0x4cc2ff);
 
@@ -3775,13 +3941,21 @@ std::vector<LibButton> library_buttons() {
     list.push_back({"Desktop", "desktop", Icon::Desktop, 170});
     return list;
 }
-// the top row's buttons, from the right edge of the grid leftwards
+bool library_motion() { return env_get("WINEPS4_LIBRARY_MOTION") != "0"; }
+bool library_online() { return env_get("WINEPS4_LIBRARY_ONLINE") != "0"; }
+std::vector<libview::Button> library_view_buttons() {
+    std::vector<libview::Button> list;
+    for (const LibButton &b : library_buttons())
+        list.push_back({b.label, static_cast<int>(b.icon), b.width});
+    return list;
+}
 Rect library_button_rect(int j) {
-    const std::vector<LibButton> b = library_buttons();
-    int x = W - LIB_LEFT;
-    for (int k = static_cast<int>(b.size()) - 1; k >= j; k--)
-        x -= b[k].width + (k == j ? 0 : 14);
-    return Rect{x, 66, b[j].width, 50};
+    const libview::Box b = libview::button_box(library_view_buttons(), j);
+    return Rect{b.x, b.y, b.w, b.h};
+}
+// The file an item's icon is in (a shortcut's: its program's)
+std::string library_icon_of(const LibraryItem &it) {
+    return it.icon.empty() ? std::string() : icon_source(it.icon, base_name(it.icon), false);
 }
 int library_add_button() {
     const std::vector<LibButton> b = library_buttons();
@@ -3793,24 +3967,24 @@ int library_add_button() {
 
 int library_rows() { return (static_cast<int>(lib.items.size()) + LIB_COLS - 1) / LIB_COLS; }
 Rect library_tile_rect(int i) {
-    const int row = i / LIB_COLS - lib.top_row, col = i % LIB_COLS;
-    return Rect{LIB_LEFT + col * (LIB_TILE_W + LIB_GAP), LIB_TOP + row * LIB_ROW_H, LIB_TILE_W, LIB_TILE_H};
+    const libview::Box b = libview::tile_box(i);
+    return Rect{b.x, b.y, b.w, b.h};
 }
 bool library_tile_shown(int i) {
     const Rect r = library_tile_rect(i);
-    return r.y + r.h > LIB_TOP - 20 && r.y < H - LIB_HINTS_H;
+    return r.y > libview::TOP - r.h / 3 && r.y < H - LIB_HINTS_H;
 }
 
-void library_keep_in_view() {
+// stepped: the chosen tile's row comes to the top, under its title (the controller's); else only when it isn't on the
+// screen (a pointer chose it: nothing moves under it)
+void library_keep_in_view(bool stepped = false) {
     const int n = static_cast<int>(lib.items.size());
     lib.sel = n ? std::clamp(lib.sel, 0, n - 1) : 0;
     if (!n && lib.header < 0)
         lib.header = library_add_button();
     const int row = lib.sel / LIB_COLS;
-    if (row < lib.top_row)
+    if (stepped || row < lib.top_row || row >= lib.top_row + LIB_ROWS_SHOWN)
         lib.top_row = row;
-    if (row >= lib.top_row + LIB_ROWS_SHOWN)
-        lib.top_row = row - LIB_ROWS_SHOWN + 1;
     lib.top_row = std::clamp(lib.top_row, 0, std::max(0, library_rows() - 1));
     lib.header = std::min(lib.header, static_cast<int>(library_buttons().size()) - 1);
 }
@@ -3821,6 +3995,7 @@ void library_refresh(const std::string &select = std::string()) {
                           : lib.sel < static_cast<int>(lib.items.size()) ? lib.items[lib.sel].key : std::string();
     lib.items = library_scan(resolve_windows_path);
     library_covers_trim(lib.items);
+    library_want_art(lib.items);
     lib.steam = is_file(resolve_windows_path("C:\\Program Files (x86)\\Steam\\steam.exe"));
     lib.hidden = library_hidden_count();
     lib.sel = 0;
@@ -3836,7 +4011,12 @@ void show_library(bool user, const std::string &select) {
     if (user)
         lib.following = false;
     library_refresh(select);
+    if (!lib.shown) {
+        libview::open(now_seconds());
+        view_fades = user;
+    }
     lib.shown = true;
+    lib.starting.clear();
     lib.pointer = false;
     lib.scroll = 0;
     popup = Popup::None;
@@ -3844,7 +4024,10 @@ void show_library(bool user, const std::string &select) {
 }
 
 void hide_library(bool user) {
+    if (lib.shown)
+        view_fades = user;
     lib.shown = false;
+    lib.starting.clear();
     if (user)
         lib.following = false, gpage.open = false;
 }
@@ -3876,6 +4059,17 @@ bool library_start_nosteam(const LibraryItem &it) {
     }
     toast = Toast{"Starting " + it.title + " without Steam, as " + s.account, now_seconds() + 4};
     return true;
+}
+
+// (v01.65) Its program is on its way: the Library says so until its window comes (library_step)
+void library_starting(const std::string &title) {
+    if (!lib.shown || dialog.open || !ps4_wine_ready())
+        return;  // (it couldn't be started, or waits for Windows: a message says that)
+    lib.starting = title;
+    lib.starting_at = now_seconds();
+    libview::launched(lib.starting_at);
+    if (toast.text.rfind("Starting ", 0) == 0 && toast.text.find(" without Steam") == std::string::npos)
+        toast.text.clear();
 }
 
 // A program from the Library: Files' and Start's way (run_program), a Steam game as its desktop shortcut
@@ -3914,6 +4108,7 @@ void library_launch(int i, int how = 0) {
             open_url(it.title, "steam://rungameid/" + it.appid);
         }
         library_played(it.key);
+        library_starting(it.title);
         return;
     }
     const std::string l = lower(it.path);
@@ -3921,6 +4116,8 @@ void library_launch(int i, int how = 0) {
     run_program(it.path);
     if (console)
         hide_library();  // (its output is in Terminal, a window of the desktop's)
+    else
+        library_starting(it.title);
 }
 
 // Each frame while it follows a program it started: a window of the programs' that wasn't there
@@ -4017,6 +4214,7 @@ void library_button(int j) {
         lib.seen.clear();
         lib.launched = now_seconds(), lib.gone = 0, lib.returned = 0;
         start_steam();
+        library_starting("Steam");
     }
 }
 
@@ -4049,7 +4247,7 @@ void library_move(int dx, int dy) {
         to = n - 1;  // (down into a shorter last row)
     if (to >= 0 && to < n)
         lib.sel = to;
-    library_keep_in_view();
+    library_keep_in_view(true);
 }
 
 std::string library_hit(float px, float py) {
@@ -4132,6 +4330,8 @@ const char *const PAGE_TOGGLES[] = {"WINEPS4_REAL_RAM", "WINEPS4_READ_AHEAD", "W
                                     "RADV_PS4_FLIGHT",
                                     "WINEPS4_FRAMES_DIRECT", "WINEPS4_FRAMES_OVERLAP", "WINEPS4_SCREEN_SCALE", "WINEPS4_FRAMES_ASYNC", "WINEPS4_GDI_SHM", "WINEPS4_LIMITER_SLEEP", "WINEPS4_FAST_SYNC_32", "WINEPS4_ALERT_FUTEX", "WINEPS4_HOLD_SIGNALS", "WINEPS4_FAST_QPC",
                                     "WINEPS4_MAIN_FIRST", "WINEPS4_QUICK_PRIORITY", "WINEPS4_FAST_COPY",
+                                    "WINEPS4_PEEK_YIELD", "WINEPS4_FIRST_PRIORITY", "WINEPS4_SHADER_FIRST", "WINEPS4_DINPUT_POLL",
+                                    "WINEPS4_GL_PACK_INVERT", "WINEPS4_CHILD_ENV", "WINEPS4_GAME_DLLS", "WINEPS4_GAME_FIXES",
                                     "WINEPS4_FAST_YIELD", "WINEPS4_VK_BATCH", "WINEPS4_VK_BATCH_LOG", "WINEPS4_CALL_PROBE",
                                     "WINEPS4_VK_THREAD", "WINEPS4_VK_DESCRIPTORS",
                                     "WINEPS4_MEDIA", "WINEPS4_MEDIA_DIRECT", "WINEPS4_MEDIA_LOG", "WINEPS4_AUDIO_BUFFER_MS", "WINEPS4_XACT_READ_AHEAD", "WINEPS4_XACT_BANK_OFFSET",
@@ -4155,7 +4355,7 @@ const char *const PAGE_ENV_KEYS[] = {"WINEPS4_WINVER", "WINEPS4_CPU_COUNT", "WIN
                                      "WINEPS4_DXVK_VERSION", "WINEPS4_VKD3D_VERSION", "WINEPS4_USER_DLLS",
                                      "WINEPS4_ENGINE_DEFAULTS", "WINEPS4_ENGINE_GRAPHICS"};
 // (v01.33) DLL overrides, as winecfg's Libraries tab has them for one program: Wine's load order letters and
-// the page's names for them. Default: no override (Wine's own copy for a DLL Wine has, the game's otherwise)
+// the page's names for them. Default: no override (Wine's own copy for a DLL Wine has, the game's otherwise; since v01.65 the game's for those of ps4_game_dlls, port/ps4_engine.c, too)
 const PageChoice PAGE_DLL_MODES[] = {{"Default", ""},
                                      {"The game's own, then Wine's", "n,b"},
                                      {"The game's own only", "n"},
@@ -4644,6 +4844,7 @@ void game_page_open(int i) {
     if (i < 0 || i >= static_cast<int>(lib.items.size()))
         return;
     const LibraryItem &it = lib.items[i];
+    view_fades = true;
     gpage = GamePage{};
     gpage.open = true;
     gpage.key = it.key, gpage.title = it.title, gpage.appid = it.appid, gpage.folder = it.folder, gpage.manifest = it.manifest;
@@ -4670,6 +4871,7 @@ void game_page_open(int i) {
 }
 
 void game_page_close() {
+    view_fades = true;
     if (gpage.tricks || gpage.versions) {
         if (gpage_has_return) {
             gpage = gpage_return;
@@ -5371,7 +5573,17 @@ bool game_page_input(Input &in) {
 }
 
 void draw_game_page(Canvas &c) {
-    c.clear_gradient(rgb(0x1b2433), LIB_BOTTOM);
+    // (v01.65: a game's own page over its picture, dark enough to read on)
+    const bool own = !gpage.versions && !gpage.tricks && lib.sel < static_cast<int>(lib.items.size()) && lib.items[lib.sel].key == gpage.key;
+    const std::shared_ptr<const Image> back = own ? library_backdrop(lib.items[lib.sel], library_icon_of) : nullptr;
+    if (back && back->width == W && back->height == H) {
+        parallel_rows(0, H, static_cast<size_t>(W) * H, [&](int a, int b) {
+            std::memcpy(c.data() + static_cast<size_t>(a) * W, &back->pixels[static_cast<size_t>(a) * W], static_cast<size_t>(b - a) * W * 4);
+        });
+        c.fill_rect(0, 0, W, H, rgb(0x0a0e15, 0xb8));
+    } else {
+        c.clear_gradient(rgb(0x1b2433), LIB_BOTTOM);
+    }
     if (gpage.versions) {
         c.text(LIB_LEFT, 108, gpage.title, 46, LIB_TEXT, Weight::Bold);
         c.text(LIB_LEFT, 146, "Other DXVK and VKD3D-Proton versions, and your own DLLs: a game's settings page picks what it uses", 17, LIB_TEXT2,
@@ -5477,7 +5689,7 @@ void library_menu(const std::string &target, std::vector<MenuItem> &items) {
         items.push_back({"Game settings", "libm-settings", !ends_with(l, ".bat") && !ends_with(l, ".cmd")});
         items.push_back({"Open file location", "libm-folder", !it.folder.empty() && is_dir(it.folder)});
         items.push_back({"Rename", "libm-rename"});
-        items.push_back({"Cover picture", "libm-cover"});
+        items.push_back({"Cover and background", "libm-cover"});
         items.push_back({"Remove from Library", "libm-remove"});
         items.push_back({"", "", false});
     }
@@ -5487,6 +5699,8 @@ void library_menu(const std::string &target, std::vector<MenuItem> &items) {
     if (lib.hidden)
         items.push_back({"Show removed items (" + std::to_string(lib.hidden) + ")", "libm-unhide"});
     items.push_back({"Read the list again", "libm-refresh"});
+    items.push_back({std::string("Covers from the internet: ") + (library_online() ? "on" : "off"), "libm-online"});
+    items.push_back({std::string("Animations: ") + (library_motion() ? "on" : "off"), "libm-motion"});
     items.push_back({"Desktop", "libm-desktop"});
 }
 
@@ -5527,15 +5741,18 @@ void library_menu_action(const std::string &action, const std::string &target) {
             text_request = TextRequest{};
     } else if (action == "libm-cover" && on_item) {
         const std::string covers = LIBRARY_COVERS;
-        std::string text = "Put a picture (JPEG or PNG; 2:3, like 600 x 900) in\n" + covers + " named\n";
-        text += it.appid.empty() ? "   " + base_name(it.path).substr(0, base_name(it.path).find_last_of('.')) + ".jpg\n"
-                                 : "   " + it.appid + ".jpg\n";
-        text += "or cover.jpg in its own folder. It shows next time the Library opens.\n";
-        const std::string now = it.cover.empty() ? std::string("none: its icon on a tile")
-                              : it.cover.rfind(covers, 0) == 0 || base_name(it.cover).rfind("cover.", 0) == 0 ? "yours, " + base_name(it.cover)
-                              : "Steam's own (" + base_name(it.cover) + ")";
-        text += "Its cover now: " + now;
-        show_message("Cover picture for " + it.title, text);
+        const std::string name = it.appid.empty() ? base_name(it.path).substr(0, base_name(it.path).find_last_of('.')) : it.appid;
+        std::string text = "To give your own, put pictures (JPEG or PNG) in\n" + covers + "\n   " + name + ".jpg   the cover (2:3, like 600 x 900)\n   " +
+                           name + "-background.jpg   the wide one behind it (like 1920 x 620)\n";
+        text += "or cover.jpg and background.jpg in its own folder, then Read the list again.\n";
+        const auto from = [&](const std::string &file, const char *none) {
+            return file.empty()                                    ? std::string(none)
+                 : file.rfind(covers + "/auto/", 0) == 0           ? std::string("from the internet")
+                 : file.find("librarycache") != std::string::npos ? std::string("Steam's own")
+                                                                   : "yours, " + base_name(file);
+        };
+        text += "Now: cover " + from(it.cover, "none (its icon on a tile)") + "; background " + from(it.background, "none (its cover's colours)") + ".";
+        show_message("Cover and background for " + it.title, text);
     } else if (action == "libm-remove" && on_item) {
         library_remove(it.key);
         library_refresh();
@@ -5548,6 +5765,12 @@ void library_menu_action(const std::string &action, const std::string &target) {
         toast = Toast{"The removed items are back in the Library", now_seconds() + 3};
     } else if (action == "libm-refresh") {
         library_refresh();
+    } else if (action == "libm-online") {
+        env_set("WINEPS4_LIBRARY_ONLINE", library_online() ? "0" : "");
+        toast = Toast{library_online() ? "Covers and backgrounds are looked for by the games' titles: Steam's store, then Wikipedia"
+                                       : "Nothing is asked for on the internet; the pictures already here stay", now_seconds() + 5};
+    } else if (action == "libm-motion") {
+        env_set("WINEPS4_LIBRARY_MOTION", library_motion() ? "0" : "");
     } else if (action == "libm-versions") {
         versions_page_open(false);
     } else if (action == "libm-tricks") {
@@ -5588,6 +5811,7 @@ bool library_input(Input &in) {
     }
     if (in.repeat & DIRS) {
         lib.pointer = false;
+        lib.starting.clear();  // (goes on choosing while a program starts)
         if (in.repeat & BTN_LEFT) library_move(-1, 0);
         if (in.repeat & BTN_RIGHT) library_move(1, 0);
         if (in.repeat & BTN_UP) library_move(0, -1);
@@ -5605,7 +5829,7 @@ bool library_input(Input &in) {
         for (int k = 0; k < LIB_ROWS_SHOWN; k++)
             library_move(0, (in.pressed & BTN_NEXT) ? 1 : -1);
         if (lib.header >= 0 && (in.pressed & BTN_PREV))
-            lib.header = -1, library_keep_in_view();  // (a page up stops at the first row)
+            lib.header = -1, library_keep_in_view(true);  // (a page up stops at the first row)
         lib.pointer = false;
         changed = true;
     }
@@ -5629,52 +5853,58 @@ bool library_input(Input &in) {
 
 // --- the Library's look: dark, as a console's, whatever the desktop's theme
 
-const Color LIB_TILE_COLORS[] = {rgb(0x2b4c7e), rgb(0x5b3a7a), rgb(0x2e6b5e), rgb(0x7a4b2a),
-                                 rgb(0x7a2e3b), rgb(0x3d5a2a), rgb(0x2a5f7a), rgb(0x5a4f2a)};
-
-// A program with no cover: its icon on a tile of a colour of its own, its name on it
-void draw_library_plain_tile(Canvas &c, const LibraryItem &it, const Rect &r) {
-    uint32_t hash = 2166136261u;
-    for (char ch : it.title)
-        hash = (hash ^ static_cast<uint8_t>(ch)) * 16777619u;
-    const Color col = LIB_TILE_COLORS[hash % std::size(LIB_TILE_COLORS)];
-    c.fill_round_rect(r.x, r.y, r.w, r.h, 12, col);
-    c.fill_round_rect(r.x + 10, r.y + 10, r.w - 20, 170, 10, rgb(0xffffff, 0x14));
-    const std::string source = it.icon.empty() ? std::string() : icon_source(it.icon, base_name(it.icon), false);
-    if (const Image *icon = source.empty() ? nullptr : program_icon(source, 96))
-        c.blit(*icon, r.x + r.w / 2 - 48, r.y + 47);
-    else
-        draw_icon(c, it.appid.empty() ? Icon::Program : Icon::Pad, r.x + r.w / 2.f, r.y + 95.f, 84);
-    const int lines = c.wrapped_lines(it.title, 21, r.w - 36, Weight::Bold);
-    if (lines <= 4)
-        c.text_wrapped(r.x + 18, r.y + 222, it.title, 21, LIB_TEXT, r.w - 36, 27, Weight::Bold);
-    else
-        c.text(r.x + 18, r.y + 222, it.title, 21, LIB_TEXT, Weight::Bold, r.w - 36);
+// What it shows now
+const libview::State &library_view() {
+    static libview::State s;
+    s.items = &lib.items;
+    s.sel = lib.sel, s.header = lib.header, s.top_row = lib.top_row;
+    s.buttons = library_view_buttons();
+    const int n = static_cast<int>(lib.items.size());
+    int steam = 0;
+    for (const LibraryItem &it : lib.items)
+        steam += !it.appid.empty();
+    s.count = !ps4_wine_ready() ? std::string("Windows is starting: what you start now waits for it")
+            : n == 0            ? std::string()
+                                : std::to_string(steam) + (steam == 1 ? " Steam game, " : " Steam games, ") + std::to_string(n - steam) +
+                                      (n - steam == 1 ? " program" : " programs");
+    const std::time_t now = std::time(nullptr);
+    std::tm local{};
+    localtime_r(&now, &local);
+    char clock[16];
+    std::strftime(clock, sizeof clock, "%H:%M", &local);
+    s.clock = clock;
+    s.now = now;
+    s.starting = lib.starting;
+    s.motion = library_motion();
+    s.icon_of = library_icon_of;
+    s.draw_icon = [](Canvas &c, int icon, float cx, float cy, float size) { draw_icon(c, static_cast<Icon>(icon), cx, cy, size); };
+    return s;
 }
 
-void draw_library_tile(Canvas &c, int i, bool chosen) {
-    const LibraryItem &it = lib.items[i];
-    const Rect r = library_tile_rect(i);
-    if (chosen) {
-        c.blit(shadow_for(r.w + 14, r.h + 14, true), r.x - 7 - SHADOW, r.y - 7 - SHADOW);
-        c.fill_round_rect(r.x - 7, r.y - 7, r.w + 14, r.h + 14, 18, LIB_ACCENT);
-        c.fill_round_rect(r.x - 3, r.y - 3, r.w + 6, r.h + 6, 14, rgb(0x0b0e14));
-    } else {
-        c.blit(shadow_for(r.w, r.h, false), r.x - SHADOW, r.y - SHADOW);
+// (v01.65) Once a turn: its next step, the pictures that came from the internet, the program that is on its way.
+// True: it has to be drawn.
+bool library_step(double t) {
+    static double filled = 0;
+    static bool arrived = false;
+    art_turn(library_online(), programs_run);
+    arrived |= art_arrived();
+    bool draw = false;
+    if (arrived && t - filled > 1 && !lib.items.empty()) {
+        arrived = false;
+        filled = t;
+        if (library_fill_art(lib.items)) {
+            library_want_art(lib.items);
+            draw = lib.shown;
+        }
     }
-    if (const Image *cover = library_cover(it, r.w, r.h))
-        c.draw_image(*cover, r.x, r.y);
-    else
-        draw_library_plain_tile(c, it, r);
-    // the title under it (and what it is, under the chosen one's)
-    const int room = r.w + LIB_GAP - 10, px = chosen ? 19 : 17;
-    const Weight weight = chosen ? Weight::Bold : Weight::Regular;
-    const int tw = std::min(c.text_width(it.title, px, weight), room);
-    c.text(r.x + r.w / 2 - tw / 2, r.y + r.h + 36, it.title, px, chosen ? LIB_TEXT : LIB_TEXT2, weight, room);
-    if (chosen) {
-        const int dw = std::min(c.text_width(it.detail, 14), room);
-        c.text(r.x + r.w / 2 - dw / 2, r.y + r.h + 60, it.detail, 14, LIB_TEXT3, Weight::Regular, room);
+    if (!lib.starting.empty() && (!lib.shown || gpage.open || dialog.open || menu.open || !lib.following || t - lib.starting_at > 60 ||
+                                  (t - lib.starting_at > 5 && !programs_run))) {
+        lib.starting.clear();
+        draw = lib.shown;  // (with the animations off no step says so)
     }
+    if (!lib.shown || gpage.open)
+        return draw;
+    return libview::step(library_view(), t) || draw;
 }
 
 void draw_library(Canvas &c) {
@@ -5682,76 +5912,10 @@ void draw_library(Canvas &c) {
         draw_game_page(c);
         return;
     }
-    const int n = static_cast<int>(lib.items.size());
-    // the background: from the chosen tile's colours at the top to black
-    Color top = rgb(0x18202e);
-    if (lib.header < 0 && lib.sel < n) {
-        Color tint;
-        if (library_cover(lib.items[lib.sel], LIB_TILE_W, LIB_TILE_H, &tint))
-            top = Color{static_cast<uint8_t>(tint.r * 2 / 5 + 6), static_cast<uint8_t>(tint.g * 2 / 5 + 8),
-                        static_cast<uint8_t>(tint.b * 2 / 5 + 12), 255};
-    }
-    c.clear_gradient(top, LIB_BOTTOM);
-    // the top row: Library, what's in it, the buttons, the time
-    c.text(LIB_LEFT, 108, "Library", 46, LIB_TEXT, Weight::Bold);
-    int steam = 0;
-    for (const LibraryItem &it : lib.items)
-        steam += !it.appid.empty();
-    std::string sub = !ps4_wine_ready() ? std::string("Windows is starting: what you start now waits for it")
-                    : n == 0            ? std::string("Nothing here yet")
-                                        : std::to_string(steam) + (steam == 1 ? " Steam game, " : " Steam games, ") +
-                                              std::to_string(n - steam) + (n - steam == 1 ? " program" : " programs");
-    c.text(LIB_LEFT, 146, sub, 17, LIB_TEXT2);
-    std::time_t tt = std::time(nullptr);
-    std::tm local{};
-    localtime_r(&tt, &local);
-    char clock[16];
-    std::strftime(clock, sizeof clock, "%H:%M", &local);
-    c.text(W - LIB_LEFT - c.text_width(clock, 20), 40, clock, 20, LIB_TEXT2);
-    const std::vector<LibButton> buttons = library_buttons();
-    for (int j = 0; j < static_cast<int>(buttons.size()); j++) {
-        const Rect b = library_button_rect(j);
-        const bool on = lib.header == j;
-        if (on)
-            c.fill_round_rect(b.x - 4, b.y - 4, b.w + 8, b.h + 8, 29, LIB_ACCENT);
-        c.fill_round_rect(b.x, b.y, b.w, b.h, 25, on ? rgb(0xffffff) : rgb(0xffffff, 0x1c));
-        const Color fg = on ? rgb(0x101418) : LIB_TEXT;
-        draw_icon(c, buttons[j].icon, b.x + 30.f, b.y + b.h / 2.f, 24);
-        c.text(b.x + 52, b.y + 32, buttons[j].label, 18, fg, on ? Weight::Bold : Weight::Regular);
-    }
-    // the grid (the chosen tile last: its ring over its shadow)
-    if (n == 0) {
-        c.text_centered(W / 2, 470, "No games or programs here yet", 30, LIB_TEXT, Weight::Bold);
-        const char *const lines[] = {
-            "Steam's games show up once installed, programs once you have run them.",
-            "To add one: Add a program (above), or in Files: Square on a program > Add to Library.",
-        };
-        for (int k = 0; k < 2; k++)
-            c.text_centered(W / 2, 520 + k * 32, lines[k], 18, LIB_TEXT2);
-    }
-    const int first = lib.top_row * LIB_COLS, last = std::min(n, (lib.top_row + LIB_ROWS_SHOWN + 1) * LIB_COLS);
-    for (int i = first; i < last; i++)
-        if (library_tile_shown(i) && !(i == lib.sel && lib.header < 0))
-            draw_library_tile(c, i, false);
-    if (lib.header < 0 && lib.sel >= first && lib.sel < last)
-        draw_library_tile(c, lib.sel, true);
-    if (lib.top_row > 0)  // (more above: a hint of it)
-        c.fill_rect(0, LIB_TOP - 24, W, 1, rgb(0xffffff, 0x18));
-    // the buttons' hints, on a bar of their own at the bottom
-    c.fill_rect(0, H - LIB_HINTS_H, W, LIB_HINTS_H, rgb(0x000000, 0xb0));
-    c.fill_rect(0, H - LIB_HINTS_H, W, 1, rgb(0xffffff, 0x18));
-    int x = LIB_LEFT;
-    const int cy = H - LIB_HINTS_H / 2;
-    const auto hint = [&](void (Canvas::*glyph)(float, float, float), const char *label) {
-        (c.*glyph)(static_cast<float>(x + 14), static_cast<float>(cy), 14.f);
-        x += 36;
-        x += c.text(x, cy + 6, label, 17, LIB_TEXT2) + 34;
-    };
-    hint(&Canvas::cross_button, lib.header >= 0 ? "Select" : "Play");
-    hint(&Canvas::triangle_button, "Options");
-    hint(&Canvas::circle_button, "Desktop");
-    if (library_rows() > LIB_ROWS_SHOWN)
-        c.text(x, cy + 6, "L1 / R1  Page", 17, LIB_TEXT3);
+    // (the input since library_step may have changed the list or the choice: what is drawn belongs to this state)
+    const libview::State &s = library_view();
+    libview::step(s, now_seconds());
+    libview::draw(c, s);
 }
 
 Rect caption_button(const Window &w, int i) {  // 0 close, 1 maximize, 2 minimize
@@ -8727,7 +8891,7 @@ void draw_terminal(Canvas &c, Window &w) {
     } else if (!programs_running.empty()) {
         head = "Running:";
         for (const auto &[pid, name] : programs_running)
-            head += " " + name + " (" + std::to_string(pid) + ")";
+            head += " " + name + (pid < 0 ? " (starting)" : " (" + std::to_string(pid) + ")");
         head_col = rgb(0x4cc2ff);
     } else if (!last_ended.empty()) {
         head = last_ended;
@@ -9626,10 +9790,11 @@ void draw_quick_menu(Canvas &c);  // (v01.31, with game mode below)
 // Whether nothing of the desktop's lies over the programs' windows this frame, so that their changed
 // pixels may go straight into the scene (winwin_patch): no menu, Start, dialog, toast, copy, dragged
 // files, or desktop window over them
-bool quick_frame_allowed() {
+// (v01.65: with_toast: one may be up; present_direct draws it over the game's frame itself)
+bool quick_frame_allowed(bool with_toast = false) {
     if (lib.shown || qmenu.open)
         return false;  // (the Library covers the programs' windows; the quick menu lies over them)
-    if (popup != Popup::None || dragged.active || menu.open || dialog.open || !toast.text.empty() || job_status().running)
+    if (popup != Popup::None || dragged.active || menu.open || dialog.open || (!with_toast && !toast.text.empty()) || job_status().running)
         return false;
     if (desktop_in_front())  // (v01.56: a Files window under a full-screen game made every frame a whole one)
         for (const Window &w : windows)
@@ -9748,7 +9913,7 @@ struct SafeAreaInfo {
 extern "C" int32_t ps4_display_safe_area(SafeAreaInfo *info) __asm__("sceSystemServiceGetDisplaySafeAreaInfo");
 
 int area_x = 0, area_y = 0, area_w = W, area_h = H;  // where the scene goes on the screen
-std::vector<int> area_sx;  // for each screen column in the area: the scene's column (16.16 fixed point)
+AreaScale area_scale;
 
 float display_area_ratio() {
     if (!display_area_auto)
@@ -9766,45 +9931,41 @@ void apply_display_area() {
     area_w = std::clamp(static_cast<int>(W * ratio + 0.5f) & ~1, W * 8 / 10, W);
     area_h = std::clamp(static_cast<int>(H * ratio + 0.5f) & ~1, H * 8 / 10, H);
     area_x = (W - area_w) / 2, area_y = (H - area_h) / 2;
-    area_sx.resize(area_w);
-    for (int x = 0; x < area_w; x++)
-        area_sx[x] = std::clamp(static_cast<int>(((x + 0.5f) * W / area_w - 0.5f) * 65536.f), 0, (W - 1) << 16);
+    area_scale.set(W, H, area_x, area_y, area_w, area_h);
+    static int told = -1;
+    if (told != area_w) {
+        told = area_w;
+        std::fprintf(stderr, "shell: the screen's area: %d x %d, %.0f %% (%s)\n", area_w, area_h, ratio * 100,
+                     display_area_auto ? "the PS4's Display Area Settings" : "set in Settings > Display");
+    }
     scene_changed();
 }
 
-// a blend of two RGBA pixels, w of 256 of b
-inline uint32_t mix(uint32_t a, uint32_t b, uint32_t w) {
-    const uint32_t rb = ((a & 0x00ff00ff) * (256 - w) + (b & 0x00ff00ff) * w) >> 8;
-    const uint32_t ag = (((a >> 8) & 0x00ff00ff) * (256 - w) + ((b >> 8) & 0x00ff00ff) * w) >> 8;
-    return (rb & 0x00ff00ff) | ((ag & 0x00ff00ff) << 8);
-}
-
-// the screen's pixels in [x0, x1) x [y0, y1) from the scene, scaled into the area (bilinear)
+// the screen's pixels in [x0, x1) x [y0, y1) from the scene, scaled into the area (v01.65: areascale.h; a full-screen
+// game's frame on a PS4 with a Display Area below 100 % took 25-30 ms of the CPU's time here, before the game's threads)
 void resample_rect(uint32_t *dst, const uint32_t *src, int x0, int y0, int x1, int y1) {
     x0 = std::max(x0, area_x), y0 = std::max(y0, area_y);
     x1 = std::min(x1, area_x + area_w), y1 = std::min(y1, area_y + area_h);
     if (x0 >= x1 || y0 >= y1)
         return;
-    const auto rows = [&](int a, int b) {
-        for (int y = a; y < b; y++) {
-            const int sy = std::clamp(static_cast<int>(((y - area_y + 0.5f) * H / area_h - 0.5f) * 65536.f), 0, (H - 1) << 16);
-            const int r0 = sy >> 16, r1 = std::min(r0 + 1, H - 1);
-            const uint32_t wy = (sy >> 8) & 0xff;
-            const uint32_t *row0 = src + static_cast<size_t>(r0) * W, *row1 = src + static_cast<size_t>(r1) * W;
-            uint32_t *out = dst + static_cast<size_t>(y) * W;
-            for (int x = x0; x < x1; x++) {
-                const int sx = area_sx[x - area_x];
-                const int c0 = sx >> 16, c1 = std::min(c0 + 1, W - 1);
-                const uint32_t wx = (sx >> 8) & 0xff;
-                out[x] = mix(mix(row0[c0], row0[c1], wx), mix(row1[c0], row1[c1], wx), wy) | 0xff000000u;
-            }
-        }
-    };
     const size_t pixels = static_cast<size_t>(x1 - x0) * (y1 - y0);
+    const auto rows = [&](int a, int b) { area_scale.rows(dst, W, src, x0, x1, a, b); };
     if (pixels > 64 * 1024)
         parallel_rows(y0, y1, pixels, rows);
     else
         rows(y0, y1);
+}
+
+void black_around_area(uint32_t *dst) {
+    for (int y = 0; y < H; y++) {
+        uint32_t *row = dst + static_cast<size_t>(y) * W;
+        if (y < area_y || y >= area_y + area_h) {
+            std::fill(row, row + W, 0xff000000u);
+        } else {
+            std::fill(row, row + area_x, 0xff000000u);
+            std::fill(row + area_x + area_w, row + W, 0xff000000u);
+        }
+    }
 }
 
 // a scene rect's place on the screen (a pixel more around it: the blend reaches its neighbours)
@@ -9988,17 +10149,99 @@ bool counter_tick(double t) {
 
 // The counter over the scene src (W pixels a row), into the screen's dst: read from the scene only, the screen's
 // memory is slow to read. (sx, sy): where on both; where it was drawn comes back.
-WinRect counter_over(uint32_t *dst, const uint32_t *src, int sx, int sy) {
-    const Image &s = counter.sprite;
+WinRect sprite_over(uint32_t *dst, const uint32_t *src, int sx, int sy, const Image &s) {
     if (s.empty())
         return WinRect{};
-    for (int y = 0; y < s.height; y++) {
+    // (a toast's shadow goes past the screen's edge)
+    const int x0 = std::max(0, -sx), x1 = std::min(s.width, W - sx);
+    for (int y = std::max(0, -sy); y < std::min(s.height, H - sy); y++) {
         const uint32_t *from = src + static_cast<size_t>(sy + y) * W + sx, *p = &s.pixels[static_cast<size_t>(y) * s.width];
         uint32_t *to = dst + static_cast<size_t>(sy + y) * W + sx;
-        for (int x = 0; x < s.width; x++)
+        for (int x = x0; x < x1; x++)
             to[x] = over(from[x], p[x]);
     }
     return WinRect{sx, sy, s.width, s.height};
+}
+
+// (v01.65) The toast as a picture of its own, over a game's frame shown straight (until now each frame was drawn the long
+// way for the 4 s of "Controller: ...", 13-15 ms each, as a game began)
+const Image &toast_sprite() {
+    static std::string text;
+    static bool light = false;
+    static Image sprite;
+    if (toast.text.empty())
+        return sprite = Image{}, text.clear(), sprite;
+    if (text != toast.text || light != light_theme || sprite.empty()) {
+        text = toast.text, light = light_theme;
+        const int tw = std::min(metrics->text_width(text, 15) + 48, W - 40);
+        sprite = make_sprite(tw + 2 * SHADOW, 56 + 2 * SHADOW, [&](Canvas &c) {
+            c.blit(shadow_for(tw, 56, true), 0, 0);
+            panel(c, SHADOW, SHADOW, tw, 56, RADIUS, DIALOG_BG, POPUP_BORDER);
+            c.text(SHADOW + 24, SHADOW + 34, text, 15, TEXT, Weight::Regular, tw - 48);
+        });
+    }
+    return sprite;
+}
+
+// The counter at its place, the scene (or a game's frame) under it as large as the screen or scaled into its area
+WinRect sprite_on(uint32_t *dst, const uint32_t *src, bool scaled, const Image &s, int x, int y) {
+    if (!scaled)
+        return sprite_over(dst, src, x, y, s);
+    if (s.empty())
+        return WinRect{};
+    // (at its own size at its place in the area: over a copy of the scaled scene there, not over the screen's memory)
+    const bool right = x + s.width / 2 > W / 2, bottom = y > H / 2;
+    const int sx = std::max(0, right ? area_x + area_w - (W - x) : area_x + x);
+    const int sy = std::max(0, bottom ? area_y + area_h - (H - y) : area_y + y);
+    static std::vector<uint32_t> band;
+    band.resize(static_cast<size_t>(W) * s.height);
+    const uintptr_t row0 = reinterpret_cast<uintptr_t>(band.data()) - static_cast<uintptr_t>(sy) * W * 4;  // (sy's row: the band's first)
+    uint32_t *const under = reinterpret_cast<uint32_t *>(row0);
+    std::fill(band.begin(), band.end(), 0xff000000u);  // (what lies outside the area)
+    resample_rect(under, src, sx, sy, sx + s.width, sy + s.height);
+    return sprite_over(dst, under, sx, sy, s);
+}
+
+// (v01.65) A game's whole frame onto the screen: on one thread, or on four. The copy waits for memory most of the time, so
+// four may take more of the CPU from the game in all than one does; which it is, the first frames tell: ten each way in
+// turn, eight times. One thread is taken when it costs less in all and is through in 5 ms. WINEPS4_DIRECT_THREADS=1 or 4:
+// that, unasked.
+void direct_copy(uint32_t *dst, const uint32_t *src, bool scaled) {
+    static int threads = 0, frame = 0;
+    static bool was_scaled = false;
+    static double wall[2], work[2];
+    static const int given = std::atoi(env_get("WINEPS4_DIRECT_THREADS").c_str());
+    if (scaled != was_scaled)
+        was_scaled = scaled, threads = frame = 0, wall[0] = wall[1] = work[0] = work[1] = 0;
+    if (given == 1 || given == 4)
+        threads = given;
+    const int way = threads ? threads == 4 : frame / 10 % 2;
+    std::atomic<int64_t> spent{0};  // (nanoseconds, of all threads: they come before the games', so their time is work)
+    const auto rows = [&](int a, int b) {
+        const double from = now_seconds();
+        if (scaled) {
+            area_scale.rows(dst, W, src, area_x, area_x + area_w, a, b);
+        } else {
+            std::memcpy(dst + static_cast<size_t>(a) * W, src + static_cast<size_t>(a) * W, static_cast<size_t>(b - a) * W * 4);
+            __builtin_ia32_sfence();
+        }
+        spent += static_cast<int64_t>((now_seconds() - from) * 1e9);
+    };
+    const int top = scaled ? area_y : 0, bottom = scaled ? area_y + area_h : H;
+    const double from = now_seconds();
+    if (way)
+        parallel_rows(top, bottom, static_cast<size_t>(W) * H, rows);
+    else
+        rows(top, bottom);
+    if (threads)
+        return;
+    if (frame >= 20)  // (the first of each way: the frames' memory is seen for the first time)
+        wall[way] += now_seconds() - from, work[way] += spent * 1e-9;
+    if (++frame == 180) {
+        threads = work[0] < work[1] * 0.9 && wall[0] / 80 < 0.005 ? 1 : 4;
+        std::fprintf(stderr, "shell: a game's frame onto the screen: %.2f ms on one thread, %.2f ms on four (%.2f ms of them all): %d from now on%s\n",
+                     wall[0] / 80 * 1000, wall[1] / 80 * 1000, work[1] / 80 * 1000, threads, scaled ? " (Display Area below 100 %)" : "");
+    }
 }
 
 // (v01.12) Settings > Full-screen games shown directly (WINEPS4_FRAMES_DIRECT=0: off): a full-screen game's whole
@@ -10010,17 +10253,24 @@ bool present_direct(const Image &pointer, float px, float py, int hx, int hy) {
         setting = now;
         winwin_set_direct(now != "0");
     }
-    if (now == "0" || area_w != W || area_h != H || !quick_frame_allowed())
+    // (v01.65: with a Display Area below 100 % too: scaled straight from the game's memory)
+    const bool scaled = area_w != W || area_h != H;
+    if (now == "0" || !quick_frame_allowed(true))
         return false;
     uint32_t *const dst = screen_back_buffer();
-    if (!winwin_direct(dst, W, H, [](uint32_t *d, const uint32_t *s) {
-            parallel_rows(0, H, static_cast<size_t>(W) * H, [&](int a, int b) {
-                std::memcpy(d + static_cast<size_t>(a) * W, s + static_cast<size_t>(a) * W, static_cast<size_t>(b - a) * W * 4);
-                __builtin_ia32_sfence();
-            });
-            counter_over(d, s, counter.x, counter.y);
+    if (!winwin_direct(dst, W, H, [&](uint32_t *d, const uint32_t *s) {
+            if (scaled)
+                black_around_area(d);
+            direct_copy(d, s, scaled);
+            if (const Image &note = toast_sprite(); !note.empty())
+                sprite_on(d, s, scaled, note, std::max(0, W - 16 - note.width + SHADOW), H - TASKBAR_H - 16 - 56 - SHADOW);
+            sprite_on(d, s, scaled, counter.sprite, counter.x, counter.y);  // (last: it lies over the toast's shadow)
         }))
         return false;
+    if (scaled) {
+        px = area_x + px * area_w / W;
+        py = area_y + py * area_h / H;
+    }
     const int ox = static_cast<int>(px) - hx, oy = static_cast<int>(py) - hy;
     for (int y = 0; y < pointer.height; y++) {
         const int sy = oy + y;
@@ -10053,15 +10303,7 @@ void present(const Canvas &scene, const Image &pointer, float px, float py, int 
                 __builtin_ia32_sfence();
             });
         } else {
-            for (int y = 0; y < H; y++) {
-                uint32_t *row = dst + static_cast<size_t>(y) * W;
-                if (y < area_y || y >= area_y + area_h) {
-                    std::fill(row, row + W, 0xff000000u);
-                } else {
-                    std::fill(row, row + area_x, 0xff000000u);
-                    std::fill(row + area_x + area_w, row + W, 0xff000000u);
-                }
-            }
+            black_around_area(dst);
             resample_rect(dst, src, area_x, area_y, area_x + area_w, area_y + area_h);
         }
     } else {
@@ -10094,22 +10336,7 @@ void present(const Canvas &scene, const Image &pointer, float px, float py, int 
     state.all = false;
     state.rects.clear();
     // (v01.56) the frame counter, under the pointer
-    if (!scaled) {
-        state.counter = counter_over(dst, src, counter.x, counter.y);
-    } else if (const Image &s = counter.sprite; s.empty()) {
-        state.counter = WinRect{};
-    } else {
-        // (at its own size at its place in the area: over a copy of the scaled scene there, not over the screen's memory)
-        const bool right = counter.x > W / 2, bottom = counter.y > H / 2;
-        const int sx = right ? area_x + area_w - (W - counter.x) : area_x + counter.x;
-        const int sy = bottom ? area_y + area_h - (H - counter.y) : area_y + counter.y;
-        static std::vector<uint32_t> band;
-        band.resize(static_cast<size_t>(W) * s.height);
-        const uintptr_t row0 = reinterpret_cast<uintptr_t>(band.data()) - static_cast<uintptr_t>(sy) * W * 4;  // (sy's row: the band's first)
-        uint32_t *const under = reinterpret_cast<uint32_t *>(row0);
-        resample_rect(under, src, sx, sy, sx + s.width, sy + s.height);
-        state.counter = counter_over(dst, under, sx, sy);
-    }
+    state.counter = sprite_on(dst, src, scaled, counter.sprite, counter.x, counter.y);
     if (scaled) {
         px = area_x + px * area_w / W;
         py = area_y + py * area_h / H;
@@ -10660,7 +10887,7 @@ void draw_quick_sheet(Canvas &c, int x, int y, const std::string &title, const I
     const int dx = x - r.x, dy = y - r.y;
     int tx = x + 28;
     if (cover) {
-        c.draw_image(*cover, tx, y + 26);
+        c.blit(*cover, tx, y + 26);
         tx += cover->width + 22;
     } else {
         c.fill_round_rect(tx, y + 38, 90, 90, 14, HOVER);
@@ -10789,6 +11016,7 @@ bool updates_step(double t) {
         runs = !programs_running.empty();
     }
     updates_turn(ps4_wine_ready() != 0, runs);
+    programs_run = runs;
     const bool program_in_front = !lib.shown && !desktop_in_front() && winwin_active();
     // (its window isn't there yet, and it comes over the Library)
     const bool program_comes = runs && lib.shown && lib.following;
@@ -10836,7 +11064,7 @@ extern "C" void ps4_shell_output(const char *text, size_t len) {
         if (output_pending.size() < (4u << 20))  // (4 MiB at most while the desktop's loop is away)
             output_pending.append(text, len);
     }
-    program_changed = true;
+    output_changed = true;  // (v01.65: up to v01.64 each line in wine.log had the whole screen drawn, before a game's threads)
 }
 
 extern "C" void ps4_shell_status(const char *text) {
@@ -10848,6 +11076,7 @@ extern "C" void ps4_shell_status(const char *text) {
 extern "C" void ps4_shell_program_exited(int pid, int code) {
     last_exit_code = code;
     last_exit_pid = pid;
+    exits++;
     if (pid > 0 && pid == tricks_pid.load()) {
         tricks_code = code;
         tricks_ended = true;
@@ -10857,13 +11086,7 @@ extern "C" void ps4_shell_program_exited(int pid, int code) {
         auto it = programs_running.find(pid);
         if (it == programs_running.end())
             return;  // (not one the desktop started)
-        // (v01.52) DXGI_ERROR_DEVICE_HUNG: port/ps4_wine_port.c's ac_ps4_gpu_hung ended it
-        if (static_cast<uint32_t>(code) == 0x887a0006u)
-            last_ended = it->second + " stopped the GPU, so WinePS4 closed it";
-        else
-            last_ended = it->second + " ended (exit code " + std::to_string(code) + ")";
-        last_ended_code = code;
-        ended_toasts.push_back(last_ended);
+        note_end(it->second, code);
         programs_running.erase(it);
     }
     program_changed = true;
@@ -10904,6 +11127,7 @@ extern "C" void ps4_shell_run(const char *) {
                 launch(a);
         }
     }
+    ps4_start_step("the screen is open");
     input_open();
     winwin_start();
     gamepad_start();  // (programs' controllers: winebus connects)
@@ -10929,6 +11153,8 @@ extern "C" void ps4_shell_run(const char *) {
     Canvas scene(W, H);
     metrics = &scene;
     bool dirty = true, programs_dirty = false, direct_shown = false;
+    Image fade_from;  // (v01.65: the screen before, while the next one comes over it)
+    double fade_since = 0;
     int last_minute = -1;
     double last = now_seconds(), last_job_frame = 0;
     float last_px = -1, last_py = -1;
@@ -10986,13 +11212,33 @@ extern "C" void ps4_shell_run(const char *) {
         release_wine_buttons(qmenu.open ? ~0u : ~last_input.held & (live ? ~in.released : ~0u));
 
         ps4_desktop_phase("taking the programs' output");
+        if (output_changed.exchange(false)) {
+            take_output();
+            if (!lib.shown && !winwin_full_screen() &&
+                std::any_of(windows.begin(), windows.end(), [](const Window &w) { return w.kind == Kind::Terminal && !w.minimized; }))
+                dirty = true;
+        }
         if (program_changed.exchange(false)) {
             dirty = true;
             take_output();
-            std::lock_guard lock(program_lock);
-            if (!ended_toasts.empty()) {
-                toast = Toast{ended_toasts.back(), t + 5};
-                ended_toasts.clear();
+            std::pair<std::string, std::string> failed;
+            {
+                std::lock_guard lock(program_lock);
+                if (!ended_toasts.empty()) {
+                    toast = Toast{ended_toasts.back(), t + 5};
+                    ended_toasts.clear();
+                }
+                if (!start_errors.empty()) {
+                    failed = start_errors.front();
+                    start_errors.pop_front();
+                    program_changed = !start_errors.empty();
+                }
+            }
+            if (!failed.second.empty()) {  // (v01.65: from the thread that starts programs)
+                lib.following = false, lib.last_launch.clear();
+                lib.starting.clear();
+                toast.text.clear();
+                show_message(failed.first, failed.second);
             }
         }
         {
@@ -11084,20 +11330,40 @@ extern "C" void ps4_shell_run(const char *) {
             dirty = true;
         if (library_covers_changed() && (lib.shown || qmenu.open))  // (the quick menu shows the game's)
             dirty = true;
+        if (library_step(t))
+            dirty = true;
         if (lib.shown)
             programs_dirty = false;  // (their windows are under it: nothing to show)
         // the programs' figures once a second (their taskbar icons; Task Manager shows them changing)
         const double figures_before = processes_when;
         refresh_processes();
-        if (processes_when != figures_before &&
-            std::any_of(windows.begin(), windows.end(), [](const Window &w) { return w.kind == Kind::TaskManager && !w.minimized; }))
-            dirty = true;
+        if (processes_when != figures_before && !lib.shown && !winwin_full_screen()) {  // (v01.65: not under a game)
+            // (a program that came or went: its icon on the taskbar)
+            static std::vector<int> listed;
+            std::vector<int> now;
+            for (const ProcessView &v : process_views)
+                now.push_back(v.pid);
+            if (now != listed ||
+                std::any_of(windows.begin(), windows.end(), [](const Window &w) { return w.kind == Kind::TaskManager && !w.minimized; }))
+                dirty = true;
+            listed.swap(now);
+            // (v01.65) a controller, mouse or keyboard that came or went, a shortcut a program put on the desktop: until now
+            // the log's line about it had the screen drawn
+            static std::vector<std::string> shown;
+            std::vector<std::string> has{in.pad ? "pad" : "", in.mouse ? "mouse" : "", hwkeyboard_connected() ? "keyboard" : ""};
+            for (const Entry &e : desktop_files())
+                has.push_back(e.path);
+            if (has != shown)
+                dirty = true;
+            shown.swap(has);
+        }
         if (processes_when != figures_before && quick_program_ended())
             dirty = true;
         // the controllers: the program's in front (game mode), else the pointer's
         ps4_desktop_phase("giving the controllers");
         if (update_game_mode(in, t))
             dirty = true;
+        ps4_desktop_phase("handling clicks");
         // OPTIONS + the touch pad's button held a second (v00.83): the program in front is asked to close, as
         // Alt+F4 does; the same again within 10 s while it still runs ends it (Task Manager's End task)
         if (in.pad_close && live) {
@@ -11656,8 +11922,37 @@ extern "C" void ps4_shell_run(const char *) {
 
         ps4_desktop_phase("the performance log");
         perf_tick(t);
+        if (cursor->empty() && cursor == last_cursor)
+            last_px = in.x, last_py = in.y;  // (v01.65: one that isn't drawn: a game looked around with the mouse was copied again for each move)
         const bool pointer_moved = in.x != last_px || in.y != last_py || cursor != last_cursor || cursor_sig != last_cursor_sig;
-        const bool counter_changed = counter_tick(t);  // (v01.56: put over the scene as the pointer is, the scene as it was)
+        bool counter_changed = counter_tick(t);  // (v01.56: put over the scene as the pointer is, the scene as it was)
+        // (v01.65) one screen of the Library's going over into the next, or into the desktop
+        if (view_fades) {
+            view_fades = false;
+            if (library_motion() && !direct_shown && !winwin_full_screen())
+                fade_from = scene.snapshot(), fade_since = t;
+        }
+        if (!fade_from.empty()) {
+            dirty = true;
+            if (t - fade_since > 0.2 || (!lib.shown && winwin_full_screen()))
+                fade_from = Image{};
+        }
+        // (v01.65) only the line that moves while a program starts
+        bool line_moved = false;
+        if (libview::Box line; !dirty && lib.shown && !gpage.open && !lib.starting.empty() && !menu.open && !dialog.open && !qmenu.open &&
+                               toast.text.empty() && !job.running && libview::draw_starting(scene, t, line)) {
+            scene_changed(WinRect{line.x, line.y, line.w, line.h});
+            line_moved = true;
+        }
+        // (v01.65) a game's frames shown straight: one that is on the screen already isn't copied again because a window
+        // under it changed, and a counter's new figure goes with the game's next frame while those keep coming
+        static double direct_at = 0;
+        if (!dirty && direct_shown && programs_dirty && quick_frame_allowed(true) && winwin_direct_shown())
+            programs_dirty = false, perf.same++;
+        if (!dirty && direct_shown && !programs_dirty && counter_changed && !pointer_moved && t - direct_at < 0.1)
+            counter_changed = false;
+        if (programs_dirty)
+            direct_at = t;
         const double direct_from = now_seconds();
         if (!dirty && (programs_dirty || ((pointer_moved || counter_changed) && direct_shown)) && present_direct(*cursor, in.x, in.y, hx, hy)) {
             // (v01.12) a full-screen game's frame straight from its memory to the screen
@@ -11683,14 +11978,18 @@ extern "C" void ps4_shell_run(const char *) {
                     scene_changed(r);
             } else {
                 draw_scene(scene);
+                if (!fade_from.empty())
+                    libview::over(scene, fade_from, static_cast<float>((t - fade_since) / 0.2));
                 scene_changed();
             }
             dirty = programs_dirty = false;
             ps4_desktop_phase("presenting");
             present(scene, *cursor, in.x, in.y, hx, hy);
+            if (static bool told = false; !told)
+                told = true, ps4_start_step("first picture");
             perf_frame(now_seconds() - drawn_from, quick);
             last_px = in.x, last_py = in.y, last_cursor = cursor, last_cursor_sig = cursor_sig;
-        } else if (pointer_moved || counter_changed) {
+        } else if (pointer_moved || counter_changed || line_moved) {
             ps4_desktop_phase("presenting the pointer");
             present(scene, *cursor, in.x, in.y, hx, hy);
             last_px = in.x, last_py = in.y, last_cursor = cursor, last_cursor_sig = cursor_sig;

@@ -99,6 +99,9 @@ std::atomic<bool> changed{false};
 std::mutex &frame_wait_lock = *new std::mutex;
 std::condition_variable &frame_wait = *new std::condition_variable;
 std::atomic<bool> direct_frames{true};  // (v01.12) Settings: whole-screen frames held and shown straight
+uint64_t direct_window = 0;  // (lock) (v01.65) the frame winwin_direct showed last: its window, its program's memory, its number
+const ps4_frame_shm *direct_shm = nullptr;
+uint32_t direct_count = 0;
 bool layout_changed = true;  // (lock) a window came, went, moved, changed, was raised: winwin_patch can't
 std::vector<WinTextEvent> text_events;  // (PS4_DISPLAY_TEXT) until the desktop takes them
 
@@ -262,12 +265,28 @@ void handle(const ps4_display_header &m, std::vector<uint8_t> &data) {
     if (m.type == PS4_DISPLAY_PIXELS)
         to_canvas(reinterpret_cast<uint32_t *>(data.data()), data.size() / 4, m.flags & PS4_PIXELS_RGBA);
     std::lock_guard guard(lock);
-    if (m.type != PS4_DISPLAY_PIXELS && m.type != PS4_DISPLAY_TEXT)
+    // (v01.65: a cursor is drawn over the scene, the desktop compares it itself; and a title only when it is another one)
+    if (m.type == PS4_DISPLAY_TITLE) {
+        const auto it = windows.find(m.hwnd);
+        if (it == windows.end() || it->second.title != std::string(data.begin(), data.end()))
+            layout_changed = true;
+    } else if (m.type != PS4_DISPLAY_PIXELS && m.type != PS4_DISPLAY_TEXT && m.type != PS4_DISPLAY_CURSOR &&
+               m.type != PS4_DISPLAY_WINDOW) {
         layout_changed = true;
+    }
     switch (m.type) {
     case PS4_DISPLAY_WINDOW: {
+        // (v01.65: Windows tells where a window is each time it is asked to put it there, and some games ask every frame:
+        // the scene is drawn whole only when something about it is new)
+        const bool known = windows.count(m.hwnd) != 0;
         WinWindow &w = windows[m.hwnd];
         const bool was_visible = w.flags & PS4_WINDOW_VISIBLE;
+        if (known && w.pid == m.pid && w.flags == m.flags && w.x == m.left && w.y == m.top && w.w == m.right - m.left &&
+            w.h == m.bottom - m.top && w.client_left == m.client_left && w.client_top == m.client_top &&
+            w.caption_bottom == ((m.flags & PS4_WINDOW_CAPTION) ? m.caption_bottom : 0) &&
+            (m.width <= 0 || m.height <= 0 || (w.bw == m.width && w.bh == m.height)))
+            return;
+        layout_changed = true;
         w.pid = m.pid;
         w.flags = m.flags;
         w.x = m.left, w.y = m.top, w.w = m.right - m.left, w.h = m.bottom - m.top;
@@ -692,8 +711,8 @@ bool winwin_full_screen() {
 // memory onto the screen: one copy of the frame (it went window -> scene -> screen before)
 bool winwin_direct(uint32_t *dst, int sw, int sh, const std::function<void(uint32_t *, const uint32_t *)> &copy) {
     std::lock_guard guard(lock);
-    if (layout_changed)
-        return false;
+    // (v01.65: also when a window changed since the scene was drawn: the top one is looked at here each time, and the scene
+    // is drawn whole when the desktop draws again. A cursor, a title or a window behind a game cost one of its frames 10-16 ms)
     const auto list = stacked();
     if (list.empty())
         return false;
@@ -703,9 +722,17 @@ bool winwin_direct(uint32_t *dst, int sw, int sh, const std::function<void(uint3
         return false;
     copy(dst, shm_pixels(*top));
     shm_shown(*top);
+    direct_window = list.back().first, direct_shm = top->shm, direct_count = top->shm_count;
     auto own = windows.find(list.back().first);
     own->second.dx0 = own->second.dx1 = 0;  // (the scene isn't it: the desktop draws it whole when it draws again)
     return true;
+}
+
+bool winwin_direct_shown() {
+    std::lock_guard guard(lock);
+    const auto list = stacked();
+    return !list.empty() && list.back().first == direct_window && list.back().second->shm && list.back().second->shm == direct_shm &&
+           list.back().second->shm_count == direct_count && is_full_screen(*list.back().second);
 }
 
 void winwin_set_direct(bool on) {
@@ -737,7 +764,9 @@ bool winwin_patch(ps4ui::Canvas &c, int taskbar_top, int shadow, std::vector<Win
         const int left = std::max(0, w->x + f.border), right = std::min(cw, w->x + std::min(w->w, w->bw) - f.border);
         const int top = std::max({0, w->y, w->caption_bottom});
         const int bottom = std::min({ch, full ? ch : taskbar_top,
-                                     w->y + std::min(w->h, w->bh) - std::max(f.border, rounded ? CORNER : 0)});
+                                     // (v01.65: a border of 3 or more keeps the client's pixels out of the rounded corners:
+                                     // every frame of a game in a window had the whole desktop drawn)
+                                     w->y + std::min(w->h, w->bh) - (rounded && f.border < 3 ? CORNER : f.border)});
         Patch p{w, w->x + w->dx0, w->y + w->dy0, w->x + w->dx1, w->y + w->dy1};
         p.x0 = std::max(p.x0, std::max(0, w->x)), p.y0 = std::max(p.y0, std::max(0, w->y));
         p.x1 = std::min(p.x1, std::min(cw, w->x + w->w)), p.y1 = std::min(p.y1, std::min(ch, w->y + w->h));

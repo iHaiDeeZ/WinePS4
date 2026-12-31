@@ -56,7 +56,7 @@ int ps4_frame_report_on( void ) { return 0; }
 #define SAMPLES        32768
 #define MODULES        256
 #define WAITS          5
-#define KINDS          160
+#define KINDS          520   /* (ntdll's PS4_CROSSING_KINDS, 512, and the line for those not counted by kind) */
 #define MINUTE         6     /* (blocks) */
 #define MINUTE_PLACES  8192
 #define MINUTE_LINES   4

@@ -31,7 +31,9 @@ static pthread_mutex_t dirs_lock = PTHREAD_MUTEX_INITIALIZER;
  * clean-up after an update). Each folder remembered is also appended to a log as a "dev ino path"
  * line; a process that doesn't know a descriptor reads what the others added since it last looked.
  * The desktop empties it at every start (ps4_dirs_reset). */
+#ifndef FOLDER_LOG  /* (tests/dirs.c has its own) */
 #define FOLDER_LOG "/data/WinePS4/.folders"
+#endif
 
 static pthread_mutex_t log_lock = PTHREAD_MUTEX_INITIALIZER;
 static off_t log_read_pos;  /* how far this process has read the log */
@@ -157,6 +159,43 @@ static int find_path( const struct stat *st, char *out, size_t size )
     return found;
 }
 
+/* (v01.65) does the path still lead to that folder? One renamed by another process (wineserver) has its new name in
+ * the shared log only, and the number of a deleted one may be another folder's by now: the list of files came from the
+ * wrong folder, or was empty */
+static int is_folder( const char *path, const struct stat *st )
+{
+    struct stat now;
+    if (stat( path, &now ) || !S_ISDIR( now.st_mode )) return 0;
+    return now.st_dev == st->st_dev && now.st_ino == st->st_ino ? 1 : -1;  /* (-1: a folder, but another one) */
+}
+
+/* The newest path in the shared log that still is this folder: one renamed and renamed back has nothing new in the log,
+ * and this process's table may have it under a name between */
+static int log_path_for( const struct stat *st, char *out, size_t size )
+{
+    char line[1200], path[1100];
+    unsigned long long dev, ino;
+    int at, found = 0;
+    FILE *f;
+
+    pthread_mutex_lock( &log_lock );
+    if ((f = fopen( FOLDER_LOG, "r" )))
+    {
+        while (fgets( line, sizeof(line), f ))
+        {
+            line[strcspn( line, "\n" )] = 0;
+            at = 0;
+            if (sscanf( line, "%llx %llx %n", &dev, &ino, &at ) != 2 || !at || line[at] != '/' ||
+                (dev_t)dev != st->st_dev || (ino_t)ino != st->st_ino) continue;
+            if (snprintf( path, sizeof(path), "%s", line + at ) >= (int)sizeof(path) || is_folder( path, st ) <= 0) continue;
+            if (snprintf( out, size, "%s", path ) < (int)size) found = 1;
+        }
+        fclose( f );
+    }
+    pthread_mutex_unlock( &log_lock );
+    return found;
+}
+
 /* the path of the folder open as fd, in out */
 static int dir_path( int fd, char *out, size_t size )
 {
@@ -165,10 +204,16 @@ static int dir_path( int fd, char *out, size_t size )
 
     if (fstat( fd, &st ) == -1) return -1;
     if (!S_ISDIR( st.st_mode )) { errno = ENOTDIR; return -1; }
-    if (!(found = find_path( &st, out, size )))
+    if (!(found = find_path( &st, out, size ) && is_folder( out, &st ) > 0))
     {
         read_shared();
-        found = find_path( &st, out, size );
+        if ((found = find_path( &st, out, size )) && is_folder( out, &st ) <= 0 && !log_path_for( &st, out, size ) &&
+            !is_folder( out, &st ))
+        {
+            errno = ENOENT;  /* (deleted while it was open) */
+            return -1;
+        }
+        /* (another folder there, and the log knows none better: that, as ever) */
     }
     if (!found)
     {

@@ -327,8 +327,9 @@ static void control_event( int fd )
     else
     {
         kill( pid, SIGKILL );  /* (a socket closed early: what is left of it) */
-        outside_pool = ~0ull;  /* (its memory is free again: the next figure tells) */
-        fprintf( stderr, "wineps4: process %d outside the 7 had backed %llu MiB of Wine's memory\n", pid, memory >> 20 );
+        if (local_id < 0) outside_pool = ~0ull;  /* (its memory is free again: the next figure tells) */
+        fprintf( stderr, "wineps4: process %d%s had backed %llu MiB of Wine's memory\n", pid,
+                 local_id < 0 ? " outside the 7" : "", memory >> 20 );
     }
     ps4_process_ended( pid, code );
 }
@@ -376,7 +377,11 @@ static void start_monitor( void )
 /* settings the desktop changes while programs run (Settings: the frame counter): every new process gets the
  * desktop's value of these, whatever its parent had (a game Steam starts has Steam's environment) */
 #define HOLD_ENV "WINEPS4_WEB_HOLD=1"  /* (v01.62) a held window's: it waits (Wine's ntdll/unix/server.c) */
-static const char *const live_env[] = { "DXVK_HUD", "WINEPS4_THREADS_RR", "WINEPS4_GUARD" };
+static const char *const live_env[] = { "DXVK_HUD", "WINEPS4_THREADS_RR", "WINEPS4_GUARD",
+    /* (v01.65's, to compare a game with and without them while Steam stays open) */
+    "WINEPS4_PEEK_YIELD", "WINEPS4_GL_PACK_INVERT", "WINEPS4_SHADER_FIRST", "WINEPS4_FIRST_PRIORITY", "WINEPS4_DINPUT_POLL",
+    "WINEPS4_HEAP_TRIM", "WINEPS4_DIRECT_LAST_MB",
+    "WINEPS4_CHILD_ENV", "WINEPS4_GAME_DLLS", "WINEPS4_GAME_FIXES" };
 
 static int live_env_var( const char *var )
 {
@@ -539,7 +544,7 @@ static int start_local( const char *bin, int *sock, int *id_out, int *pid_out )
     if (!read_msg( sv[0], &msg, LOCAL_TIMEOUT_MS ) || msg.magic != MSG_HELLO)
     {
         fprintf( stderr, "wineps4: local process %d did not answer\n", id );
-        sceSystemServiceKillLocalProcess( app_id, id );
+        end_process( id, 0 );  /* (v01.65: on the thread for it; the PS4 can take seconds over this) */
         close( sv[0] );
         close( sv[1] );
         if (local_state) return 0;
@@ -975,6 +980,8 @@ int ps4_local_spawn( char *const argv[], char *const envp[], int fd0, int fd1, i
     if (held) fprintf( stderr, "wineps4: light mode: %s (process %d) waits\n", image_name( image ), pid );
     ps4_child_started( pid, image );
     if (wake[1] != -1) write( wake[1], "", 1 );
+    /* (v01.65: WinePS4 closes meanwhile, and this one isn't among those it ended) */
+    if (__atomic_load_n( &ps4_ending, __ATOMIC_SEQ_CST )) end_process( id, pid );
     ret = pid;
     goto done;
 
@@ -1003,6 +1010,16 @@ int ps4_local_kill_all( void )
     pthread_mutex_unlock( &locals_lock );
     for (i = 0; i < n; i++) end_process( ids[i], pids[i] );
     return n;
+}
+
+/* (v01.65) The desktop has crashed: those the PS4 does not end with the app, at once. No lock: the crash may hold it.
+ * (Not outside_pids: its unused places are 0, and kill( 0 ) is the caller's own process group.) */
+void ps4_outside_kill_now( void )
+{
+    int i;
+
+    for (i = 0; i < local_count && i < (int)(sizeof(locals) / sizeof(locals[0])); i++)
+        if (locals[i].local_id < 0 && locals[i].pid > 0) kill( locals[i].pid, SIGKILL );
 }
 
 /* (v01.64) the ones outside the 7, first of all as WinePS4 closes, by the kernel's hand alone: what they held is the

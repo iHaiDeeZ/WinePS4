@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cerrno>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <ctime>
 #include <mutex>
@@ -37,6 +38,7 @@ struct Rumble {
 std::mutex lock;
 std::vector<int> clients;            // the buses connected (one, normally: MountMgr's winedevice.exe)
 PadState states[PS4_PAD_COUNT];      // what was sent last
+double sent_at[PS4_PAD_COUNT];       // and when
 Rumble rumbles[PS4_PAD_COUNT];
 
 ps4_pad_message message_of(int index, const PadState &s) {
@@ -171,6 +173,23 @@ void gamepad_set(int index, const PadState &state) {
         return;
     if (!states[index].connected && !state.connected)
         return;
+    // (v01.65) A stick that is held never stands quite still, and every report costs Windows' side some 33 requests to
+    // wineserver, before the game's threads: a difference of under 1 % of a stick's way, with nothing else new, waits up to
+    // 100 ms for a larger one. WINEPS4_PAD_EXACT=1: every difference at once, as before.
+    static const bool exact = [] {
+        const char *v = std::getenv("WINEPS4_PAD_EXACT");
+        return v && !std::strcmp(v, "1");
+    }();
+    const PadState &was = states[index];
+    const auto near = [](int a, int b) { return std::abs(a - b) <= 300; };
+    timespec now{};
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    const double t = now.tv_sec + now.tv_nsec / 1e9;
+    if (!exact && was.connected == state.connected && was.buttons == state.buttons && was.left_trigger == state.left_trigger &&
+        was.right_trigger == state.right_trigger && near(was.lx, state.lx) && near(was.ly, state.ly) && near(was.rx, state.rx) &&
+        near(was.ry, state.ry) && t - sent_at[index] < 0.1)
+        return;
+    sent_at[index] = t;
     states[index] = state;
     const ps4_pad_message m = message_of(index, state);
     for (size_t i = 0; i < clients.size();) {

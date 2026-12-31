@@ -38,6 +38,10 @@ WINE_DEFAULT_DEBUG_CHANNEL(wgl);
 
 #ifdef SONAME_LIBEGL
 
+#ifndef GL_PACK_INVERT_MESA
+#define GL_PACK_INVERT_MESA 0x8758
+#endif
+
 static const struct egl_platform *egl;
 static const struct opengl_funcs *funcs;
 static const struct opengl_drawable_funcs ps4drv_drawable_funcs;
@@ -48,6 +52,7 @@ struct ps4_gl_drawable
     int                    width, height;  /* the pbuffer's */
     unsigned char         *pixels;         /* the frame read back (rows bottom-up, as OpenGL has them) */
     size_t                 pixels_size;
+    int                    upright;        /* (v01.65) Mesa turns the frame while it reads it: 1; -1: not known yet */
     unsigned char         *row;            /* one row, for turning the frame upright */
     struct timespec        last_swap;      /* (pacing to 60 frames a second with a swap interval) */
 };
@@ -147,7 +152,7 @@ static BOOL ps4drv_drawable_swap( struct opengl_drawable *base )
 {
     struct ps4_gl_drawable *gl = impl_from_opengl_drawable( base );
     const size_t row_bytes = (size_t)gl->width * 4, size = row_bytes * gl->height;
-    GLint read_fbo = 0, pack_buffer = 0, alignment = 4, row_length = 0, skip_rows = 0, skip_pixels = 0, read_buffer = 0;
+    GLint read_fbo = 0, pack_buffer = 0, alignment = 4, row_length = 0, skip_rows = 0, skip_pixels = 0, read_buffer = 0, invert = 0;
     int y;
 
     if (!gl->width || !gl->height) return TRUE;
@@ -160,22 +165,34 @@ static BOOL ps4drv_drawable_swap( struct opengl_drawable *base )
         gl->pixels_size = size;
     }
 
+    /* (v01.65) not in OpenGL ES, which has no such state. WINEPS4_GL_PACK_INVERT=0: turned here, row by row, as before */
+    if (gl->upright < 0)
+    {
+        const char *env = getenv( "WINEPS4_GL_PACK_INVERT" ), *version = (const char *)funcs->p_glGetString( GL_VERSION );
+        gl->upright = !(env && !strcmp( env, "0" )) && version && strncmp( version, "OpenGL ES", 9 );
+    }
+
     funcs->p_glGetIntegerv( GL_READ_FRAMEBUFFER_BINDING, &read_fbo );
     funcs->p_glGetIntegerv( GL_PIXEL_PACK_BUFFER_BINDING, &pack_buffer );
     funcs->p_glGetIntegerv( GL_PACK_ALIGNMENT, &alignment );
     funcs->p_glGetIntegerv( GL_PACK_ROW_LENGTH, &row_length );
     funcs->p_glGetIntegerv( GL_PACK_SKIP_ROWS, &skip_rows );
     funcs->p_glGetIntegerv( GL_PACK_SKIP_PIXELS, &skip_pixels );
-    funcs->p_glGetIntegerv( GL_READ_BUFFER, &read_buffer );
+    if (gl->upright) funcs->p_glGetIntegerv( GL_PACK_INVERT_MESA, &invert );
     if (read_fbo) funcs->p_glBindFramebuffer( GL_READ_FRAMEBUFFER, 0 );
+    /* (v01.65: the default framebuffer's own. The program's framebuffer's was put back into this one, an OpenGL error at each
+     * frame that the program could see) */
+    funcs->p_glGetIntegerv( GL_READ_BUFFER, &read_buffer );
     if (pack_buffer) funcs->p_glBindBuffer( GL_PIXEL_PACK_BUFFER, 0 );
     funcs->p_glPixelStorei( GL_PACK_ALIGNMENT, 4 );
     funcs->p_glPixelStorei( GL_PACK_ROW_LENGTH, 0 );
     funcs->p_glPixelStorei( GL_PACK_SKIP_ROWS, 0 );
     funcs->p_glPixelStorei( GL_PACK_SKIP_PIXELS, 0 );
+    if (gl->upright) funcs->p_glPixelStorei( GL_PACK_INVERT_MESA, GL_TRUE );
     funcs->p_glReadBuffer( GL_BACK );
     funcs->p_glReadPixels( 0, 0, gl->width, gl->height, GL_BGRA, GL_UNSIGNED_BYTE, gl->pixels );
     funcs->p_glReadBuffer( read_buffer );
+    if (gl->upright) funcs->p_glPixelStorei( GL_PACK_INVERT_MESA, invert );
     funcs->p_glPixelStorei( GL_PACK_ALIGNMENT, alignment );
     funcs->p_glPixelStorei( GL_PACK_ROW_LENGTH, row_length );
     funcs->p_glPixelStorei( GL_PACK_SKIP_ROWS, skip_rows );
@@ -183,7 +200,7 @@ static BOOL ps4drv_drawable_swap( struct opengl_drawable *base )
     if (pack_buffer) funcs->p_glBindBuffer( GL_PIXEL_PACK_BUFFER, pack_buffer );
     if (read_fbo) funcs->p_glBindFramebuffer( GL_READ_FRAMEBUFFER, read_fbo );
 
-    for (y = 0; y < gl->height / 2; y++)  /* (OpenGL's rows are bottom-up) */
+    for (y = 0; !gl->upright && y < gl->height / 2; y++)  /* (OpenGL's rows are bottom-up) */
     {
         unsigned char *top = gl->pixels + (size_t)y * row_bytes, *bottom = gl->pixels + (size_t)(gl->height - 1 - y) * row_bytes;
         memcpy( gl->row, top, row_bytes );
@@ -232,6 +249,7 @@ static BOOL ps4drv_surface_create( HWND hwnd, int format, struct opengl_drawable
     gl = opengl_drawable_create( sizeof(*gl), &ps4drv_drawable_funcs, format, client );
     client_surface_release( client );
     if (!gl) return FALSE;
+    gl->upright = -1;
     /* (a pbuffer has its back buffer only: the front one is it too) */
     gl->base.buffer_map[0] = GL_BACK_LEFT;
     gl->base.buffer_map[1] = GL_BACK_RIGHT;
