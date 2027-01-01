@@ -3835,6 +3835,12 @@ From v01.65's log of the Pro (.137), 2027-01-01 (logs/v01.65-137): GTA IV 5 minu
     every file, so the name is looked for too.
   - Shown on Linux with such records added (tests/deadentries.sh): v01.65's Wine ends DXSETUP with 1 and the same line in its log, the fixed one
     with 0. Not seen on the PS4 yet.
+- **Files had the same fault** (found in the review before the push): a folder with such a record couldn't be copied or deleted for good ("Could not
+  read ..."), nor the Recycle Bin emptied, and the deleted file stayed in the list. shell/fileops.cpp names_in() lists a folder for all of these now;
+  so do "Remove WinePS4's files" and the look for a program's path in other capitals, which could stop at the deleted name. tests/fileops.sh: the
+  old code fails it.
+- tests/fastsync.c "twice" stood still on a busy PC: a thread that came 20 ms late was taken for one left asleep, and the extra SetEvent put the
+  rounds out of step. It waits 2 s now, gives no extra one, and ends after 50 s.
 - GTA IV: 30-60 frames a second in the game, the GPU busy 29-45% of the time, the desktop and wineserver 2-3% of the CPU (v01.57: 5%). Whether it is
   faster or slower than v01.57/v01.61 isn't settled: other scenes.
 - The log ends at 540 s, 4 s after Bully.exe started, with no closing line, crash.log or hang.log, and no entry in the PS4's error history. Not known

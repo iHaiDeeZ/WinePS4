@@ -1,6 +1,7 @@
 /* For tests/deadentries.sh: gives Wine on Linux the dead records the PS4's file system (UFS) leaves in a folder. A file deleted from a
  * folder named in $DEAD_ENTRIES_IN (a part of its path) shows in it from then on with inode 0, as UFS has it where the file
- * was the first of its 512 bytes, and as the PS4's toolchain's readdir hands it on. $DEAD_ENTRIES_LOG: the names deleted. */
+ * was the first of its 512 bytes, and as the PS4's toolchain's readdir hands it on. $DEAD_ENTRIES_LOG: the names deleted
+ * ("(none)": a record without a name). */
 #define _GNU_SOURCE
 #include <dirent.h>
 #include <dlfcn.h>
@@ -97,6 +98,7 @@ struct dirent *readdir( DIR *dir )
     {
         memset( &open_dirs[i].de, 0, sizeof(open_dirs[i].de) );
         snprintf( open_dirs[i].de.d_name, sizeof(open_dirs[i].de.d_name), "%s", open_dirs[i].next );
+        if (!strcmp( open_dirs[i].next, "(none)" )) open_dirs[i].de.d_name[0] = 0;
         open_dirs[i].de.d_type = DT_REG;
         open_dirs[i].de.d_reclen = sizeof(open_dirs[i].de);
         open_dirs[i].next += strlen( open_dirs[i].next ) + 1;

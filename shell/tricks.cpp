@@ -204,8 +204,10 @@ bool check_finds(const std::string &spec, bool &found_native) {
             DIR *d = opendir(dir.c_str());
             if (!d)
                 continue;
+            struct stat st;  // (inode 0: a deleted file's record, or a network folder's file; NOTES.md, v01.66)
             while (dirent *e = readdir(d))
-                if (std::strcmp(e->d_name, ".") && std::strcmp(e->d_name, "..") && match(part.c_str(), e->d_name))
+                if (std::strcmp(e->d_name, ".") && std::strcmp(e->d_name, "..") && match(part.c_str(), e->d_name) &&
+                    (e->d_ino || !lstat((dir + "/" + e->d_name).c_str(), &st)))
                     next.push_back(dir + "/" + e->d_name);
             closedir(d);
         }

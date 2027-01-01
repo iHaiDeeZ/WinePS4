@@ -8,6 +8,7 @@
 #include <cstdio>
 #include <cstring>
 #include <mutex>
+#include <set>
 #include <thread>
 
 #include <dirent.h>
@@ -50,6 +51,37 @@ void add_done(long long n) {
     status.done += n;
 }
 
+} // namespace
+
+// The PS4's file system keeps a deleted file's record in its folder with inode 0 (NOTES.md, v01.66), and the toolchain's
+// readdir hands it on: such a name is left out if it isn't there. (ps4-kit gives every file of a network folder inode 0. A
+// name that can't be looked at for another reason stays: a copy must stop at it, not leave it out.)
+bool names_in(const std::string &path, std::vector<std::string> &names) {
+    names.clear();
+    DIR *dir = opendir(path.c_str());
+    if (!dir)
+        return false;
+    std::set<std::string> seen;  // (a deleted file made again is in the folder twice)
+    for (;;) {
+        errno = 0;
+        const dirent *e = readdir(dir);
+        if (!e)
+            break;
+        const std::string name = e->d_name;  // ("": an unused part of a folder that a file system check has mended)
+        struct stat st{};
+        if (name.empty() || name == "." || name == ".." ||
+            (!e->d_ino && lstat((path + "/" + name).c_str(), &st) != 0 && errno == ENOENT) || !seen.insert(name).second)
+            continue;
+        names.push_back(name);
+    }
+    const int error = errno;
+    closedir(dir);
+    errno = error;
+    return error == 0;
+}
+
+namespace {
+
 // bytes in files below path (or its size, a file)
 long long tree_size(const std::string &path, long long &items) {
     struct stat st{};
@@ -59,14 +91,10 @@ long long tree_size(const std::string &path, long long &items) {
     if (!S_ISDIR(st.st_mode))
         return st.st_size;
     long long total = 0;
-    if (DIR *dir = opendir(path.c_str())) {
-        while (dirent *e = readdir(dir)) {
-            if (!std::strcmp(e->d_name, ".") || !std::strcmp(e->d_name, ".."))
-                continue;
-            total += tree_size(path + "/" + e->d_name, items);
-        }
-        closedir(dir);
-    }
+    std::vector<std::string> names;
+    names_in(path, names);
+    for (const std::string &n : names)
+        total += tree_size(path + "/" + n, items);
     return total;
 }
 
@@ -116,19 +144,15 @@ std::string copy_tree(const std::string &from, const std::string &to) {
         return copy_file(from, to, st.st_mode);
     if (mkdir(to.c_str(), 0777) != 0 && errno != EEXIST)
         return why("Could not create", to);
-    DIR *dir = opendir(from.c_str());
-    if (!dir)
-        return why("Could not open", from);
-    std::string error;
-    while (dirent *e = readdir(dir)) {
-        if (!std::strcmp(e->d_name, ".") || !std::strcmp(e->d_name, ".."))
-            continue;
-        error = copy_tree(from + "/" + e->d_name, to + "/" + e->d_name);
+    std::vector<std::string> names;
+    if (!names_in(from, names))
+        return why("Could not read", from);
+    for (const std::string &n : names) {
+        const std::string error = copy_tree(from + "/" + n, to + "/" + n);
         if (!error.empty())
-            break;
+            return error;
     }
-    closedir(dir);
-    return error;
+    return {};
 }
 
 std::string remove_tree(const std::string &path) {
@@ -137,17 +161,12 @@ std::string remove_tree(const std::string &path) {
         return why("Could not read", path);
     set_current(path);
     if (S_ISDIR(st.st_mode)) {
-        if (DIR *dir = opendir(path.c_str())) {
-            std::vector<std::string> names;
-            while (dirent *e = readdir(dir))
-                if (std::strcmp(e->d_name, ".") && std::strcmp(e->d_name, ".."))
-                    names.push_back(e->d_name);
-            closedir(dir);
-            for (const std::string &n : names) {
-                const std::string error = remove_tree(path + "/" + n);
-                if (!error.empty())
-                    return error;
-            }
+        std::vector<std::string> names;
+        names_in(path, names);
+        for (const std::string &n : names) {
+            const std::string error = remove_tree(path + "/" + n);
+            if (!error.empty())
+                return error;
         }
         if (rmdir(path.c_str()) != 0)
             return why("Could not delete", path);

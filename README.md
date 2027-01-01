@@ -69,8 +69,8 @@ DLLs stand in for Windows'.
   Settings > Apps).
 
 **The Library and the quick menu**
-- **The Library**: your Steam games and programs as a grid of covers (Steam's own pictures, yours, or found on the
-  internet), with the chosen game's artwork behind them, the screen WinePS4 opens on. Cross starts a game.
+- **The Library**: your Steam games and programs as a grid of covers (Steam's own pictures, yours, or from v01.65 on
+  found on the internet, with the chosen game's artwork behind them), the screen WinePS4 opens on. Cross starts a game.
   Triangle opens its menu and **its own settings**: Windows version,
   processor cores, DXVK or Wine's Direct3D, a frame cap, vertical sync and more.
 - **Start without Steam**: a Steam game you own and installed on the console can start without the Steam client
@@ -200,24 +200,26 @@ the desktop: **Add to Library**), the last played first.
 |---|---|
 | D-pad, left stick | Choose a game |
 | Cross | Start it (a Steam game through Steam, or without Steam when its settings say so) |
-| Triangle, Square, OPTIONS | Its menu: Play, Start with or without Steam, **Game settings**, Open file location, Rename, Cover picture, Remove from Library; and Add a program, Show removed items, Read the list again, Desktop |
+| Triangle, Square, OPTIONS | Its menu: Play, Start with or without Steam, **Game settings**, Open file location, Rename, Cover picture (v01.65 on: Cover and background), Remove from Library; and Add a program, Show removed items, Read the list again, Desktop |
 | L1 / R1 | The previous / next page |
 | Circle | The desktop (Start > Library or the desktop's Library icon brings it back) |
 
 A game's window hides the Library, and when the game ends the Library comes back. Covers come from
 `/data/WinePS4/covers/` (named after the game's Steam app id, title or program, `.jpg` or `.png`), a `cover.jpg` next
-to the program, or Steam's own library pictures. For a game with none of these, WinePS4 looks one up on the internet:
-it sends the game's title (for a Steam game, its number) to Steam's store, and to Wikipedia when Steam doesn't have
-the game. It does so only while no program runs, and keeps what it finds in `covers/auto/`. A wrong cover: put your
-own in `covers/`, which always goes first. Settings > Diagnostics > **Covers from the internet** turns it off;
-**Library animations** there turns the movement off. Both are in the Library's menu too. A game without any picture
-shows its program's icon.
+to the program, or Steam's own library pictures. A game without any picture shows its program's icon.
+
+From v01.65 on, WinePS4 looks on the internet for what a game lacks here, a cover or a background picture: it sends the
+game's title (for a Steam game, its number) to Steam's store, and the title to Wikipedia when the cover is missing and
+Steam doesn't have the game. It does so only while no program runs, and keeps what it finds in `covers/auto/`. A wrong
+cover or background: put your own in `covers/`, which always goes first (a background is named like the cover, with
+`-background` at the end). Settings > Diagnostics > **Covers from the internet** turns it off; **Library animations**
+there turns the movement off. Both are in the Library's menu too.
 
 **Game settings** (Triangle > Game settings) are a game's own: the Windows version it sees, its processor cores,
 DXVK or Wine's Direct3D, DXVK's frame counter, a frame cap, vertical sync, anisotropic filtering, any `dxvk.conf` line,
 **DLL overrides** (the game's own copy of a DLL or Wine's: the DLLs next to the game that Wine also has are listed,
-others can be added by name; by itself, WinePS4 takes a mod's `dinput8`, `version`, `winmm`, `winhttp`, `dsound`,
-`ddraw` or `opengl32` and the Visual C++ runtimes that lie beside a game), the Diagnostics switches that act in a program, **launch options** (`-windowed`,
+others can be added by name; from v01.65 on, WinePS4 by itself takes a mod's `dinput8`, `dinput`, `version`, `winmm`,
+`winhttp`, `dsound`, `ddraw` or `opengl32` and the Visual C++ runtimes that lie beside a game), the Diagnostics switches that act in a program, **launch options** (`-windowed`,
 `-d3d11`; for a Steam game, when it starts without Steam), and any environment variable. They
 apply the next time it starts. For every program at once, **Start > Wine config** opens Wine's own configuration.
 
@@ -412,7 +414,7 @@ Everything lives in **`/data/WinePS4/`**:
 - `ca-certificates.crt` (optional): your own list of root certificates, used instead of the package's.
 - `wine.log` (written again at every start), `hang.log`, `crash.log`, `boot-trace.log`: logs for bug reports. The last
   start's are `wine-prev.log`, `hang-prev.log` and `crash-prev.log`.
-- `launcher.log`, `start.log`: how far WinePS4's start came; a start that never showed a picture is kept as
+- `launcher.log`, `start.log` (v01.65 on): how far WinePS4's start came; a start that never showed a picture is kept as
   `start-failed.log`.
 
 **Removing it:** use **Settings > System > Remove WinePS4's files**, then delete the app. Don't delete
@@ -449,7 +451,7 @@ Chromium program in one process, but when seven programs run, close one before s
 **WinePS4 doesn't start, or closes before it shows anything.**
 [Open an issue](https://github.com/iHaiDeeZ/WinePS4/issues) with `launcher.log`, `start.log` and `start-failed.log`
 from `/data/WinePS4/` (those that are there), and `/data/ps4-kit/boot-trace.log`. The first start needs 1.5 GB of free
-space; WinePS4 says so when there is less.
+space; from v01.65 on, WinePS4 says so when there is less.
 
 **WinePS4 froze.**
 Close it from the PS4's home screen, then [open an issue](https://github.com/iHaiDeeZ/WinePS4/issues) with

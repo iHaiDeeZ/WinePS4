@@ -1,8 +1,8 @@
 # Building WinePS4
 
-WinePS4 builds on **[ps4-kit](https://github.com/iHaiDeeZ/ps4-kit)**, the shared PS4 base of these ports. v01.31 was
-built with ps4-kit `d01df4b` (since v00.72 it needs `dc7d7f0`: round robin threads and the starvation guard's watch of
-other processes; v00.71 was built with `56b3d86`). The steps below are how the release package is made, so the Wine changes and the build stay open to read.
+WinePS4 builds on **[ps4-kit](https://github.com/iHaiDeeZ/ps4-kit)**, the shared PS4 base of these ports. v01.64
+and later need ps4-kit `a591304` or newer (v01.31 was built with `d01df4b`, v00.71 with `56b3d86`). The steps below
+are how the release package is made, so the Wine changes and the build stay open to read.
 The build makes two images of the app: `wineps4.bin` and `wineps4-lite.bin` (without Mesa, for Windows' background
 programs and launchers); `app/package.sh` puts both in the package.
 
@@ -41,6 +41,9 @@ Everything runs in WSL (Ubuntu), with this repository at `~/wineps4` and ps4-kit
    `ps4-kit` branch, the Zink commits of OrbisWeb's `wisp-egl` branch, and one commit with OrbisWeb's static EGL
    changes (`git -C ~/ps4kit-build/src/mesa worktree add -b wineps4-gl ~/wineps4-build/src/mesa-gl ps4-kit`, then
    `git cherry-pick ps4-kit..wisp-egl` and that commit). `wineps4.bin` links it in place of the kit's Mesa build.
+   WinePS4's own later commits on that branch (`ac_ps4_quiesce`, among others) aren't in this repository yet;
+   `patches/mesa-ps4-*.patch`, which the script applies, go on top of them. So this step can't be repeated from this
+   repository alone.
 
 5. **DXVK 3.1.1**: its release from [github.com/doitsujin/dxvk](https://github.com/doitsujin/dxvk/releases),
    unpacked to `~/wineps4-build/dxvk-3.1.1`.

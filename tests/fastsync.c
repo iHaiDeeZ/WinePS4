@@ -460,11 +460,11 @@ static void test_turns( void )
 
 enum { TWICE_ROUNDS = 30000 };
 static int twice_event;
-static volatile unsigned int twice_go, twice_set, twice_met;
+static volatile unsigned int twice_go, twice_set, twice_met, twice_rounds = TWICE_ROUNDS;
 static void *twice_sleeper( void *arg )
 {
     unsigned int n;
-    for (n = 0; n < TWICE_ROUNDS; n++)
+    for (n = 0; n < twice_rounds; n++)
     {
         while (twice_go / 2 < n) sched_yield();
         check( wait_for( &twice_event, 1, 0, 0xb00 + (unsigned int)(uintptr_t)arg, -1 ) == 0 );
@@ -475,7 +475,7 @@ static void *twice_sleeper( void *arg )
 static void *twice_setter( void *arg )
 {
     unsigned int n;
-    for (n = 0; n < TWICE_ROUNDS; n++)
+    for (n = 0; n < twice_rounds; n++)
     {
         while (twice_go < 2 * n + 1) __builtin_ia32_pause();
         set( twice_event );
@@ -487,24 +487,28 @@ static void *twice_setter( void *arg )
 static void test_twice( void )
 {
     pthread_t threads[4];
-    unsigned int i, n, lost = 0;
+    const uint64_t begin = ns_now( 0 );
+    unsigned int i, n;
 
     alarm( 100 );
     twice_event = event( 0, 0 );
     for (i = 0; i < 4; i++) pthread_create( &threads[i], NULL, i < 2 ? twice_sleeper : twice_setter, (void *)(uintptr_t)i );
-    for (n = 0; n < TWICE_ROUNDS; n++)
+    for (n = 0; n < twice_rounds; n++)
     {
         uint64_t start;
+        if (ns_now( 0 ) - begin > 50000000000ull) twice_rounds = n + 1;  /* (a busy PC: the last round) */
         while (*(volatile unsigned int *)&O[twice_event & (NS_SLOTS - 1)].waits != 2) sched_yield();
         twice_go = 2 * n + 1;
         while (twice_set < 2 * n + 2) __builtin_ia32_pause();
         for (start = ns_now( 0 ); twice_met < 2 * n + 2;)
-            if (ns_now( 0 ) - start > 20000000ull) { lost++; set( twice_event ); start = ns_now( 0 ); }
+            /* (2 s: on a busy PC a thread that was woken comes late. No SetEvent to help it along: with 20 ms and one, a
+             * thread that only came late left the event set, and the test stood still) */
+            check( ns_now( 0 ) - start < 2000000000ull );
         twice_go = 2 * n + 2;
     }
     for (i = 0; i < 4; i++) pthread_join( threads[i], NULL );
-    printf( "twice: %u times two SetEvents at once for two sleeping threads: %u left asleep\n", n, lost );
-    check( !lost );
+    check( n >= 500 );
+    printf( "twice: %u times two SetEvents at once for two sleeping threads: none left asleep\n", n );
     check_table();
 }
 

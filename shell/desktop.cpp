@@ -1190,14 +1190,13 @@ std::vector<Entry> list_dir(const std::string &path) {
             list.push_back(e);
         return list;
     }
-    DIR *dir = opendir(path.c_str());
-    if (!dir)
+    std::vector<std::string> names;
+    if (!names_in(path, names) && names.empty())
         return list;
     const bool bin = path == RECYCLE_DIR;
     const auto origins = bin ? bin_origins() : std::map<std::string, std::string>{};
-    while (dirent *e = readdir(dir)) {
-        const std::string name = e->d_name;
-        if (name == "." || name == ".." || (bin && name == ".index"))
+    for (const std::string &name : names) {
+        if (bin && name == ".index")
             continue;
         Entry entry;
         entry.name = name;
@@ -1215,7 +1214,6 @@ std::vector<Entry> list_dir(const std::string &path) {
         }
         list.push_back(entry);
     }
-    closedir(dir);
     return list;
 }
 
@@ -1914,14 +1912,13 @@ std::string existing_path(const std::string &path) {
         const size_t end = std::min(path.find('/', at), path.size());
         const std::string name = path.substr(at, end - at), dir = found.empty() ? "/" : found;
         std::string match;
-        if (DIR *d = opendir(dir.c_str())) {
-            while (dirent *e = readdir(d))
-                if (lower(e->d_name) == lower(name)) {
-                    match = e->d_name;
-                    break;
-                }
-            closedir(d);
-        }
+        std::vector<std::string> names;
+        names_in(dir, names);
+        for (const std::string &n : names)
+            if (lower(n) == lower(name)) {
+                match = n;
+                break;
+            }
         if (match.empty())
             return path;
         found += "/" + match;
@@ -4371,11 +4368,10 @@ std::vector<std::string> game_folder_dlls(const std::string &program) {
     const size_t slash = program.find_last_of('/');
     if (slash == std::string::npos)
         return found;
-    DIR *d = opendir(program.substr(0, slash).c_str());
-    if (!d)
-        return found;
-    while (const dirent *e = readdir(d)) {
-        const std::string name = lower(e->d_name);
+    std::vector<std::string> names;
+    names_in(program.substr(0, slash), names);
+    for (const std::string &n : names) {
+        const std::string name = lower(n);
         if (!ends_with(name, ".dll"))
             continue;
         for (const char *dir : WINE_DLL_DIRS)
@@ -4384,7 +4380,6 @@ std::vector<std::string> game_folder_dlls(const std::string &program) {
                 break;
             }
     }
-    closedir(d);
     std::sort(found.begin(), found.end());
     return found;
 }
@@ -8213,15 +8208,10 @@ int remove_tree(const std::string &path) {
         return 0;
     int failed = 0;
     if (S_ISDIR(st.st_mode)) {
-        if (DIR *d = opendir(path.c_str())) {
-            std::vector<std::string> names;
-            while (dirent *e = readdir(d))
-                if (std::strcmp(e->d_name, ".") && std::strcmp(e->d_name, ".."))
-                    names.push_back(e->d_name);
-            closedir(d);
-            for (const std::string &n : names)
-                failed += remove_tree(path + "/" + n);
-        }
+        std::vector<std::string> names;
+        names_in(path, names);
+        for (const std::string &n : names)
+            failed += remove_tree(path + "/" + n);
         if (rmdir(path.c_str()) != 0)
             failed++;
     } else {

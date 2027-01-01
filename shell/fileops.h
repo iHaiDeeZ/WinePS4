@@ -13,6 +13,9 @@ std::string unique_name(const std::string &dir, const std::string &stem, const s
 std::string make_folder(const std::string &path);
 std::string make_file(const std::string &path);
 std::string rename_entry(const std::string &from, const std::string &to);
+// The names in a folder, each once and only what is there (not '.' and '..'); false when it can't be read (to its end: names
+// has what was read)
+bool names_in(const std::string &path, std::vector<std::string> &names);
 // The bytes in the files below path (a file's own size); items: how many there are, path among them
 long long folder_size(const std::string &path, long long &items);
 
